@@ -14,6 +14,11 @@ export enum MessageType {
   ROOMS_LIST = 'ROOMS_LIST',
   ROOM_ERROR = 'ROOM_ERROR',
   KICK_PLAYER = 'KICK_PLAYER',
+  MAP_VOTE_START = 'MAP_VOTE_START',
+  MAP_VOTE_CAST = 'MAP_VOTE_CAST',
+  MAP_VOTE_UPDATE = 'MAP_VOTE_UPDATE',
+  MAP_VOTE_RESULT = 'MAP_VOTE_RESULT',
+  MAP_LOADED = 'MAP_LOADED',
   KICKED = 'KICKED',
   LOBBY_STATE = 'LOBBY_STATE',
   PLAYER_TOGGLE_READY = 'PLAYER_TOGGLE_READY',
@@ -29,6 +34,7 @@ export enum MessageType {
   GRENADE_EXPLODED = 'GRENADE_EXPLODED',
   PLAYER_HIT = 'PLAYER_HIT',
   PLAYER_DIED = 'PLAYER_DIED',
+  MAP_LAYOUT = 'MAP_LAYOUT',
   PROP_LOCK = 'PROP_LOCK',
   PROP_WHISTLE = 'PROP_WHISTLE',
   HUNTER_EMOTE = 'HUNTER_EMOTE',
@@ -92,6 +98,11 @@ export interface PropVariant {
   width: number;
   height: number;
   orientationName?: string;
+  /**
+   * Rectangle de collision au sol, relatif au coin haut-gauche de l'image (éditeur de collision de Tiled).
+   * Absent : le joueur transformé garde un cercle de rayon hitboxRadius.
+   */
+  collision?: { x: number; y: number; width: number; height: number };
 }
 
 export interface PropDefinition {
@@ -245,6 +256,8 @@ export interface TransformPropPayload {
   variantIndex?: number;
   spriteKey?: string; // Objet de la transformation
   currentProp?: PropDefinition;
+  /** Serveur -> joueur : transformation refusée (pas assez de place), forme actuelle renvoyée */
+  rejected?: boolean;
 }
 
 // =========================================================================
@@ -414,6 +427,38 @@ export function getPlayerHurtbox(x: number, y: number, prop: PropDefinition | un
   return { x: x - width / 2, y: y + radius - height, width, height };
 }
 
+/**
+ * Rectangle de collision d'un joueur transformé, en coordonnées monde, ou null s'il utilise un cercle.
+ * Même placement que le sprite : l'image va de y + hitboxRadius - hauteur à y + hitboxRadius.
+ */
+export function getPropCollisionRect(x: number, y: number, prop: PropDefinition | undefined, variantIndex: number = 0): Rectangle | null {
+  const variant = prop?.variants?.[variantIndex] ?? prop?.variants?.[0];
+  if (!prop || !variant?.collision) return null;
+  const left = x - variant.width / 2;
+  const top = y + prop.hitboxRadius - variant.height;
+  return { x: left + variant.collision.x, y: top + variant.collision.y, width: variant.collision.width, height: variant.collision.height };
+}
+
+/**
+ * Rectangle « murs » d'un joueur transformé : contre les murs et les fermetures uniquement, sa hitbox
+ * fait au moins PROP_WALL_MIN_HEIGHT px de haut (une tuile). Sans cela, un objet haut avec un petit pied
+ * (pot de fleur) s'approcherait d'un mur jusqu'à ce que son image passe par-dessus, comme s'il y était monté.
+ */
+export const PROP_WALL_MIN_HEIGHT = 32;
+
+/**
+ * Rectangle « murs » (voir PROP_WALL_MIN_HEIGHT), ou null si le joueur utilise un cercle.
+ * Même largeur et même bas que le pied Tiled ; s'il fait moins de PROP_WALL_MIN_HEIGHT px de haut,
+ * il est étiré vers le haut jusqu'à cette hauteur.
+ */
+export function getPropWallRect(x: number, y: number, prop: PropDefinition | undefined, variantIndex: number = 0): Rectangle | null {
+  const foot = getPropCollisionRect(x, y, prop, variantIndex);
+  if (!foot) return null;
+  const bottom = foot.y + foot.height;
+  const top = Math.min(foot.y, bottom - PROP_WALL_MIN_HEIGHT);
+  return { x: foot.x, y: top, width: foot.width, height: bottom - top };
+}
+
 /** Un joueur est vivant s'il n'est pas spectateur et qu'il lui reste des PV. */
 export function isAlive(player: { health: number; role: PlayerRole }): boolean {
   return player.role !== PlayerRole.SPECTATOR && player.health > 0;
@@ -434,6 +479,11 @@ export function getNextSpectateTarget(
   if (currentIndex === -1) return ids[0];
   return ids[(currentIndex + direction + ids.length) % ids.length];
 }
+
+// Objets de décor et variantes de salles (voir decor.ts)
+export * from './decor.js';
+// Vote de carte (voir mapVote.ts)
+export * from './mapVote.js';
 
 // Enveloppe globale du paquet réseau
 export interface NetworkMessage<T = any> {

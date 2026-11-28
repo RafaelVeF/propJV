@@ -41,6 +41,8 @@ export interface RoundManagerConfig {
 export class RoundManager {
   private phase: GamePhase = GamePhase.LOBBY;
   private timeRemaining: number = 0;
+  /** Compte à rebours figé (ex : en attendant que tous les joueurs aient chargé la carte votée) */
+  private countdownPaused = false;
   private roundNumber: number = 0;
   private timerInterval: NodeJS.Timeout | null = null;
 
@@ -197,13 +199,23 @@ export class RoundManager {
   // --- TRANSITIONS DE PHASES ---
 
   private startCountdown(): void {
+    this.countdownPaused = false;
     this.phase = GamePhase.COUNTDOWN;
     this.timeRemaining = this.config.countdownDuration;
     this.events.onCountdownStarted?.(this.timeRemaining);
     this.events.onPhaseChanged?.(GamePhase.COUNTDOWN, this.timeRemaining);
   }
 
+  /**
+   * Fige le compte à rebours : la manche ne démarrera que lorsque startRound() sera appelé
+   * (ou reprendra si le compte à rebours est annulé puis relancé).
+   */
+  public pauseCountdown(): void {
+    if (this.phase === GamePhase.COUNTDOWN) this.countdownPaused = true;
+  }
+
   private cancelCountdown(): void {
+    this.countdownPaused = false;
     this.phase = GamePhase.LOBBY;
     this.timeRemaining = 0;
     this.events.onCountdownCancelled?.();
@@ -211,6 +223,7 @@ export class RoundManager {
   }
 
   public startRound(): void {
+    this.countdownPaused = false;
     this.roundNumber += 1;
     this.phase = GamePhase.HIDING;
     this.timeRemaining = this.config.hidingDuration;
@@ -394,6 +407,9 @@ export class RoundManager {
 
   public tick(): void {
     if (this.phase === GamePhase.LOBBY) {
+      return;
+    }
+    if (this.phase === GamePhase.COUNTDOWN && this.countdownPaused) {
       return;
     }
 

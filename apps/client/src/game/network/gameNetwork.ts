@@ -19,7 +19,8 @@ import {
   type RoundTimerTickPayload,
   type ShotFiredPayload,
   type WeaponStatePayload,
-  type ChatMessagePayload
+  type ChatMessagePayload,
+  type MapLayoutPayload
 } from '@prop-hunt/shared';
 import { networkManager } from '../../network/networkManager';
 import { getPlayerRenderInfo, type GameState } from '../state';
@@ -134,6 +135,11 @@ export function registerGameNetworkHandlers(deps: GameNetworkDeps): void {
       if (player.health > newProp.health) {
         player.health = newProp.health;
       }
+      if (payload.rejected) {
+        // Pas assez de place : le serveur renvoie la forme actuelle (le chat affiche la raison)
+        console.log(`[PROP] Transformation refusée, retour à : ${newProp.displayName} (orientation: ${player.variantIndex})`);
+        return;
+      }
       vfx.spawnTransformPoof(player.x, player.y);
       console.log(`[PROP] Transformation réussie en : ${newProp.displayName} (orientation: ${player.variantIndex}) (${player.health}/${player.maxHealth} HP)`);
     } else if (otherPlayers.has(payload.playerId)) {
@@ -245,6 +251,14 @@ export function registerGameNetworkHandlers(deps: GameNetworkDeps): void {
       if (!currentIds.has(id)) otherPlayers.delete(id);
     });
     spectator.ensureValidTarget();
+  });
+
+  // --- DÉCOR : disposition des objets tirée par le serveur (une variante par salle) ---
+
+  // Le serveur n'envoie que la variante tirée par salle et la sous-carte : les objets eux-mêmes
+  // sont lus dans la carte Tiled déjà chargée par le client (voir syncDecor)
+  networkManager.on<MapLayoutPayload>(MessageType.MAP_LAYOUT, (payload) => {
+    state.mapLayout = { mapId: payload.mapId, roomVariants: payload.roomVariants ?? {}, subMap: payload.subMap ?? null };
   });
 
   // --- COMBAT : résultats calculés par le serveur ---

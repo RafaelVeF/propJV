@@ -7,8 +7,50 @@ import {
   type LobbyStatePayload,
   type StartCountdownPayload,
   type RoundStartPayload,
-  type KickedPayload
+  type KickedPayload,
+  type MapVoteOption,
+  type MapVoteResultPayload,
+  type MapVoteStartPayload,
+  type MapVoteUpdatePayload
 } from '@prop-hunt/shared';
+import { getMapPreview } from '../game/map/mapPreview';
+import { preloadMap } from '../game/map/mapLoader';
+
+/** Styles de l'écran de vote (grille de cartes façon sélection de carte) */
+const MAP_VOTE_STYLE = `
+<style>
+  .map-vote-overlay { position: absolute; inset: 0; z-index: 50; display: flex; flex-direction: column; align-items: center;
+    gap: 14px; padding: 28px 24px; background: rgba(2, 6, 23, 0.92); overflow-y: auto; }
+  .map-vote-header { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+  .map-vote-status { color: #e2e8f0; font-weight: bold; font-size: 1.05rem; min-height: 1.4em; text-align: center; }
+  .map-vote-status .time { color: #facc15; }
+  .map-vote-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 14px; width: min(1100px, 100%); }
+  .map-vote-card { position: relative; border: 2px solid #1e293b; border-radius: 10px; overflow: hidden; background: #0f172a;
+    cursor: pointer; transition: transform 0.12s, border-color 0.12s, box-shadow 0.12s; }
+  .map-vote-card:hover { transform: translateY(-2px); border-color: #38bdf8; }
+  .map-vote-card.mine { border-color: #38bdf8; box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.35); }
+  .map-vote-card.closed { cursor: default; }
+  .map-vote-card.closed:hover { transform: none; }
+  .map-vote-card.revealed:not(.chosen) { opacity: 0.4; transition: opacity 0.4s; }
+  /* Carré lumineux du tirage : il passe de carte en carte puis s'arrête sur la carte choisie */
+  .map-vote-card.spin { border-color: #facc15; box-shadow: 0 0 0 3px #facc15, 0 0 26px rgba(250, 204, 21, 0.85); }
+  .map-vote-card.chosen { border-color: #facc15; opacity: 1; animation: map-vote-glow 1.1s ease-in-out infinite; }
+  @keyframes map-vote-glow {
+    0%, 100% { box-shadow: 0 0 0 3px #facc15, 0 0 18px rgba(250, 204, 21, 0.6); }
+    50% { box-shadow: 0 0 0 4px #fde68a, 0 0 34px rgba(250, 204, 21, 0.95); }
+  }
+  .map-vote-thumb { aspect-ratio: 16 / 9; width: 100%; display: flex; align-items: center; justify-content: center;
+    background: #111827; color: #ef4444; font-size: 4rem; font-weight: 900; }
+  .map-vote-thumb img { width: 100%; height: 100%; object-fit: cover; image-rendering: auto; display: block; }
+  .map-vote-thumb.loading::after { content: '…'; color: #64748b; font-size: 2rem; }
+  .map-vote-label { padding: 8px 10px; color: #e2e8f0; font-weight: bold; display: flex; flex-direction: column; gap: 2px; }
+  .map-vote-label small { color: #94a3b8; font-weight: normal; }
+  .map-vote-count { position: absolute; top: 8px; right: 8px; min-width: 28px; padding: 2px 8px; border-radius: 999px;
+    background: rgba(15, 23, 42, 0.9); border: 1px solid #38bdf8; color: #e2e8f0; font-weight: bold; text-align: center; }
+  .map-vote-count.zero { opacity: 0; }
+  .map-vote-mine { position: absolute; top: 8px; left: 8px; padding: 2px 8px; border-radius: 999px; background: #38bdf8;
+    color: #0f172a; font-weight: bold; font-size: 0.8rem; }
+</style>`;
 
 export function renderLobby(): string {
   return `
@@ -65,6 +107,16 @@ export function renderLobby(): string {
           <div id="lobby-players-list" class="lobby-players-modal-list"></div>
         </div>
       </div>
+
+      <!-- Vote de la carte : ouvert quand tous les joueurs sont prêts -->
+      <div id="map-vote-overlay" class="map-vote-overlay" style="display: none;">
+        <div class="map-vote-header">
+          <h2 class="view-title blue-text">VOTE DE LA CARTE</h2>
+          <div id="map-vote-status" class="map-vote-status"></div>
+        </div>
+        <div id="map-vote-grid" class="map-vote-grid"></div>
+      </div>
+      ${MAP_VOTE_STYLE}
     </div>
   `;
 }
@@ -90,6 +142,175 @@ export function initLobby(): void {
   const countdownSec = document.getElementById('lobby-countdown-sec');
 
   let countdownInterval: ReturnType<typeof setInterval> | null = null;
+
+  // --- VOTE DE LA CARTE ---
+  const voteOverlay = document.getElementById('map-vote-overlay');
+  const voteGrid = document.getElementById('map-vote-grid');
+  const voteStatus = document.getElementById('map-vote-status');
+  let voteOptions: MapVoteOption[] = [];
+  let voteResult: MapVoteResultPayload | null = null;
+  let voteEndsAt = 0;
+  let voteTimer: ReturnType<typeof setInterval> | null = null;
+  /** Tirage : animation en cours, puis carte chargée */
+  let revealTimeouts: ReturnType<typeof setTimeout>[] = [];
+  let revealDone = false;
+  let mapReady = false;
+  /** Heure prévue du lancement (fin de l'animation + affichage de la carte choisie) */
+  let launchAt = 0;
+
+  function escapeAttr(value: string): string {
+    return escapeHtml(value);
+  }
+
+  function hideMapVote(): void {
+    if (voteOverlay) voteOverlay.style.display = 'none';
+    if (voteTimer) clearInterval(voteTimer);
+    voteTimer = null;
+    revealTimeouts.forEach(clearTimeout);
+    revealTimeouts = [];
+    voteOptions = [];
+    voteResult = null;
+  }
+
+  /**
+   * Animation de tirage : un carré lumineux passe de carte en carte en ralentissant (2 tours puis
+   * jusqu'à la carte choisie), pendant revealMs. Ensuite la carte choisie reste entourée.
+   */
+  function playReveal(chosenOptionId: string, revealMs: number): void {
+    const cards = Array.from(voteGrid?.querySelectorAll<HTMLElement>('.map-vote-card') ?? []);
+    const target = cards.findIndex(c => c.dataset.optionId === chosenOptionId);
+    revealTimeouts.forEach(clearTimeout);
+    revealTimeouts = [];
+    if (cards.length === 0 || target < 0) {
+      finishReveal(cards, chosenOptionId);
+      return;
+    }
+    const steps = cards.length * 2 + target;
+    for (let k = 0; k <= steps; k++) {
+      // Temps croissant au carré : rapide au début, de plus en plus lent jusqu'à l'arrêt
+      const at = revealMs * (k / steps) ** 2;
+      revealTimeouts.push(setTimeout(() => {
+        cards.forEach((c, i) => c.classList.toggle('spin', i === k % cards.length));
+        if (k === steps) finishReveal(cards, chosenOptionId);
+      }, at));
+    }
+  }
+
+  function finishReveal(cards: HTMLElement[], chosenOptionId: string): void {
+    revealDone = true;
+    cards.forEach(c => {
+      c.classList.remove('spin');
+      c.classList.add('revealed');
+      c.classList.toggle('chosen', c.dataset.optionId === chosenOptionId);
+    });
+    renderVoteStatus();
+  }
+
+  function renderVoteStatus(): void {
+    if (!voteStatus) return;
+    if (voteResult) {
+      if (!revealDone) {
+        voteStatus.innerHTML = 'Tirage de la carte…';
+        return;
+      }
+      const option = voteOptions.find(o => o.id === voteResult!.chosenOptionId);
+      const viaRandom = voteResult.winnerOptionId !== voteResult.chosenOptionId ? ' (tirée au sort)' : '';
+      const secondsLeft = Math.max(0, Math.ceil((launchAt - Date.now()) / 1000));
+      const loading = !mapReady
+        ? 'Chargement de la carte…'
+        : secondsLeft > 0 ? `Lancement dans <span class="time">${secondsLeft} s</span>` : 'Lancement de la partie…';
+      voteStatus.innerHTML = `Carte choisie : <span class="time">${escapeHtml(option?.label ?? voteResult.label)}</span>${viaRandom} · ${loading}`;
+      return;
+    }
+    const remaining = Math.max(0, Math.ceil((voteEndsAt - Date.now()) / 1000));
+    voteStatus.innerHTML = `Choisis une carte · fin du vote dans <span class="time">${remaining} s</span>`;
+  }
+
+  function renderVoteGrid(): void {
+    if (!voteGrid) return;
+    voteGrid.innerHTML = voteOptions.map(o => `
+      <div class="map-vote-card" data-option-id="${escapeAttr(o.id)}">
+        <div class="map-vote-thumb ${o.mapId ? 'loading' : ''}">${o.mapId ? '' : '?'}</div>
+        <div class="map-vote-label">${escapeHtml(o.label)}${o.mapName && o.mapName !== o.label ? `<small>${escapeHtml(o.mapName)}</small>` : ''}</div>
+        <span class="map-vote-count zero">0</span>
+      </div>
+    `).join('');
+    // Aperçus : image fournie ou miniature générée depuis la carte (asynchrone)
+    voteOptions.forEach(o => {
+      if (!o.mapId) return;
+      void getMapPreview(o).then(url => {
+        const thumb = voteGrid.querySelector<HTMLElement>(`.map-vote-card[data-option-id="${CSS.escape(o.id)}"] .map-vote-thumb`);
+        if (!thumb) return;
+        thumb.classList.remove('loading');
+        thumb.innerHTML = url ? `<img src="${url}" alt="">` : '';
+      });
+    });
+  }
+
+  function applyVoteUpdate(payload: MapVoteUpdatePayload): void {
+    if (!voteGrid) return;
+    const myVote = networkManager.localPlayerId ? payload.votes[networkManager.localPlayerId] : undefined;
+    voteGrid.querySelectorAll<HTMLElement>('.map-vote-card').forEach(card => {
+      const id = card.dataset.optionId ?? '';
+      const count = payload.counts[id] ?? 0;
+      const badge = card.querySelector<HTMLElement>('.map-vote-count');
+      if (badge) {
+        badge.textContent = String(count);
+        badge.classList.toggle('zero', count === 0);
+      }
+      card.classList.toggle('mine', id === myVote);
+      card.querySelector('.map-vote-mine')?.remove();
+      if (id === myVote) card.insertAdjacentHTML('beforeend', '<span class="map-vote-mine">Ton vote</span>');
+    });
+  }
+
+  voteGrid?.addEventListener('click', (e) => {
+    const card = (e.target as HTMLElement).closest<HTMLElement>('.map-vote-card');
+    if (!card || voteResult || !card.dataset.optionId) return;
+    networkManager.send(MessageType.MAP_VOTE_CAST, { optionId: card.dataset.optionId });
+  });
+
+  networkManager.on<MapVoteStartPayload>(MessageType.MAP_VOTE_START, (payload) => {
+    voteOptions = payload.options;
+    voteResult = null;
+    voteEndsAt = Date.now() + payload.durationSeconds * 1000;
+    if (playersModal) playersModal.style.display = 'none';
+    if (countdownBanner) countdownBanner.style.display = 'none';
+    renderVoteGrid();
+    renderVoteStatus();
+    if (voteOverlay) voteOverlay.style.display = 'flex';
+    if (voteTimer) clearInterval(voteTimer);
+    voteTimer = setInterval(renderVoteStatus, 250);
+  });
+
+  networkManager.on<MapVoteUpdatePayload>(MessageType.MAP_VOTE_UPDATE, (payload) => {
+    applyVoteUpdate(payload);
+  });
+
+  networkManager.on<MapVoteResultPayload>(MessageType.MAP_VOTE_RESULT, (payload) => {
+    voteResult = payload;
+    revealDone = false;
+    mapReady = false;
+    launchAt = Date.now() + payload.revealMs + (payload.showChosenMs ?? 0);
+    // Rafraîchit le message (compte à rebours du lancement) jusqu'au début de la manche
+    if (voteTimer) clearInterval(voteTimer);
+    voteTimer = setInterval(renderVoteStatus, 250);
+    voteGrid?.querySelectorAll<HTMLElement>('.map-vote-card').forEach(card => card.classList.add('closed'));
+    renderVoteStatus();
+    playReveal(payload.chosenOptionId, payload.revealMs);
+
+    // Préchargement de la carte et de toutes ses images pendant l'animation : le serveur lance la
+    // manche quand tout le monde a fini (on prévient même en cas d'erreur pour ne bloquer personne)
+    const mapId = payload.mapId;
+    void preloadMap(mapId)
+      .catch(err => console.warn('[VOTE] Préchargement de la carte incomplet', err))
+      .finally(() => {
+        if (voteResult?.mapId !== mapId) return;
+        mapReady = true;
+        renderVoteStatus();
+        networkManager.send(MessageType.MAP_LOADED, { mapId });
+      });
+  });
   let currentPlayers: LobbyPlayerInfo[] = [];
   let animFrame = 0;
 
@@ -138,6 +359,7 @@ export function initLobby(): void {
   if (btnBackMainFromOnline) {
     btnBackMainFromOnline.addEventListener('click', () => {
       if (playersModal) playersModal.style.display = 'none';
+      hideMapVote();
       networkManager.send(MessageType.LEAVE_ROOM, {});
       switchView(viewLobby, viewLocal ?? viewMain);
     });
@@ -336,6 +558,11 @@ export function initLobby(): void {
       }
     }
 
+    // Un joueur n'est plus prêt : le vote est annulé
+    if (!payload.canStart && voteOverlay && voteOverlay.style.display !== 'none') {
+      hideMapVote();
+    }
+
     if (!payload.canStart && countdownBanner && countdownBanner.style.display !== 'none') {
       countdownBanner.style.display = 'none';
       if (countdownInterval) {
@@ -354,6 +581,7 @@ export function initLobby(): void {
       clearInterval(countdownInterval);
       countdownInterval = null;
     }
+    hideMapVote();
     showLocalRoomNotice(payload.reason || "Vous avez été expulsé du salon par l'hôte.");
     switchView(viewLobby, viewLocal ?? viewMain);
   });
@@ -363,8 +591,10 @@ export function initLobby(): void {
     if (!countdownBanner || !countdownSec) return;
 
     let remaining = payload.countdownSeconds;
+    // Le vote de carte remplace l'affichage du compte à rebours
+    const isVoting = Boolean(voteOverlay && voteOverlay.style.display !== 'none');
     countdownSec.textContent = remaining.toString();
-    countdownBanner.style.display = 'block';
+    countdownBanner.style.display = isVoting ? 'none' : 'block';
 
     if (countdownInterval) clearInterval(countdownInterval);
     countdownInterval = setInterval(() => {
@@ -380,6 +610,7 @@ export function initLobby(): void {
 
   // Lancement de la manche : basculer vers l'écran de jeu
   networkManager.on<RoundStartPayload>(MessageType.ROUND_START, () => {
+    hideMapVote();
     if (playersModal) playersModal.style.display = 'none';
     if (countdownBanner) {
       countdownBanner.style.display = 'none';

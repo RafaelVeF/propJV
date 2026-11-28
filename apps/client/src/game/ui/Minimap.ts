@@ -253,6 +253,7 @@ export class MinimapController {
   private readonly fullMapCtx = this.fullMapCanvas?.getContext('2d') ?? null;
 
   private mapSnapshot: HTMLCanvasElement | null = null;
+  private snapshotSource: unknown = null;
   private isHovered = false;
 
   constructor(
@@ -291,8 +292,14 @@ export class MinimapController {
   public render(): void {
     if (!this.minimapCtx || !this.minimapCanvas) return;
 
+    // Nouvelle carte (vote) : la miniature est refaite
+    const mapData = this.map.getMapData();
+    if (mapData !== this.snapshotSource) {
+      this.mapSnapshot = null;
+      this.snapshotSource = mapData;
+    }
     if (!this.mapSnapshot) {
-      this.mapSnapshot = buildMapSnapshot(this.map.getMapData(), this.map.getTilesetImage());
+      this.mapSnapshot = buildMapSnapshot(mapData, this.map.getTilesetImage());
     }
 
     const { width: mapWidthPx, height: mapHeightPx } = this.map.getMapDimensions();

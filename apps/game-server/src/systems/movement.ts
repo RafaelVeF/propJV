@@ -1,6 +1,6 @@
-import { Player, type Rectangle } from '@prop-hunt/shared';
+import { Player, getPropCollisionRect, getPropWallRect, type Rectangle } from '@prop-hunt/shared';
 import { GAME_CONFIG } from '../config/game.js';
-import { isValidMovement } from './collision.js';
+import { isValidMovement, isBlockedByRects, isRectMoveBlocked } from './collision.js';
 
 export interface SpeedAnomalyInfo {
     playerId: string;
@@ -17,7 +17,9 @@ export function updatePlayerPosition(
     obstacles: Rectangle[] = [],
     speedMultiplier: number = 1,
     ignoreObstacles: boolean = false,
-    onSpeedAnomaly?: (info: SpeedAnomalyInfo) => void
+    onSpeedAnomaly?: (info: SpeedAnomalyInfo) => void,
+    /** Obstacles de décor de la manche : bloquants, mais on peut toujours s'en dégager si on est dessus */
+    decorObstacles: Rectangle[] = []
 ): void {
     // Vérification d'anomalie de vitesse (vecteur d'entrée anormalement grand)
     const rawVx = Number.isFinite(vx) ? vx : 0;
@@ -61,14 +63,38 @@ export function updatePlayerPosition(
         : GAME_CONFIG.PLAYER_RADIUS;
 
     const activeObstacles = ignoreObstacles ? [] : obstacles;
+    const activeDecor = ignoreObstacles ? [] : decorObstacles;
+
+    // Joueur transformé en un objet qui a une collision dans Tiled : deux rectangles
+    //  - pied (celui de Tiled) contre les objets de décor ;
+    //  - « murs » (le même, étiré vers le haut) contre les murs et les fermetures, pour ne pas y grimper.
+    const prop = 'currentProp' in player ? player.currentProp : undefined;
+    const variantIndex = 'variantIndex' in player ? player.variantIndex ?? 0 : 0;
+    if (getPropCollisionRect(player.x, player.y, prop, variantIndex)) {
+        const foot = (x: number, y: number) => getPropCollisionRect(x, y, prop, variantIndex)!;
+        const wall = (x: number, y: number) => getPropWallRect(x, y, prop, variantIndex)!;
+        const isBlocked = (fromX: number, fromY: number, toX: number, toY: number) =>
+            isRectMoveBlocked(wall(fromX, fromY), wall(toX, toY), [activeObstacles], mapWidth, mapHeight) ||
+            isRectMoveBlocked(foot(fromX, fromY), foot(toX, toY), [activeDecor], mapWidth, mapHeight);
+
+        if (!isBlocked(player.x, player.y, nextX, player.y)) {
+            player.x = nextX;
+        }
+        if (!isBlocked(player.x, player.y, player.x, nextY)) {
+            player.y = nextY;
+        }
+        return;
+    }
 
     // 1. Test et application du mouvement sur l'axe X (permet de glisser le long d'un obstacle vertical)
-    if (isValidMovement(nextX, player.y, playerRadius, mapWidth, mapHeight, activeObstacles)) {
+    if (isValidMovement(nextX, player.y, playerRadius, mapWidth, mapHeight, activeObstacles) &&
+        !isBlockedByRects(player.x, player.y, nextX, player.y, playerRadius, activeDecor)) {
         player.x = nextX;
     }
 
     // 2. Test et application du mouvement sur l'axe Y (permet de glisser le long d'un obstacle horizontal)
-    if (isValidMovement(player.x, nextY, playerRadius, mapWidth, mapHeight, activeObstacles)) {
+    if (isValidMovement(player.x, nextY, playerRadius, mapWidth, mapHeight, activeObstacles) &&
+        !isBlockedByRects(player.x, player.y, player.x, nextY, playerRadius, activeDecor)) {
         player.y = nextY;
     }
 }

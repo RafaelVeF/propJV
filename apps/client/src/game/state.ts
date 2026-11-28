@@ -2,7 +2,10 @@ import {
   DEFAULT_PROPS,
   GamePhase,
   PlayerRole,
-  type PropDefinition
+  type DecorObject,
+  type MapLayoutPayload,
+  type PropDefinition,
+  type SubMap
 } from '@prop-hunt/shared';
 
 /** Rayon de vision visible autour du joueur (détermine le zoom de la caméra) */
@@ -51,6 +54,14 @@ export interface GameState {
   player: LocalPlayerState;
   localPlayerName: string;
   otherPlayers: Map<string, RemotePlayerState>;
+  /** Objets de décor de la manche (calculés depuis la carte et la disposition tirée par le serveur) */
+  decor: DecorObject[];
+  /** Dernière disposition reçue du serveur (variante par salle + sous-carte) */
+  mapLayout: MapLayoutPayload | null;
+  /** Disposition déjà appliquée à `decor` (pour ne recalculer qu'en cas de changement) */
+  appliedMapLayout: MapLayoutPayload | null;
+  /** Sous-carte jouée (null = carte entière) */
+  subMap: SubMap | null;
   localPlayerRole: PlayerRole;
   currentPhase: GamePhase;
   /** Affichage des hitbox de debug (commandé par /hitbox) */
@@ -88,6 +99,10 @@ export function createGameState(): GameState {
     player,
     localPlayerName: '',
     otherPlayers: new Map(),
+    decor: [],
+    mapLayout: null,
+    appliedMapLayout: null,
+    subMap: null,
     localPlayerRole: PlayerRole.PROP,
     currentPhase: GamePhase.LOBBY,
     showHitbox: false,
