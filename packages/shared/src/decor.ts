@@ -531,10 +531,11 @@ export function parseDecorLayout(map: TiledMapLike, baseDir: string = MAP_ASSETS
 
 /**
  * Tire une variante au hasard pour chaque salle.
+ * `random` renvoie un nombre dans [0, 1[ : le serveur fournit un générateur cryptographique.
  * Seules les variantes qui contiennent au moins un objet dans la salle sont candidates
  * (une salle oubliée dans une variante ne se retrouve donc pas vide par accident).
  */
-export function pickRoomVariants(layout: DecorLayout, random: () => number = Math.random): Record<string, number> {
+export function pickRoomVariants(layout: DecorLayout, random: () => number): Record<string, number> {
   const roomVariants: Record<string, number> = {};
   const roomNames = [...layout.variantsByRoom.keys()].sort((a, b) => a.localeCompare(b));
   for (const roomName of roomNames) {

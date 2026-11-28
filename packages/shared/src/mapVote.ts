@@ -107,7 +107,8 @@ export function countMapVotes(votes: Map<string, string> | Record<string, string
 export function resolveMapVote(
   options: MapVoteOption[],
   votes: Map<string, string> | Record<string, string>,
-  random: () => number = Math.random
+  /** Nombre dans [0, 1[ : le serveur fournit un générateur cryptographique */
+  random: () => number
 ): { winner: MapVoteOption; chosen: MapVoteOption } {
   const real = options.filter(o => o.mapId !== null);
   const pick = <T>(list: T[]): T => list[Math.min(list.length - 1, Math.floor(random() * list.length))];

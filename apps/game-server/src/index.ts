@@ -1,6 +1,6 @@
 import { WebSocketServer, WebSocket } from 'ws';
 import type { IncomingMessage } from 'http';
-import { randomBytes, randomUUID } from 'node:crypto';
+import { randomBytes, randomInt, randomUUID } from 'node:crypto';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'node:url';
@@ -236,7 +236,7 @@ function getSpawnPoint(room: GameRoom, role: PlayerRole.HUNTER | PlayerRole.PROP
     const subMap = findSubMap(getRoomMap(room).layout.subMaps, room.subMapName);
     const candidates = role === PlayerRole.HUNTER ? subMap?.spawns.hunter : subMap?.spawns.prop;
     if (candidates && candidates.length > 0) {
-        return candidates[Math.floor(Math.random() * candidates.length)];
+        return candidates[randomInt(candidates.length)];
     }
     return role === PlayerRole.HUNTER ? SPAWN_HUNTER : SPAWN_PROP;
 }
@@ -319,7 +319,7 @@ function sendWeaponState(room: GameRoom, hunterId: string, now: number = Date.no
 function rollDecor(room: GameRoom) {
     const map = getRoomMap(room);
     const subMap = findSubMap(map.layout.subMaps, room.subMapName);
-    const roomVariants = pickRoomVariants(map.layout);
+    const roomVariants = pickRoomVariants(map.layout, secureRandom);
     const objects = getDecorObjects(map.layout, roomVariants);
     room.decor = { mapId: map.id, roomVariants, subMap: subMap?.name ?? null };
     room.decorColliders = getDecorColliders(objects);
@@ -329,6 +329,11 @@ function rollDecor(room: GameRoom) {
         console.log(`[GameServer][${room.key}] Carte : ${map.id} / ${subMap?.name ?? 'entière'} · décor : ${summary} (${objects.length} objets)`);
     }
     broadcastToRoom(room.key, { type: MessageType.MAP_LAYOUT, payload: room.decor });
+}
+
+/** Nombre aléatoire dans [0, 1[ tiré par un générateur cryptographique (tirages de décor et de carte) */
+function secureRandom(): number {
+    return randomInt(0, 2 ** 32) / 2 ** 32;
 }
 
 /** Carte chargée d'un salon (la carte par défaut si la sienne est introuvable) */
@@ -393,7 +398,7 @@ function closeMapVote(room: GameRoom) {
     room.vote.open = false;
     room.vote.closedAt = Date.now();
     room.roundManager.pauseCountdown();
-    const { winner, chosen } = resolveMapVote(room.vote.options, room.vote.votes);
+    const { winner, chosen } = resolveMapVote(room.vote.options, room.vote.votes, secureRandom);
     room.mapId = chosen.mapId ?? CURRENT_MAP;
     room.subMapName = chosen.subMap;
     console.log(`[GameServer][${room.key}] Vote de carte : ${winner.label}${winner.id !== chosen.id ? ` -> ${chosen.label}` : ''} (${room.vote.votes.size} vote(s))`);

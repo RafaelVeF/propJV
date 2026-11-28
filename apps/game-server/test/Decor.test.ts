@@ -27,6 +27,13 @@ import { resolvePistolShot, WEAPON_HOLD_OFFSET_Y } from '../src/systems/combat.j
 
 const FIRST_GID = 257;
 
+/** Générateur pseudo-aléatoire reproductible pour les tests (congruence linéaire) */
+let seed = 42;
+const nextRandom = () => {
+  seed = (seed * 1664525 + 1013904223) % 2 ** 32;
+  return seed / 2 ** 32;
+};
+
 /** Tuile d'un tileset "collection d'images", avec un rectangle de collision facultatif */
 function tile(id: number, image: string, width: number, height: number, collision?: [number, number, number, number], properties?: { name: string; type: string; value: unknown }[]) {
   return {
@@ -300,7 +307,7 @@ describe('Objets de décor, props transformables et sous-cartes', () => {
     }
     const seen = new Set<string>();
     for (let i = 0; i < 200; i++) {
-      const v = pickRoomVariants(layout);
+      const v = pickRoomVariants(layout, nextRandom);
       seen.add(`${v.cuisine}-${v.bureau}`);
     }
     assert.strictEqual(seen.size, 6, 'toutes les combinaisons cuisine x bureau sortent');

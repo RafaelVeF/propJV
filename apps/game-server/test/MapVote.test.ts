@@ -49,12 +49,12 @@ describe('Vote de carte', () => {
     const noVote = resolveMapVote(options, new Map(), () => 0.99);
     assert.strictEqual(noVote.winner.id, RANDOM_VOTE_OPTION_ID);
     assert.strictEqual(noVote.chosen.id, 'map_b');
-    for (let i = 0; i < 50; i++) assert.notStrictEqual(resolveMapVote(options, {}).chosen.mapId, null);
+    for (let i = 0; i < 50; i++) assert.notStrictEqual(resolveMapVote(options, {}, () => (i % 10) / 10).chosen.mapId, null);
   });
 
   it('5. Un vote pour une option inconnue est ignoré', () => {
     const options = buildMapVoteOptions(maps);
-    const { chosen } = resolveMapVote(options, { p1: 'carte_supprimee', p2: 'map_b' });
+    const { chosen } = resolveMapVote(options, { p1: 'carte_supprimee', p2: 'map_b' }, () => 0.5);
     assert.strictEqual(chosen.id, 'map_b');
   });
 });
