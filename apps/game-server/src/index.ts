@@ -95,6 +95,7 @@ const clients = new Map<WebSocket, string>();            // ws -> playerId
 const clientRooms = new Map<WebSocket, string>();        // ws -> roomKey (uniquement si dans un salon)
 const clientNames = new Map<string, string>();           // playerId -> name
 const clientUserIds = new Map<string, number | null>();  // playerId -> userId SQL (null si invité)
+const clientSkinIds = new Map<string, number>();         // playerId -> skinId / activeSeekerClassId
 const lastSpeedAnomalyLog = new Map<string, number>();   // playerId -> timestamp dernier log WARN
 
 function verifyJwtToken(token?: string | null): { userId: number | null; username?: string } {
@@ -120,7 +121,7 @@ function verifyJwtToken(token?: string | null): { userId: number | null; usernam
     }
 }
 
-async function resolvePlayerAuth(token?: string | null): Promise<{ userId: number | null; username?: string }> {
+async function resolvePlayerAuth(token?: string | null): Promise<{ userId: number | null; username?: string; skinId?: number }> {
     const signedIdentity = verifyJwtToken(token);
     if (!token?.trim()) return signedIdentity;
 
@@ -138,6 +139,7 @@ async function refreshClientIdentity(playerId: string, token?: string | null): P
     const auth = await resolvePlayerAuth(token);
     clientUserIds.set(playerId, auth.userId);
     clientNames.set(playerId, auth.username || `Player_${playerId.substring(0, 4)}`);
+    clientSkinIds.set(playerId, auth.skinId ?? 1);
 }
 
 function getNearestSeekerDistance(room: GameRoom, origin: { x: number; y: number }): number | null {
@@ -222,7 +224,8 @@ function buildRoundPlayer(previous: Player, role: PlayerRole.HUNTER | PlayerRole
         name: previous.name,
         x: spawn.x,
         y: spawn.y,
-        lastHitTimestamp: 0
+        lastHitTimestamp: 0,
+        skinId: previous.skinId ?? clientSkinIds.get(previous.id) ?? 1
     };
     if (role === PlayerRole.HUNTER) {
         return {
@@ -794,7 +797,8 @@ function joinRoom(ws: WebSocket, playerId: string, room: GameRoom, customName?: 
         isLocked: false,
         currentProp: defaultProp,
         variantIndex: 0,
-        currentSpriteKey: defaultProp.internalName
+        currentSpriteKey: defaultProp.internalName,
+        skinId: clientSkinIds.get(playerId) ?? 1
     };
 
     clientRooms.set(ws, room.key);
@@ -871,6 +875,7 @@ wss.on('connection', (ws, req: IncomingMessage) => {
     clients.set(ws, playerId);
     clientNames.set(playerId, defaultName);
     clientUserIds.set(playerId, authInfo.userId);
+    clientSkinIds.set(playerId, 1);
 
     const defaultProp = DEFAULT_PROPS[0];
     const welcomePlayer: Player = {
@@ -1140,6 +1145,7 @@ wss.on('connection', (ws, req: IncomingMessage) => {
         clients.delete(ws);
         clientNames.delete(playerId);
         clientUserIds.delete(playerId);
+        clientSkinIds.delete(playerId);
         lastSpeedAnomalyLog.delete(playerId);
     });
 });

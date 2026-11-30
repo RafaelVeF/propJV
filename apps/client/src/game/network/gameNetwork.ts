@@ -88,6 +88,7 @@ export function registerGameNetworkHandlers(deps: GameNetworkDeps): void {
     player.health = payload.player.health ?? player.currentProp.health;
     player.maxHealth = payload.player.maxHealth ?? player.currentProp.health;
     player.lastHitTimestamp = payload.player.lastHitTimestamp ?? 0;
+    player.skinId = payload.player.skinId;
     console.log('[WS] Bienvenue ! Mon ID joueur :', networkManager.localPlayerId, `(HP: ${player.health}/${player.maxHealth})`);
   });
 
@@ -105,7 +106,8 @@ export function registerGameNetworkHandlers(deps: GameNetworkDeps): void {
       name: newP.name,
       currentProp: propDef,
       variantIndex: ('variantIndex' in newP && newP.variantIndex !== undefined) ? newP.variantIndex : 0,
-      role: newP.role
+      role: newP.role,
+      skinId: newP.skinId
     });
     console.log('[WS] Nouveau joueur rejoint :', newP.id);
   });
@@ -187,6 +189,7 @@ export function registerGameNetworkHandlers(deps: GameNetworkDeps): void {
         player.targetX = p.x;
         player.targetY = p.y;
         if (p.name) state.localPlayerName = p.name;
+        if (p.skinId !== undefined) player.skinId = p.skinId;
         if (p.health !== undefined) player.health = p.health;
         if ('maxHealth' in p && p.maxHealth !== undefined) player.maxHealth = p.maxHealth;
         if ('lastHitTimestamp' in p && p.lastHitTimestamp !== undefined) player.lastHitTimestamp = p.lastHitTimestamp;
@@ -223,6 +226,7 @@ export function registerGameNetworkHandlers(deps: GameNetworkDeps): void {
           op.currentProp = propDef;
           op.variantIndex = pVariantIndex;
           op.role = p.role;
+          if (p.skinId !== undefined) op.skinId = p.skinId;
         } else {
           otherPlayers.set(p.id, {
             x: p.x,
@@ -235,7 +239,8 @@ export function registerGameNetworkHandlers(deps: GameNetworkDeps): void {
             name: p.name,
             currentProp: propDef,
             variantIndex: pVariantIndex,
-            role: p.role
+            role: p.role,
+            skinId: p.skinId
           });
         }
       }

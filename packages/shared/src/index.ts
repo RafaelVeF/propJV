@@ -85,6 +85,12 @@ export interface BasePlayer {
   health: number;
   maxHealth?: number;
   lastHitTimestamp?: number; // Timestamp du dernier hit reçu
+  skinId?: number; // ID de la tenue sélectionnée dans le Casier (1 = Hunter, 3 = Black_Hunter)
+}
+
+/** Retourne le dossier d'assets du Chasseur correspondant à l'ID de tenue */
+export function getHunterSkinFolder(skinId?: number): string {
+  return skinId === 3 ? 'Black_Hunter' : 'Hunter';
 }
 
 export interface PropVariant {

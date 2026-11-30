@@ -4,7 +4,7 @@ import { EmoteWheel } from '../game/ui/EmoteWheel';
 import { TransformationWheel } from '../game/ui/TransformationWheel';
 import { DEFAULT_HUNTER_EMOTES, DEFAULT_PROPS, MessageType, type PropDefinition } from '@prop-hunt/shared';
 import { createGameState, VISION_RADIUS, type GameState } from '../game/state';
-import { loadDroneImages, loadEmoteImages, loadHunterSprites, loadPropImages, loadWeaponImages } from '../game/assets';
+import { loadAllHunterSkinSprites, loadDroneImages, loadEmoteImages, loadPropImages, loadWeaponImages } from '../game/assets';
 import { musicManager } from '../audio/MusicManager';
 import { MapRenderer } from '../game/map/mapRenderer';
 import { collectCharacters, drawCharacter } from '../game/render/characterRenderer';
@@ -79,7 +79,7 @@ export function initGame(): void {
   const propImages = loadPropImages();
   const weaponImages = loadWeaponImages();
   const droneImages = loadDroneImages();
-  const hunterSprites = loadHunterSprites();
+  const hunterSprites = loadAllHunterSkinSprites();
   const emoteImages = loadEmoteImages();
   const hunterAnimator = new HunterAnimator();
   const map = new MapRenderer();

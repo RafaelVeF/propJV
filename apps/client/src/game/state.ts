@@ -20,6 +20,7 @@ export interface LocalPlayerState {
   currentProp: PropDefinition;
   variantIndex: number;
   speed: number;
+  skinId?: number;
 }
 
 export interface RemotePlayerState {
@@ -34,6 +35,7 @@ export interface RemotePlayerState {
   currentProp?: PropDefinition;
   variantIndex?: number;
   role?: PlayerRole;
+  skinId?: number;
 }
 
 export interface SpectatorState {

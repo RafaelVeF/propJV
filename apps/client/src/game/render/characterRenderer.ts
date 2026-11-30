@@ -1,4 +1,10 @@
-import { GAMEPLAY_CONFIG, PlayerRole, DEFAULT_PROPS, type PropDefinition } from '@prop-hunt/shared';
+import {
+  GAMEPLAY_CONFIG,
+  PlayerRole,
+  DEFAULT_PROPS,
+  getHunterSkinFolder,
+  type PropDefinition
+} from '@prop-hunt/shared';
 import { networkManager } from '../../network/networkManager';
 import type { HunterSprites } from '../assets';
 import type { GameState } from '../state';
@@ -23,6 +29,7 @@ export interface RenderableCharacter {
   glowColor: string;
   label: string;
   hunterAnim?: HunterAnimState;
+  skinId?: number;
 }
 
 /**
@@ -50,7 +57,8 @@ export function collectCharacters(state: GameState, hunterAnimator?: HunterAnima
       bodyColor: '#ef4444',
       glowColor: '#dc2626',
       label: state.localPlayerRole === PlayerRole.HUNTER ? 'Moi : Chasseur' : `Moi : ${player.currentProp.displayName}`,
-      hunterAnim: localAnim
+      hunterAnim: localAnim,
+      skinId: player.skinId
     });
   }
 
@@ -70,7 +78,8 @@ export function collectCharacters(state: GameState, hunterAnimator?: HunterAnima
       bodyColor: op.role === PlayerRole.HUNTER ? '#f97316' : '#a855f7',
       glowColor: op.role === PlayerRole.HUNTER ? '#ea580c' : '#7c3aed',
       label: `${isSpectated ? '👁 ' : ''}${op.name || 'Joueur'} : ${op.role === PlayerRole.HUNTER ? 'Chasseur' : propToDraw.displayName}`,
-      hunterAnim: remoteAnim
+      hunterAnim: remoteAnim,
+      skinId: op.skinId
     });
   });
 
@@ -88,12 +97,12 @@ export function drawCharacter(
   character: RenderableCharacter,
   propImages: Map<string, HTMLImageElement>,
   showHitbox: boolean,
-  hunterSprites?: HunterSprites,
+  hunterSprites?: HunterSprites | Map<string, HunterSprites>,
   emoteImages?: Map<string, HTMLImageElement>
 ): void {
   const {
     x: posX, y: posY, prop, variantIndex, health, maxHealth,
-    lastHitTimestamp, bodyColor, glowColor, label, hunterAnim
+    lastHitTimestamp, bodyColor, glowColor, label, hunterAnim, skinId
   } = character;
 
   const variants = prop.variants || [];
@@ -124,7 +133,10 @@ export function drawCharacter(
 
   // B. Rendu du Chasseur animé ou du Prop (Texture PNG ou forme de repli)
   const propImg = assetPath ? propImages.get(assetPath) : null;
-  const drewHunter = Boolean(hunterAnim && hunterSprites && drawHunterSprite(ctx, hunterSprites, hunterAnim, posX, posY, radius, Date.now(), emoteImages));
+  const resolvedHunterSprites = hunterSprites instanceof Map
+    ? (hunterSprites.get(getHunterSkinFolder(skinId)) ?? hunterSprites.get('Hunter'))
+    : hunterSprites;
+  const drewHunter = Boolean(hunterAnim && resolvedHunterSprites && drawHunterSprite(ctx, resolvedHunterSprites, hunterAnim, posX, posY, radius, Date.now(), emoteImages));
   if (drewHunter) {
     // Sprite Chasseur animé dessiné
   } else if (propImg && propImg.complete && propImg.naturalWidth > 0) {

@@ -26,6 +26,7 @@ function getClassIcon(name: string): string {
 
 interface UserBalanceRow extends RowDataPacket {
   currency_balance: number;
+  settings?: unknown;
 }
 
 interface OwnedTauntRow extends RowDataPacket {
@@ -68,12 +69,24 @@ router.get('/', requireAuth, async (req: AuthRequest, res: Response): Promise<vo
       return;
     }
 
-    // 1. Solde du joueur
+    // 1. Solde et réglages du joueur (dont la tenue active)
     const [balanceRows] = await pool.query<UserBalanceRow[]>(
-      `SELECT currency_balance FROM users WHERE user_id = ? LIMIT 1`,
+      `SELECT currency_balance, settings FROM users WHERE user_id = ? LIMIT 1`,
       [userId]
     );
     const balance = Number(balanceRows[0]?.currency_balance ?? 0);
+    let parsedSettings: Record<string, unknown> = {};
+    const rawSettings = balanceRows[0]?.settings;
+    if (typeof rawSettings === 'string') {
+      try {
+        parsedSettings = JSON.parse(rawSettings) as Record<string, unknown>;
+      } catch {
+        parsedSettings = {};
+      }
+    } else if (rawSettings && typeof rawSettings === 'object') {
+      parsedSettings = rawSettings as Record<string, unknown>;
+    }
+    const savedClassId = Number(parsedSettings.activeSeekerClassId);
 
     // 2. Taunts possédés par le joueur et leurs slots d'équipement (wheel_slot 1..5)
     // On garantit également l'inclusion des taunts par défaut (ex: taunt_chicken id=1)
@@ -183,13 +196,18 @@ router.get('/', requireAuth, async (req: AuthRequest, res: Response): Promise<vo
       previewFrame: e.previewFrame
     }));
 
+    const resolvedActiveClassId =
+      Number.isInteger(savedClassId) && ownedClasses.some((c) => c.numericId === savedClassId)
+        ? savedClassId
+        : (ownedClasses[0]?.numericId ?? 1);
+
     const response: LockerOverviewResponse = {
       success: true,
       balance,
       equippedTauntSlots: equippedSlots,
       ownedTaunts: ownedTauntItems,
       ownedClasses,
-      activeClassId: 1, // Classe active par défaut (Recrue)
+      activeClassId: resolvedActiveClassId,
       ownedEmotes
     };
 
@@ -345,6 +363,12 @@ router.put('/classes/active', requireAuth, async (req: AuthRequest, res: Respons
       res.status(403).json({ success: false, message: 'Vous ne possédez pas cette classe de chasseur.' });
       return;
     }
+
+    // Persister la tenue active dans users.settings
+    await pool.query(
+      `UPDATE users SET settings = JSON_SET(COALESCE(settings, '{}'), '$.activeSeekerClassId', ?) WHERE user_id = ?`,
+      [numericClassId, userId]
+    );
 
     res.json({
       success: true,

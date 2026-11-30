@@ -48,13 +48,22 @@ export type HunterSpriteKey =
 
 export type HunterSprites = Record<HunterSpriteKey, HTMLImageElement>;
 
-/** Précharge les sprite sheets du Chasseur à partir de HUNTER_SPRITE_SPECS */
-export function loadHunterSprites(): HunterSprites {
+/** Précharge les sprite sheets du Chasseur pour un dossier de skin donné */
+export function loadHunterSprites(folderName = 'Hunter'): HunterSprites {
   const sprites = {} as HunterSprites;
   (Object.keys(HUNTER_SPRITE_SPECS) as HunterSpriteKey[]).forEach(key => {
-    sprites[key] = loadImage(HUNTER_SPRITE_SPECS[key].assetPath);
+    const assetPath = HUNTER_SPRITE_SPECS[key].assetPath.replace('/assets/characters/Hunter/', `/assets/characters/${folderName}/`);
+    sprites[key] = loadImage(assetPath);
   });
   return sprites;
+}
+
+/** Précharge toutes les variantes de skins de Chasseur disponibles */
+export function loadAllHunterSkinSprites(): Map<string, HunterSprites> {
+  const skins = new Map<string, HunterSprites>();
+  skins.set('Hunter', loadHunterSprites('Hunter'));
+  skins.set('Black_Hunter', loadHunterSprites('Black_Hunter'));
+  return skins;
 }
 
 /** Précharge les sprite sheets d'emotes des Chasseurs, indexées par assetPath */
