@@ -1,4 +1,4 @@
-import { getPropCollisionRect, getPropWallRect, type PropDefinition, type Rectangle } from '@prop-hunt/shared';
+import { getCircleWallRect, getPropCollisionRect, getPropWallRect, tuckDepth, type PropDefinition, type Rectangle } from '@prop-hunt/shared';
 import { GAME_CONFIG } from '../config/game.js';
 import { checkCircleRectCollision } from './collision.js';
 
@@ -9,7 +9,10 @@ type CollisionShape = { rect: Rectangle } | { circle: { x: number; y: number; ra
 function shapeOf(x: number, y: number, prop: PropDefinition | undefined, variantIndex: number, against: 'decor' | 'walls'): CollisionShape {
     const rect = against === 'walls' ? getPropWallRect(x, y, prop, variantIndex) : getPropCollisionRect(x, y, prop, variantIndex);
     if (rect) return { rect };
-    return { circle: { x, y, radius: prop?.hitboxRadius || GAME_CONFIG.PLAYER_RADIUS } };
+    const radius = prop?.hitboxRadius || GAME_CONFIG.PLAYER_RADIUS;
+    // Cercle (humain) : contre les murs, son rectangle « murs » (même règle que pendant les déplacements)
+    if (against === 'walls') return { rect: getCircleWallRect(x, y, radius) };
+    return { circle: { x, y, radius } };
 }
 
 function overlaps(shape: CollisionShape, obstacle: Rectangle): boolean {
@@ -33,8 +36,10 @@ export interface FitContext {
     currentVariant: number;
     /** Murs et fermetures (testés avec le rectangle « murs ») */
     walls: Rectangle[];
-    /** Objets de décor (testés avec le pied Tiled) */
+    /** Objets de décor hors tables (testés avec le pied Tiled) */
     decor: Rectangle[];
+    /** Tables : un siège peut s'y ranger à moitié dessous, les autres objets non */
+    tables: Rectangle[];
     mapWidth: number;
     mapHeight: number;
 }
@@ -51,6 +56,19 @@ export function canTakeShape(ctx: FitContext, prop: PropDefinition, variantIndex
         if (against === 'walls' && !isInsideMap(next, ctx.mapWidth, ctx.mapHeight) && isInsideMap(current, ctx.mapWidth, ctx.mapHeight)) return false;
         for (const obstacle of obstacles) {
             if (overlaps(next, obstacle) && !overlaps(current, obstacle)) return false;
+        }
+    }
+    // Tables : un siège peut y entrer tant que le centre de son pied reste dehors. Un autre objet ne peut pas
+    // y apparaître, y compris un siège rangé contre une table qui voudrait devenir autre chose (il serait coincé).
+    const next = shapeOf(ctx.x, ctx.y, prop, variantIndex, 'decor');
+    const current = shapeOf(ctx.x, ctx.y, ctx.currentProp, ctx.currentVariant, 'decor');
+    const currentIsTucked = Boolean(ctx.currentProp?.tucksUnderTables);
+    for (const table of ctx.tables) {
+        if (!overlaps(next, table)) continue;
+        if (prop.tucksUnderTables && 'rect' in next) {
+            if (tuckDepth(next.rect, table) > 0) return false;
+        } else if (currentIsTucked || !overlaps(current, table)) {
+            return false;
         }
     }
     return true;

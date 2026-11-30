@@ -116,6 +116,8 @@ export interface PropDefinition {
   assetPath: string;
   width: number;
   height: number;
+  /** Siège (chaise, fauteuil, tabouret) : il peut se ranger contre une table, à moitié dessous */
+  tucksUnderTables?: boolean;
 }
 
 export const DEFAULT_PROPS: PropDefinition[] = [
@@ -445,6 +447,41 @@ export function getPropCollisionRect(x: number, y: number, prop: PropDefinition 
  * (pot de fleur) s'approcherait d'un mur jusqu'à ce que son image passe par-dessus, comme s'il y était monté.
  */
 export const PROP_WALL_MIN_HEIGHT = 32;
+
+/**
+ * Siège rangé contre une table : de combien (en px) le centre de son pied peut rester avant le bord de la
+ * table. 0 = il peut entrer jusqu'à la moitié de son pied ; plus la valeur est grande, moins il rentre.
+ * Le centre ne passe jamais dans la table : un siège ne peut donc jamais la traverser.
+ */
+export const TABLE_TUCK_CENTER_MARGIN = 1;
+
+/**
+ * Rectangle « murs » d'un joueur qui a un cercle (chasseur, humain) : la largeur du cercle, du bas du cercle
+ * jusqu'à PROP_WALL_MIN_HEIGHT px au-dessus. Contre les murs uniquement, pour ne pas y grimper.
+ */
+export function getCircleWallRect(x: number, y: number, radius: number): Rectangle {
+  const height = Math.max(PROP_WALL_MIN_HEIGHT, radius * 2);
+  return { x: x - radius, y: y + radius - height, width: radius * 2, height };
+}
+
+/** Rayon de la hitbox (cercle au sol) du chasseur, et des joueurs sans objet de collision */
+export const HUNTER_HITBOX_RADIUS = 10;
+
+/**
+ * Profondeur du centre de `foot` dans `table`, marge TABLE_TUCK_CENTER_MARGIN comprise
+ * (0 si le centre est assez loin de la table) : sert à limiter un siège rangé contre une table.
+ */
+export function tuckDepth(foot: Rectangle, table: Rectangle): number {
+  const cx = foot.x + foot.width / 2;
+  const cy = foot.y + foot.height / 2;
+  const m = TABLE_TUCK_CENTER_MARGIN;
+  const left = cx - (table.x - m);
+  const right = table.x + table.width + m - cx;
+  const top = cy - (table.y - m);
+  const bottom = table.y + table.height + m - cy;
+  const depth = Math.min(left, right, top, bottom);
+  return depth > 0 ? depth : 0;
+}
 
 /**
  * Rectangle « murs » (voir PROP_WALL_MIN_HEIGHT), ou null si le joueur utilise un cercle.

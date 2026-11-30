@@ -5,6 +5,8 @@ import {
   pickRoomVariants,
   getDecorObjects,
   getDecorColliders,
+  getDecorSolidColliders,
+  getDecorTableColliders,
   getDefaultSubMapName,
   findSubMap,
   splitFamilyName,
@@ -13,6 +15,9 @@ import {
   isPointInRoom,
   getPropCollisionRect,
   getPropWallRect,
+  getCircleWallRect,
+  HUNTER_HITBOX_RADIUS,
+  TABLE_TUCK_CENTER_MARGIN,
   PROP_WALL_MIN_HEIGHT,
   OUTSIDE_ROOM,
   PlayerRole,
@@ -249,7 +254,7 @@ describe('Objets de décor, props transformables et sous-cartes', () => {
     };
     const human = DEFAULT_PROPS[0];
     const wall = { x: 140, y: 0, width: 32, height: 400 };     // mur à 40 px à droite du joueur
-    const ctx = { x: 100, y: 200, currentProp: human, currentVariant: 0, walls: [wall], decor: [] as typeof wall[], mapWidth: 3000, mapHeight: 3000 };
+    const ctx = { x: 100, y: 200, currentProp: human, currentVariant: 0, walls: [wall], decor: [] as typeof wall[], tables: [] as typeof wall[], mapWidth: 3000, mapHeight: 3000 };
 
     assert.ok(!canTakeShape(ctx, table, 0), 'la table de face rentrerait dans le mur');
     assert.ok(canTakeShape(ctx, table, 1), 'de côté, elle tient');
@@ -266,6 +271,75 @@ describe('Objets de décor, props transformables et sous-cartes', () => {
     // Un obstacle que la forme actuelle touche déjà ne bloque pas (on ne coince jamais un joueur)
     const touching = { ...ctx, walls: [{ x: 105, y: 190, width: 20, height: 20 }] };
     assert.ok(canTakeShape(touching, human, 0));
+  });
+
+  it('3d bis. Chasseur : rectangle « murs » de 32 px au-dessus de ses pieds', () => {
+    const wall = { x: 0, y: 200, width: 400, height: 32 };
+    const hunter = { id: 'h', x: 100, y: 300, role: PlayerRole.HUNTER, health: 100 } as unknown as Player;
+    for (let i = 0; i < 60; i++) updatePlayerPosition(hunter, 0, -1, 0.05, [wall]);
+    const rect = getCircleWallRect(hunter.x, hunter.y, HUNTER_HITBOX_RADIUS);
+    assert.strictEqual(rect.height, PROP_WALL_MIN_HEIGHT);
+    assert.ok(rect.y >= 232 - 0.001 && rect.y < 232 + 11, `arrêté avec le haut du rectangle contre le mur (${rect.y})`);
+    assert.ok(hunter.y - HUNTER_HITBOX_RADIUS > 232 + 10, 'le cercle seul aurait laissé le chasseur avancer plus loin');
+  });
+
+  it('3e. Sièges : ils se rangent contre une table (à moitié dessous), les autres objets non', () => {
+    const { catalog } = parseDecorLayout(makeMap());
+    const chair = catalog.props.find(p => p.internalName === 'prop_chair')!;
+    const can = catalog.props.find(p => p.internalName === 'prop_can')!;
+    const locker = catalog.props.find(p => p.internalName === 'decor_locker')!;
+    assert.ok(chair.tucksUnderTables, 'chaise : siège par défaut (famille Chair)');
+    assert.ok(!can.tucksUnderTables && !locker.tucksUnderTables);
+
+    // Pied de la chaise : 20x20 ; pied du bureau juste au-dessus d'elle
+    const desk = { x: 100, y: 100, width: 64, height: 30 };
+    const move = (prop: typeof chair, decor: typeof desk[], tables: typeof desk[]) => {
+      const p = { id: 'p', x: 132, y: 200, role: PlayerRole.PROP, health: 50, currentProp: prop, variantIndex: 0 } as unknown as Player;
+      for (let i = 0; i < 40; i++) updatePlayerPosition(p, 0, -1, 0.05, [], 1, false, undefined, decor, tables);
+      return getPropCollisionRect(p.x, p.y, prop, 0)!;
+    };
+    const chairFoot = move(chair, [], [desk]);
+    const centerY = chairFoot.y + chairFoot.height / 2;
+    const tucked = desk.y + desk.height - chairFoot.y;
+    assert.ok(tucked > 0, 'la chaise entre sous le bureau');
+    assert.ok(Math.abs(centerY - (desk.y + desk.height + TABLE_TUCK_CENTER_MARGIN)) < 1, `centre du pied au bord du bureau (${centerY})`);
+
+    // Bureau fin (pied de 8 px, plus petit que celui de la chaise) : elle ne le traverse pas
+    const thinDesk = { x: 100, y: 100, width: 64, height: 8 };
+    const thinFoot = move(chair, [], [thinDesk]);
+    assert.ok(thinFoot.y + thinFoot.height / 2 >= thinDesk.y + thinDesk.height, 'jamais de l\'autre côté du bureau');
+    const lockerFoot = move(locker, [desk], []);
+    assert.ok(lockerFoot.y >= desk.y + desk.height - 0.001, 'le casier s\'arrête contre le bureau');
+
+    // Transformation : un siège rangé contre une table ne peut pas devenir un objet qui n'est pas un siège
+    const footOffset = getPropCollisionRect(0, 0, chair, 0)!;
+    const ctx = {
+      x: chairFoot.x - footOffset.x, y: chairFoot.y - footOffset.y, currentProp: chair, currentVariant: 0,
+      walls: [], decor: [], tables: [desk], mapWidth: 3000, mapHeight: 3000
+    };
+    assert.ok(canTakeShape(ctx, chair, 0), 'rester une chaise : autorisé');
+    assert.ok(!canTakeShape(ctx, can, 0), 'chaise rangée -> canette : refusé (elle serait dans le bureau)');
+  });
+
+  it('3f. Propriétés table / rangeable dans Tiled', () => {
+    const map = makeMap();
+    const tiles = (map.tilesets![1] as { tiles: unknown[] }).tiles;
+    tiles.push(tile(20, '../props/decor/Wood_Desk_F.png', 64, 64, [0, 30, 64, 30]));
+    tiles.push(tile(21, '../props/decor/Round_Table_F.png', 64, 64, [0, 30, 64, 30], [{ name: 'table', type: 'bool', value: false }]));
+    tiles.push(tile(22, '../props/decor/Office_Chair_F.png', 32, 64, [4, 44, 24, 18]));
+    tiles.push(tile(23, '../props/decor/Mop_Bucket_F.png', 32, 32, [4, 20, 24, 10], [{ name: 'rangeable', type: 'bool', value: true }]));
+    tiles.push(tile(24, '../props/decor/Tableau_Mur.png', 32, 32));
+    (map.layers.find(l => l.name === 'Objets_V1') as { objects: unknown[] }).objects.push(
+      placed(80, 20, 600, 600, 64, 64), placed(81, 21, 700, 600, 64, 64)
+    );
+    const layout = parseDecorLayout(map);
+    const objects = getDecorObjects(layout, { [OUTSIDE_ROOM]: 1 });
+    assert.strictEqual(objects.find(o => o.id === 'v1-80')!.table, true, 'Desk dans le nom : table par défaut');
+    assert.strictEqual(objects.find(o => o.id === 'v1-81')!.table, false, 'table = false : pas une table');
+    assert.strictEqual(getDecorTableColliders(objects).length, 1);
+    assert.ok(!getDecorSolidColliders(objects).some(r => r.x === 600));
+    assert.ok(layout.catalog.props.find(p => p.internalName === 'decor_office_chair')!.tucksUnderTables, 'Office Chair : siège par défaut');
+    assert.ok(layout.catalog.props.find(p => p.internalName === 'decor_mop_bucket')!.tucksUnderTables, 'rangeable = true');
   });
 
   it('4. Lecture : salles, variantes par salle, objets hors salle et objets ignorés', () => {

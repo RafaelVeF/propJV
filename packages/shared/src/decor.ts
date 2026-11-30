@@ -11,6 +11,8 @@
  *      pv (int)             : points de vie du prop
  *      famille (string)     : force la famille (sinon déduite du nom de fichier)
  *      sol (bool)           : objet posé au sol (tapis) : dessiné sous les joueurs
+ *      table (bool)         : on peut ranger un siège contre (par défaut : familles Desk / Table)
+ *      rangeable (bool)     : siège qui se range contre les tables (par défaut : familles Chair / Armchair / Stool)
  *    Les images d'une même famille sont ses orientations / variantes :
  *      Locker_F, Locker_R, Locker_B, Locker_L -> famille "Locker" (face, droite, dos, gauche)
  *      WhiteBoard1, WhiteBoard2              -> famille "WhiteBoard" (variantes 1 et 2)
@@ -114,6 +116,12 @@ function isTrue(value: unknown): boolean {
   return value === true || value === 'true' || value === 1;
 }
 
+/** Propriété booléenne si elle est renseignée (cochée ou décochée), sinon la valeur par défaut */
+function booleanOr(value: unknown, fallback: boolean): boolean {
+  if (value === undefined || value === null || value === '') return fallback;
+  return isTrue(value);
+}
+
 // =========================================================================
 // Tileset d'objets -> familles -> props
 // =========================================================================
@@ -132,6 +140,10 @@ export interface DecorTile {
   variantKey: string;
   transformable: boolean;
   ground: boolean;
+  /** Table : on peut ranger un siège contre, à moitié dessous */
+  table: boolean;
+  /** Siège : un joueur transformé en lui peut se ranger contre une table */
+  tuckable: boolean;
   properties?: TiledProperty[];
 }
 
@@ -197,6 +209,8 @@ export function parseDecorTiles(map: TiledMapLike, baseDir: string = MAP_ASSETS_
         variantKey: split.variantKey,
         transformable: isTrue(getProperty(tile.properties, 'transformable')),
         ground: isTrue(getProperty(tile.properties, 'sol')) || /^(rug|tapis)/i.test(split.family),
+        table: booleanOr(getProperty(tile.properties, 'table'), /(^|_)(desk|table)\d*(_|$)/i.test(split.family)),
+        tuckable: booleanOr(getProperty(tile.properties, 'rangeable'), /(^|_)(chair|armchair|stool)\d*(_|$)/i.test(split.family)),
         properties: tile.properties
       });
     }
@@ -266,8 +280,13 @@ export function buildPropCatalog(tiles: Map<number, DecorTile>): PropCatalog {
   // Props de base : on leur ajoute les collisions dessinées dans Tiled pour leurs images
   const tileByImage = new Map([...tiles.values()].map(t => [t.image, t]));
   const baseProps: PropDefinition[] = DEFAULT_PROPS.map(p => {
-    if (!p.variants.some(v => tileByImage.has(v.assetPath))) return p;
-    return { ...p, variants: p.variants.map(v => ({ ...v, collision: collisionBox(tileByImage.get(v.assetPath)) })) };
+    const ownTiles = p.variants.map(v => tileByImage.get(v.assetPath)).filter((t): t is DecorTile => t !== undefined);
+    if (ownTiles.length === 0) return p;
+    return {
+      ...p,
+      tucksUnderTables: ownTiles.some(t => t.tuckable),
+      variants: p.variants.map(v => ({ ...v, collision: collisionBox(tileByImage.get(v.assetPath)) }))
+    };
   });
 
   const props: PropDefinition[] = [...baseProps];
@@ -304,7 +323,8 @@ export function buildPropCatalog(tiles: Map<number, DecorTile>): PropCatalog {
       variants,
       assetPath: variants[0].assetPath,
       width: variants[0].width,
-      height: variants[0].height
+      height: variants[0].height,
+      tucksUnderTables: members.some(t => t.tuckable)
     };
     props.push(prop);
     if (members.some(t => t.transformable)) transformable.push(prop);
@@ -337,6 +357,8 @@ export interface DecorObject {
   ground: boolean;
   /** Rectangles de collision en coordonnées monde (bloquent les déplacements) */
   collisions: Rectangle[];
+  /** Table : on peut ranger un siège contre */
+  table: boolean;
   /** Rectangle de l'image en coordonnées monde (affichage, transparence de proximité) */
   bounds: Rectangle;
 }
@@ -478,6 +500,7 @@ function toDecorObject(
     x: left + tile.width / 2,
     y: bottom - entry.prop.hitboxRadius,
     ground: tile.ground,
+    table: tile.table && !tile.ground,
     collisions: tile.ground ? [] : tile.collisions.map(c => ({ x: left + c.x, y: top + c.y, width: c.width, height: c.height })),
     bounds: { x: left, y: top, width: tile.width, height: tile.height }
   };
@@ -555,9 +578,19 @@ export function getDecorObjects(layout: DecorLayout, roomVariants: Record<string
   return objects;
 }
 
-/** Rectangles de collision (pied des objets) : ils bloquent les déplacements, et les tirs selon la config du serveur */
+/** Rectangles de collision (pied des objets) : ils bloquent les déplacements et les tirs */
 export function getDecorColliders(objects: DecorObject[]): Rectangle[] {
   return objects.flatMap(o => o.collisions);
+}
+
+/** Rectangles de collision sans les tables (un siège rangé contre une table est limité à part) */
+export function getDecorSolidColliders(objects: DecorObject[]): Rectangle[] {
+  return objects.filter(o => !o.table).flatMap(o => o.collisions);
+}
+
+/** Rectangles de collision des tables seules */
+export function getDecorTableColliders(objects: DecorObject[]): Rectangle[] {
+  return objects.filter(o => o.table).flatMap(o => o.collisions);
 }
 
 // =========================================================================

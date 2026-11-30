@@ -1,4 +1,4 @@
-import { GAMEPLAY_CONFIG, PlayerRole, DEFAULT_PROPS, getPlayerHurtbox, getPropCollisionRect, getPropWallRect, type DecorObject, type PropDefinition, type Rectangle } from '@prop-hunt/shared';
+import { GAMEPLAY_CONFIG, HUNTER_HITBOX_RADIUS, PlayerRole, DEFAULT_PROPS, getPlayerHurtbox, getCircleWallRect, getPropCollisionRect, getPropWallRect, type DecorObject, type PropDefinition, type Rectangle } from '@prop-hunt/shared';
 import { networkManager } from '../../network/networkManager';
 import type { HunterSprites } from '../assets';
 import { ABOVE_FADE_SMOOTHING, OBJECT_FADE, OBJECT_FADE_MIN_ALPHA, fadeAlphaForDistance } from '../map/aboveFade';
@@ -206,7 +206,8 @@ export function drawCharacter(
 
   const bodyW = hunterAnim ? HUNTER_BODY_WIDTH : (variant.width || prop.width || 32);
   const bodyH = hunterAnim ? HUNTER_BODY_HEIGHT : (variant.height || prop.height || 32);
-  const radius = prop.hitboxRadius || 10;
+  // Chasseur : même rayon que sa hitbox côté serveur
+  const radius = hunterAnim ? HUNTER_HITBOX_RADIUS : (prop.hitboxRadius || 10);
   const assetPath = variant.assetPath || prop.assetPath;
 
   // Point d'ancrage : (posX, posY) est le centre de la hitbox physique au sol
@@ -354,8 +355,10 @@ export function drawCharacter(
 
     // 1 bis. Rectangle « murs » d'un joueur transformé (pied étiré vers le haut, contre les murs seulement)
     const isDecor = character.fadeKey?.startsWith('decor:') ?? false;
-    const wallRect = collisionRect && !isDecor ? getPropWallRect(posX, posY, prop, variantIndex) : null;
-    if (wallRect && wallRect.height > collisionRect!.height + 0.5) {
+    const wallRect = isDecor ? null : collisionRect
+      ? getPropWallRect(posX, posY, prop, variantIndex)
+      : getCircleWallRect(posX, posY, radius);
+    if (wallRect && (!collisionRect || wallRect.height > collisionRect.height + 0.5)) {
       ctx.setLineDash([4, 3]);
       ctx.strokeStyle = '#38bdf8'; // Bleu : collision contre les murs
       ctx.strokeRect(wallRect.x, wallRect.y, wallRect.width, wallRect.height);

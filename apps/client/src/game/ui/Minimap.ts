@@ -1,4 +1,4 @@
-import { PlayerRole } from '@prop-hunt/shared';
+import { PlayerRole, SUBMAPS_GROUP } from '@prop-hunt/shared';
 
 export interface MinimapPlayerMarker {
   x: number;
@@ -15,7 +15,8 @@ const SNAPSHOT_SCALE = 0.25; // 3520x2624 -> 880x656 (léger et très net)
  */
 export function buildMapSnapshot(
   mapData: any,
-  tilesetImg: HTMLImageElement
+  tilesetImg: HTMLImageElement,
+  closureTiles: { index: number; gid: number }[] = []
 ): HTMLCanvasElement | null {
   if (!mapData || !tilesetImg.complete || tilesetImg.naturalWidth === 0) {
     return null;
@@ -40,6 +41,8 @@ export function buildMapSnapshot(
   const cols = Math.floor(tilesetImg.width / tileW);
 
   const drawLayer = (layer: any) => {
+    // Les murs de fermeture des sous-cartes ne sont dessinés que pour la sous-carte jouée (closureTiles)
+    if (layer.type === 'group' && String(layer.name).trim().toLowerCase() === SUBMAPS_GROUP.toLowerCase()) return;
     if (layer.type === 'group' && Array.isArray(layer.layers)) {
       layer.layers.forEach(drawLayer);
       return;
@@ -71,6 +74,12 @@ export function buildMapSnapshot(
 
   if (Array.isArray(mapData.layers)) {
     mapData.layers.forEach(drawLayer);
+  }
+  if (closureTiles.length > 0) {
+    drawLayer({ type: 'tilelayer', width: mapData.width, data: closureTiles.reduce((data: number[], t) => {
+      data[t.index] = t.gid;
+      return data;
+    }, new Array(mapData.width * mapData.height).fill(0)) });
   }
 
   return snapshot;
@@ -254,6 +263,7 @@ export class MinimapController {
 
   private mapSnapshot: HTMLCanvasElement | null = null;
   private snapshotSource: unknown = null;
+  private snapshotSubMap: unknown = null;
   private isHovered = false;
 
   constructor(
@@ -292,14 +302,15 @@ export class MinimapController {
   public render(): void {
     if (!this.minimapCtx || !this.minimapCanvas) return;
 
-    // Nouvelle carte (vote) : la miniature est refaite
+    // Nouvelle carte ou nouvelle sous-carte (vote) : la miniature est refaite
     const mapData = this.map.getMapData();
-    if (mapData !== this.snapshotSource) {
+    if (mapData !== this.snapshotSource || this.state.subMap !== this.snapshotSubMap) {
       this.mapSnapshot = null;
       this.snapshotSource = mapData;
+      this.snapshotSubMap = this.state.subMap;
     }
     if (!this.mapSnapshot) {
-      this.mapSnapshot = buildMapSnapshot(mapData, this.map.getTilesetImage());
+      this.mapSnapshot = buildMapSnapshot(mapData, this.map.getTilesetImage(), this.state.subMap?.closureTiles ?? []);
     }
 
     const { width: mapWidthPx, height: mapHeightPx } = this.map.getMapDimensions();

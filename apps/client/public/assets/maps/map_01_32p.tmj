@@ -25182,7 +25182,6 @@
                  "objectgroup":
                     {
                      "draworder":"index",
-                     "id":2,
                      "name":"",
                      "objects":[
                             {
@@ -26654,7 +26653,6 @@
                  "objectgroup":
                     {
                      "draworder":"index",
-                     "id":2,
                      "name":"",
                      "objects":[
                             {
@@ -26850,10 +26848,11 @@
                  "objectgroup":
                     {
                      "draworder":"index",
+                     "id":2,
                      "name":"",
                      "objects":[
                             {
-                             "height":53.0909090909091,
+                             "height":49.4659090909091,
                              "id":1,
                              "name":"",
                              "opacity":1,
@@ -26862,7 +26861,7 @@
                              "visible":true,
                              "width":9.98526376935659,
                              "x":11,
-                             "y":20.5454545454545
+                             "y":24.1704545454545
                             }],
                      "opacity":1,
                      "type":"objectgroup",

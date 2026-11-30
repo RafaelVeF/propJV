@@ -40,6 +40,8 @@ import {
     pickRoomVariants,
     getDecorObjects,
     getDecorColliders,
+    getDecorSolidColliders,
+    getDecorTableColliders,
     findSubMap,
     getDefaultSubMapName,
     findCatalogProp,
@@ -211,8 +213,12 @@ interface GameRoom {
         loaded: Set<string>;
         startTimer: ReturnType<typeof setInterval> | null;
     } | null;
-    /** Rectangles de collision (pied) des objets de décor : ils bloquent les déplacements et les tirs */
+    /** Rectangles de collision (pied) des objets de décor : ils bloquent les déplacements */
     decorColliders: Rectangle[];
+    /** Les mêmes sans les tables : ce qui bloque un joueur transformé en siège (il se range contre les tables) */
+    decorSolidColliders: Rectangle[];
+    /** Tables seules */
+    decorTableColliders: Rectangle[];
     /** Murs de la carte + fermetures de la sous-carte jouée */
     movementObstacles: Rectangle[];
 }
@@ -323,6 +329,8 @@ function rollDecor(room: GameRoom) {
     const objects = getDecorObjects(map.layout, roomVariants);
     room.decor = { mapId: map.id, roomVariants, subMap: subMap?.name ?? null };
     room.decorColliders = getDecorColliders(objects);
+    room.decorSolidColliders = getDecorSolidColliders(objects);
+    room.decorTableColliders = getDecorTableColliders(objects);
     room.movementObstacles = subMap && subMap.closures.length > 0 ? map.obstacles.concat(subMap.closures) : map.obstacles;
     const summary = Object.entries(roomVariants).map(([name, v]) => `${name}=V${v}`).join(', ');
     if (summary) {
@@ -867,6 +875,8 @@ function createRoom(isFreeplay: boolean = false): GameRoom {
         subMapName: getDefaultSubMapName((loadedMaps.get(CURRENT_MAP) ?? EMPTY_MAP).layout.subMaps),
         vote: null,
         decorColliders: [],
+        decorSolidColliders: [],
+        decorTableColliders: [],
         movementObstacles: (loadedMaps.get(CURRENT_MAP) ?? EMPTY_MAP).obstacles
     };
     rooms.set(roomKey, room);
@@ -1279,7 +1289,8 @@ wss.on('connection', (ws, req: IncomingMessage) => {
                                 currentProp: playerToTransform.currentProp,
                                 currentVariant: playerToTransform.variantIndex ?? 0,
                                 walls: room.movementObstacles,
-                                decor: room.decorColliders,
+                                decor: room.decorSolidColliders,
+                                tables: room.decorTableColliders,
                                 mapWidth: GAME_CONFIG.MAP_WIDTH,
                                 mapHeight: GAME_CONFIG.MAP_HEIGHT
                             }, targetProp, requestedVariant);
@@ -1515,7 +1526,10 @@ const gameLoop = new GameLoop((deltaTime: number) => {
                                 });
                             }
                         },
-                        room.decorColliders
+                        // Sièges (chaise, fauteuil, tabouret) : ils peuvent se ranger contre les tables
+                        ...('currentProp' in player && player.currentProp?.tucksUnderTables
+                            ? [room.decorSolidColliders, room.decorTableColliders]
+                            : [room.decorColliders])
                     );
                 }
             }

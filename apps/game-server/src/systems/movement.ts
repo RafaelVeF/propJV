@@ -1,4 +1,4 @@
-import { Player, getPropCollisionRect, getPropWallRect, type Rectangle } from '@prop-hunt/shared';
+import { Player, getCircleWallRect, getPropCollisionRect, getPropWallRect, tuckDepth, type Rectangle } from '@prop-hunt/shared';
 import { GAME_CONFIG } from '../config/game.js';
 import { isValidMovement, isBlockedByRects, isRectMoveBlocked } from './collision.js';
 
@@ -19,7 +19,12 @@ export function updatePlayerPosition(
     ignoreObstacles: boolean = false,
     onSpeedAnomaly?: (info: SpeedAnomalyInfo) => void,
     /** Obstacles de décor de la manche : bloquants, mais on peut toujours s'en dégager si on est dessus */
-    decorObstacles: Rectangle[] = []
+    decorObstacles: Rectangle[] = [],
+    /**
+     * Tables contre lesquelles le joueur (transformé en siège) peut se ranger : son pied peut y entrer
+     * tant que son centre reste dehors (voir tuckDepth). Pour les autres joueurs, les tables sont dans decorObstacles.
+     */
+    tuckTables: Rectangle[] = []
 ): void {
     // Vérification d'anomalie de vitesse (vecteur d'entrée anormalement grand)
     const rawVx = Number.isFinite(vx) ? vx : 0;
@@ -73,27 +78,52 @@ export function updatePlayerPosition(
     if (getPropCollisionRect(player.x, player.y, prop, variantIndex)) {
         const foot = (x: number, y: number) => getPropCollisionRect(x, y, prop, variantIndex)!;
         const wall = (x: number, y: number) => getPropWallRect(x, y, prop, variantIndex)!;
+        const activeTables = ignoreObstacles ? [] : tuckTables;
+        // Siège rangé contre une table : il y entre jusqu'à la moitié de son pied, jamais au-delà
+        // (il ne peut donc pas la traverser), et peut toujours en ressortir
+        const tooDeepUnderTable = (from: Rectangle, to: Rectangle) => activeTables.some(table => {
+            const next = tuckDepth(to, table);
+            return next > 0 && next > tuckDepth(from, table) + 1e-6;
+        });
         const isBlocked = (fromX: number, fromY: number, toX: number, toY: number) =>
             isRectMoveBlocked(wall(fromX, fromY), wall(toX, toY), [activeObstacles], mapWidth, mapHeight) ||
-            isRectMoveBlocked(foot(fromX, fromY), foot(toX, toY), [activeDecor], mapWidth, mapHeight);
+            isRectMoveBlocked(foot(fromX, fromY), foot(toX, toY), [activeDecor], mapWidth, mapHeight) ||
+            tooDeepUnderTable(foot(fromX, fromY), foot(toX, toY));
 
-        if (!isBlocked(player.x, player.y, nextX, player.y)) {
-            player.x = nextX;
-        }
-        if (!isBlocked(player.x, player.y, player.x, nextY)) {
-            player.y = nextY;
-        }
+        // Si le pas complet est bloqué, on avance quand même au plus près (recherche par dichotomie) :
+        // le joueur vient au contact des obstacles au lieu de s'arrêter jusqu'à un pas avant
+        const farthest = (fromX: number, fromY: number, toX: number, toY: number): number => {
+            if (!isBlocked(fromX, fromY, toX, toY)) return 1;
+            let lo = 0;
+            let hi = 1;
+            for (let i = 0; i < 6; i++) {
+                const mid = (lo + hi) / 2;
+                if (isBlocked(fromX, fromY, fromX + (toX - fromX) * mid, fromY + (toY - fromY) * mid)) hi = mid;
+                else lo = mid;
+            }
+            return lo;
+        };
+        player.x += (nextX - player.x) * farthest(player.x, player.y, nextX, player.y);
+        player.y += (nextY - player.y) * farthest(player.x, player.y, player.x, nextY);
         return;
     }
 
     // 1. Test et application du mouvement sur l'axe X (permet de glisser le long d'un obstacle vertical)
+    // Joueur avec un cercle (chasseur, humain) : cercle contre tout, plus un rectangle « murs » contre
+    // les murs et les fermetures, pour que son sprite ne passe pas par-dessus un mur en arrivant par le bas
+    const wallRectAt = (x: number, y: number) => getCircleWallRect(x, y, playerRadius);
+    const isWallBlocked = (fromX: number, fromY: number, toX: number, toY: number) =>
+        isRectMoveBlocked(wallRectAt(fromX, fromY), wallRectAt(toX, toY), [activeObstacles], mapWidth, mapHeight);
+
     if (isValidMovement(nextX, player.y, playerRadius, mapWidth, mapHeight, activeObstacles) &&
+        !isWallBlocked(player.x, player.y, nextX, player.y) &&
         !isBlockedByRects(player.x, player.y, nextX, player.y, playerRadius, activeDecor)) {
         player.x = nextX;
     }
 
     // 2. Test et application du mouvement sur l'axe Y (permet de glisser le long d'un obstacle horizontal)
     if (isValidMovement(player.x, nextY, playerRadius, mapWidth, mapHeight, activeObstacles) &&
+        !isWallBlocked(player.x, player.y, player.x, nextY) &&
         !isBlockedByRects(player.x, player.y, player.x, nextY, playerRadius, activeDecor)) {
         player.y = nextY;
     }
