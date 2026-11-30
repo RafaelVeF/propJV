@@ -2,21 +2,35 @@
    FORTNITE-STYLE LOCKER & ITEM SHOP STYLES
    ========================================================================= */
 
-/* Structure asymétrique du Casier (Pleine largeur) */
-.fn-locker-view {
-  width: 96vw !important;
-  max-width: 1720px !important;
-  height: 92vh !important;
-  max-height: 92vh !important;
+/* Structure asymétrique du Casier (Plein écran bord à bord) */
+#view-locker.view.modal-view.locker-modal,
+#view-shop.view.modal-view.shop-modal {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100vw !important;
+  max-width: 100vw !important;
+  height: 100vh !important;
+  max-height: 100vh !important;
+  margin: 0;
+  padding: 0 !important;
+  background: var(--color-bg);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
 }
 
 .fn-locker-body {
   display: grid;
-  grid-template-columns: 295px 1fr;
+  grid-template-columns: 320px 1fr;
   gap: 1.5rem;
+  width: 100%;
   flex: 1;
   min-height: 0;
   overflow: hidden;
+  padding: 0 1.5rem 1.2rem 0;
 }
 
 @media (max-width: 900px) {
@@ -36,7 +50,8 @@
 .fn-podium-frame {
   background: linear-gradient(180deg, rgba(22, 26, 42, 0.9) 0%, rgba(11, 13, 20, 0.96) 100%);
   border: 1px solid rgba(255, 255, 255, 0.12);
-  border-radius: 12px;
+  border-left: none;
+  border-radius: 0 12px 12px 0;
   padding: 1.2rem;
   display: flex;
   flex-direction: column;
@@ -533,9 +548,10 @@
 }
 
 .fn-shop-container {
+  width: 100%;
   overflow-y: auto;
   flex: 1;
-  padding-right: 0.4rem;
+  padding: 0 1.5rem 1.5rem 1.5rem;
   display: flex;
   flex-direction: column;
   gap: 1.2rem;
