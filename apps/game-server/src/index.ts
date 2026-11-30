@@ -812,7 +812,7 @@ function joinRoom(ws: WebSocket, playerId: string, room: GameRoom, customName?: 
     }, ws);
 
     // Ajoute au RoundManager (ce qui déclenche onLobbyStateChanged vers tout le salon)
-    room.roundManager.addPlayer(playerId, playerName);
+    room.roundManager.addPlayer(playerId, playerName, clientSkinIds.get(playerId) ?? 1);
     console.log(`[GameServer][${room.key}] ${playerName} a rejoint le salon (${room.players.size} joueur(s))`);
 
     // En mode Freeplay, on initialise immédiatement le suivi télémétrique pour comptabiliser les actions du joueur

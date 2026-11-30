@@ -17,6 +17,7 @@ export interface PlayerSession {
   maxHealth: number;
   score: number;
   kills: number;
+  skinId?: number;
 }
 
 export interface RoundManagerEvents {
@@ -90,7 +91,8 @@ export class RoundManager {
       id: p.id,
       name: p.name,
       isReady: p.isReady,
-      isHost: p.isHost
+      isHost: p.isHost,
+      ...(p.skinId !== undefined ? { skinId: p.skinId } : {})
     }));
 
     return {
@@ -101,7 +103,7 @@ export class RoundManager {
 
   // --- GESTION DU LOBBY ---
 
-  public addPlayer(id: string, name: string): void {
+  public addPlayer(id: string, name: string, skinId?: number): void {
     const isFirst = this.players.size === 0;
     const player: PlayerSession = {
       id,
@@ -112,7 +114,8 @@ export class RoundManager {
       health: 100,
       maxHealth: 100,
       score: 0,
-      kills: 0
+      kills: 0,
+      ...(skinId !== undefined ? { skinId } : {})
     };
 
     this.players.set(id, player);

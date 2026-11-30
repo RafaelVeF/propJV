@@ -471,6 +471,7 @@ export interface LobbyPlayerInfo {
   name: string;
   isReady: boolean;
   isHost: boolean;
+  skinId?: number;
 }
 
 export interface CreateRoomPayload {
