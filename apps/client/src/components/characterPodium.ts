@@ -42,10 +42,6 @@ export class CharacterPodium {
   private activeEmoteDef: HunterEmoteDefinition | null = null;
   private emoteStartTime = 0;
 
-  // Effet bulle de dialogue pour les taunts
-  private speechBubbleText: string | null = null;
-  private speechBubbleExpire = 0;
-
   // Thème de couleur du podium (Façon Fortnite Rareté)
   private glowTheme: 'cyan' | 'purple' | 'gold' = 'purple';
 
@@ -126,11 +122,6 @@ export class CharacterPodium {
     }
   }
 
-  public triggerTauntSpeech(text: string, durationMs = 2400): void {
-    this.speechBubbleText = text;
-    this.speechBubbleExpire = performance.now() + durationMs;
-  }
-
   public start(): void {
     if (this.isRunning) return;
     this.isRunning = true;
@@ -185,11 +176,6 @@ export class CharacterPodium {
 
     // 4. Dessin du personnage (Skin Seeker ou Danse/Emote)
     this.drawCharacter(ctx, centerX, pedestalY, elapsed);
-
-    // 5. Bulle de réplique / Taunt (si active)
-    if (this.speechBubbleText && now < this.speechBubbleExpire) {
-      this.drawSpeechBubble(ctx, centerX, pedestalY - 180, this.speechBubbleText, elapsed);
-    }
   }
 
   /**
@@ -389,58 +375,6 @@ export class CharacterPodium {
       ctx.fillStyle = 'rgba(255, 255, 255, 0.2)';
       ctx.fillRect(cx - 30, cy - 120, 60, 120);
     }
-
-    ctx.restore();
-  }
-
-  /**
-   * Bulle de dialogue façon BD / Onde sonore Fortnite au-dessus de la tête
-   */
-  private drawSpeechBubble(
-    ctx: CanvasRenderingContext2D,
-    cx: number,
-    cy: number,
-    text: string,
-    elapsed: number
-  ): void {
-    ctx.save();
-
-    // Effet de rebond léger
-    const bob = Math.sin(elapsed * 0.008) * 4;
-    const y = cy + bob;
-
-    ctx.font = 'bold 15px "Segoe UI", Roboto, sans-serif';
-    const textMetrics = ctx.measureText(text);
-    const textW = textMetrics.width;
-    const bubbleW = Math.max(textW + 28, 90);
-    const bubbleH = 34;
-    const bubbleX = cx - bubbleW / 2;
-    const bubbleY = y - bubbleH;
-
-    // Ombre de la bulle
-    ctx.shadowColor = 'rgba(0, 0, 0, 0.5)';
-    ctx.shadowBlur = 10;
-
-    // Corps de la bulle arrondie
-    ctx.fillStyle = '#ffffff';
-    ctx.beginPath();
-    ctx.roundRect(bubbleX, bubbleY, bubbleW, bubbleH, 8);
-    ctx.fill();
-
-    // Petite pointe de la bulle vers le bas
-    ctx.beginPath();
-    ctx.moveTo(cx - 6, bubbleY + bubbleH);
-    ctx.lineTo(cx, bubbleY + bubbleH + 8);
-    ctx.lineTo(cx + 6, bubbleY + bubbleH);
-    ctx.closePath();
-    ctx.fill();
-
-    // Texte avec émoji
-    ctx.shadowBlur = 0;
-    ctx.fillStyle = '#111827';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(text, cx, bubbleY + bubbleH / 2);
 
     ctx.restore();
   }

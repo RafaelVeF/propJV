@@ -1182,3 +1182,78 @@
   align-items: center;
   justify-content: center;
 }
+
+
+/* =========================================================================
+   CARTES ÉPURÉES : UNIQUEMENT LE SKIN OU L'ÉMOTE VISIBLE
+   ========================================================================= */
+
+.fn-pure-grid {
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)) !important;
+  gap: 1rem !important;
+}
+
+.fn-pure-card {
+  min-height: 155px !important;
+  aspect-ratio: 1 / 1;
+  padding: 0.75rem !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  position: relative;
+}
+
+.fn-pure-equipped-badge {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--color-cyan);
+  color: #000000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 0 12px rgba(56, 189, 248, 0.6);
+  z-index: 2;
+}
+
+.fn-pure-sprite-wrap,
+.fn-pure-emote-wrap {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+
+.fn-pure-sprite-wrap .fn-sprite-sheet-crop,
+.fn-pure-emote-wrap .fn-emote-sheet-crop {
+  width: 112px;
+  height: 112px;
+  transition: transform 0.2s ease;
+}
+
+.fn-pure-sprite-wrap.skin-colosse-glow .fn-sprite-sheet-crop {
+  filter: drop-shadow(0 0 10px rgba(251, 191, 36, 0.7));
+}
+
+.fn-pure-sprite-wrap.skin-recrue-glow .fn-sprite-sheet-crop {
+  filter: drop-shadow(0 0 8px rgba(56, 189, 248, 0.45));
+}
+
+.fn-pure-card:hover .fn-sprite-sheet-crop,
+.fn-pure-card:hover .fn-emote-sheet-crop {
+  transform: scale(1.1);
+}
+
+.fn-shop-pure-card .fn-shop-sprite-large,
+.fn-shop-pure-card .fn-shop-emote-large {
+  width: 145px;
+  height: 145px;
+  border: none !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}

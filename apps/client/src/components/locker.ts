@@ -40,6 +40,7 @@ interface LockerState {
   ownedEmotes: ShopItem[];
   selectedSlotIndex: number | null; // Slot cible pour clic gauche
   currentlyPlayingTauntId: string | null;
+  activeEmoteName: string | null;
   notificationMessage: string | null;
   isLoading: boolean;
 }
@@ -54,6 +55,7 @@ const state: LockerState = {
   ownedEmotes: [],
   selectedSlotIndex: null,
   currentlyPlayingTauntId: null,
+  activeEmoteName: null,
   notificationMessage: null,
   isLoading: false
 };
@@ -79,7 +81,7 @@ function showToast(message: string, durationMs = 2800): void {
   }, durationMs);
 }
 
-function playTauntAudio(idStr: string, audioPath?: string, tauntName?: string): void {
+function playTauntAudio(idStr: string, audioPath?: string): void {
   try {
     if (currentAudioInstance) {
       currentAudioInstance.pause();
@@ -101,11 +103,8 @@ function playTauntAudio(idStr: string, audioPath?: string, tauntName?: string): 
 
     state.currentlyPlayingTauntId = idStr;
     const audio = new Audio(audioPath);
+    audio.volume = 0.35; // Volume réduit et confortable pour les tests audio
     currentAudioInstance = audio;
-
-    if (podiumInstance && tauntName) {
-      podiumInstance.triggerTauntSpeech(`${tauntName} !`);
-    }
 
     audio.onended = () => {
       state.currentlyPlayingTauntId = null;
@@ -146,7 +145,7 @@ function playTauntAudio(idStr: string, audioPath?: string, tauntName?: string): 
 function renderSkinSpritePortrait(classId: number): string {
   const isColosse = classId === 2;
   return `
-    <div class="fn-sprite-portrait ${isColosse ? 'skin-colosse-glow' : 'skin-recrue-glow'}" aria-hidden="true">
+    <div class="fn-pure-sprite-wrap ${isColosse ? 'skin-colosse-glow' : 'skin-recrue-glow'}" aria-hidden="true">
       <div class="fn-sprite-sheet-crop"></div>
     </div>
   `;
@@ -156,7 +155,7 @@ function renderEmoteSpritePreview(emoteIdStr: string): string {
   const cleanId = emoteIdStr.replace('emote_', '');
   const def = DEFAULT_HUNTER_EMOTES.find((e) => e.id === cleanId);
   if (!def) {
-    return `<div class="fn-hero-svg-box">${iconSparkles(34)}</div>`;
+    return `<div class="fn-hero-svg-box">${iconSparkles(42)}</div>`;
   }
   const cols = def.cols ?? 3;
   const rows = def.rows ?? 3;
@@ -167,7 +166,7 @@ function renderEmoteSpritePreview(emoteIdStr: string): string {
   const posY = rows > 1 ? (row / (rows - 1)) * 100 : 0;
 
   return `
-    <div class="fn-emote-portrait" aria-hidden="true">
+    <div class="fn-pure-emote-wrap" aria-hidden="true">
       <div class="fn-emote-sheet-crop" style="background-image: url('${def.assetPath}'); background-size: ${cols * 100}% ${rows * 100}%; background-position: ${posX}% ${posY}%;"></div>
     </div>
   `;
@@ -190,7 +189,6 @@ function renderWheelSlotsHtml(): string {
                data-slot-index="${index}"
                data-taunt-id="${slotData.tauntId}"
                data-audio-path="${slotData.audioPath || ''}"
-               data-taunt-name="${slotData.displayName}"
                draggable="true"
                title="Slot #${slotNum} : ${slotData.displayName} (Clic droit pour écouter l'audio • Glisser pour déplacer)">
             <div class="fn-slot-badge">#${slotNum}</div>
@@ -224,7 +222,7 @@ function renderWheelSlotsHtml(): string {
 }
 
 // -------------------------------------------------------------------------
-// RENDU DES TENUES COSMÉTIQUES (AUCUN BONUS)
+// RENDU DES TENUES (CARTE ÉPURÉE : UNIQUEMENT LE SKIN VISIBLE)
 // -------------------------------------------------------------------------
 function renderClassesCollection(): void {
   const container = document.getElementById('locker-classes-grid');
@@ -245,35 +243,19 @@ function renderClassesCollection(): void {
     .map((cls) => {
       const isActive = cls.numericId === state.activeClassId;
       const isColosse = cls.numericId === 2;
-      const rarityLabel = isColosse ? 'LÉGENDAIRE' : 'RARE';
       const rarityClass = isColosse ? 'rarity-legendary' : 'rarity-rare';
 
       return `
-        <div class="fn-card-tile ${rarityClass} ${isActive ? 'is-equipped' : ''}"
+        <div class="fn-card-tile fn-pure-card ${rarityClass} ${isActive ? 'is-equipped' : ''}"
              data-class-id="${cls.numericId}"
-             data-class-name="${cls.name}">
-          <div class="fn-card-top">
-            <span class="fn-rarity-tag">${rarityLabel}</span>
-            <span class="fn-cosmetic-badge">COSMÉTIQUE</span>
-          </div>
-
-          <div class="fn-card-center">
-            ${renderSkinSpritePortrait(cls.numericId)}
-            <h4 class="fn-card-title">${cls.name}</h4>
-            <span class="fn-card-subtitle">Apparence visuelle (Aucun bonus)</span>
-          </div>
-
-          <div class="fn-card-bottom">
-            ${
-              isActive
-                ? `<button type="button" class="fn-btn-action btn-active" disabled>
-                     ${iconCheck(15)} <span>ÉQUIPÉE</span>
-                   </button>`
-                : `<button type="button" class="fn-btn-action btn-equip-class" data-select-class-id="${cls.numericId}">
-                     ÉQUIPER LA TENUE
-                   </button>`
-            }
-          </div>
+             data-class-name="${cls.name}"
+             title="${cls.name}">
+          ${
+            isActive
+              ? `<div class="fn-pure-equipped-badge" title="Tenue équipée">${iconCheck(13)}</div>`
+              : ''
+          }
+          ${renderSkinSpritePortrait(cls.numericId)}
         </div>
       `;
     })
@@ -331,7 +313,6 @@ function renderTauntsCollection(): void {
              data-taunt-id="${taunt.numericId}"
              data-taunt-key="${taunt.id}"
              data-audio-path="${taunt.assetPath || ''}"
-             data-taunt-name="${taunt.name}"
              draggable="true"
              title="Clic droit ou icône pour écouter • Glisser vers un slot pour équiper">
           <div class="fn-card-top">
@@ -339,7 +320,6 @@ function renderTauntsCollection(): void {
             <button type="button" class="fn-audio-pill ${isPlaying ? 'playing' : ''}"
                     data-audio-taunt-id="${taunt.id}"
                     data-audio-path="${taunt.assetPath || ''}"
-                    data-taunt-name="${taunt.name}"
                     title="Écouter l'audio">
               ${isPlaying ? iconAudioLines(15) : iconPlay(14)}
             </button>
@@ -361,7 +341,7 @@ function renderTauntsCollection(): void {
 }
 
 // -------------------------------------------------------------------------
-// RENDU DES ÉMOTES
+// RENDU DES ÉMOTES (CARTE ÉPURÉE : UNIQUEMENT L'ÉMOTE VISIBLE)
 // -------------------------------------------------------------------------
 function renderEmotesCollection(): void {
   const container = document.getElementById('locker-emotes-grid');
@@ -380,24 +360,13 @@ function renderEmotesCollection(): void {
   container.innerHTML = state.ownedEmotes
     .map((emote) => {
       const emoteKey = emote.id.replace('emote_', '');
+      const isSelected = state.activeEmoteName === emote.name;
       return `
-        <div class="fn-card-tile rarity-epic" data-emote-key="${emoteKey}">
-          <div class="fn-card-top">
-            <span class="fn-rarity-tag">ÉMOTE</span>
-            <span class="fn-card-tag-sub">COSMÉTIQUE</span>
-          </div>
-
-          <div class="fn-card-center">
-            ${renderEmoteSpritePreview(emote.id)}
-            <h4 class="fn-card-title">${emote.name}</h4>
-            <span class="fn-card-subtitle">Animation expressive</span>
-          </div>
-
-          <div class="fn-card-bottom">
-            <button type="button" class="fn-btn-action btn-preview-emote" data-emote-key="${emoteKey}">
-              ${iconPlay(14)} <span>APERÇU PODIUM</span>
-            </button>
-          </div>
+        <div class="fn-card-tile fn-pure-card rarity-epic ${isSelected ? 'is-equipped' : ''}"
+             data-emote-key="${emoteKey}"
+             data-emote-name="${emote.name}"
+             title="${emote.name}">
+          ${renderEmoteSpritePreview(emote.id)}
         </div>
       `;
     })
@@ -444,14 +413,20 @@ function updateWheelUI(): void {
 function updateHeroPodiumInfo(): void {
   const currentClass = state.ownedClasses.find((c) => c.numericId === state.activeClassId);
   const skinNameEl = document.getElementById('podium-skin-name');
-  const skinRoleEl = document.getElementById('podium-skin-role');
+  const emoteLabelEl = document.getElementById('podium-emote-label');
   const skinRarityEl = document.getElementById('podium-skin-rarity');
 
   if (skinNameEl) {
     skinNameEl.textContent = currentClass ? currentClass.name.toUpperCase() : 'RECRUE';
   }
-  if (skinRoleEl) {
-    skinRoleEl.textContent = 'Tenue Cosmétique — Aucun bonus en jeu';
+  if (emoteLabelEl) {
+    if (state.activeEmoteName) {
+      emoteLabelEl.textContent = state.activeEmoteName;
+      emoteLabelEl.style.display = 'block';
+    } else {
+      emoteLabelEl.textContent = '';
+      emoteLabelEl.style.display = 'none';
+    }
   }
   if (skinRarityEl) {
     const isLegendary = state.activeClassId === 2;
@@ -523,9 +498,12 @@ async function handleSelectClass(classId: number): Promise<void> {
     const res = await selectActiveClass(classId);
     if (res.success) {
       state.activeClassId = classId;
+      state.activeEmoteName = null;
+      if (podiumInstance) podiumInstance.setEmote(null);
       updateHeroPodiumInfo();
       renderClassesCollection();
-      showToast('Tenue cosmétique équipée avec succès !');
+      renderEmotesCollection();
+      showToast('Tenue équipée !');
     }
   } catch (err: any) {
     console.error('[Casier] Erreur sélection tenue :', err);
@@ -534,7 +512,7 @@ async function handleSelectClass(classId: number): Promise<void> {
 }
 
 // -------------------------------------------------------------------------
-// RENDU HTML DU CASIER STYLE FORTNITE (SANS ÉMOJIS & SANS "TOUT LE CASIER")
+// RENDU HTML DU CASIER STYLE FORTNITE
 // -------------------------------------------------------------------------
 export function renderLocker(): string {
   return `
@@ -569,7 +547,7 @@ export function renderLocker(): string {
       <!-- Toast contextuel -->
       <div class="locker-toast" id="locker-toast" role="status" aria-live="polite"></div>
 
-      <!-- Corps Asymétrique : Podium à Gauche + Onglets & Loadout à Droite -->
+      <!-- Corps Asymétrique : Podium à Gauche + 3 Onglets à Droite -->
       <div class="fn-locker-body">
         
         <!-- ZONE GAUCHE : PODIUM DU CHASSEUR -->
@@ -583,7 +561,7 @@ export function renderLocker(): string {
 
             <div class="fn-podium-info-box">
               <h2 class="podium-skin-name" id="podium-skin-name">RECRUE</h2>
-              <p class="podium-skin-role" id="podium-skin-role">Tenue Cosmétique — Aucun bonus en jeu</p>
+              <p class="podium-skin-role" id="podium-emote-label" style="display: none;"></p>
             </div>
 
             <div class="fn-podium-controls">
@@ -600,7 +578,7 @@ export function renderLocker(): string {
           </div>
         </aside>
 
-        <!-- ZONE DROITE : 3 ONGLETS Ciblés (SANS "TOUT LE CASIER") -->
+        <!-- ZONE DROITE : 3 ONGLETS CIBLÉS -->
         <main class="fn-loadout-panel">
           <div class="fn-category-tabs">
             <button type="button" class="fn-cat-btn active" data-locker-section="classes">
@@ -616,19 +594,19 @@ export function renderLocker(): string {
 
           <div class="fn-loadout-scroll">
             
-            <!-- ONGLET 1 : TENUES COSMÉTIQUES -->
+            <!-- ONGLET 1 : TENUES -->
             <section class="fn-section-block" id="sec-locker-classes">
               <div class="fn-section-header">
                 <div class="header-titles">
-                  <h3 class="fn-section-title">TENUES DE CHASSEUR (COSMÉTIQUE)</h3>
-                  <span class="fn-section-sub">Les apparences sont purement esthétiques et n'ajoutent aucun bonus de statistiques.</span>
+                  <h3 class="fn-section-title">TENUES DE CHASSEUR</h3>
+                  <span class="fn-section-sub">Cliquez sur une tenue pour l'équiper immédiatement.</span>
                 </div>
                 <button type="button" class="btn-open-shop-pill" id="btn-open-shop-from-classes">
                   ${iconShoppingBag(14)} <span>Boutique</span>
                 </button>
               </div>
 
-              <div class="fn-cards-grid" id="locker-classes-grid">
+              <div class="fn-cards-grid fn-pure-grid" id="locker-classes-grid">
                 <!-- Rempli dynamiquement -->
               </div>
             </section>
@@ -673,11 +651,11 @@ export function renderLocker(): string {
               <div class="fn-section-header">
                 <div class="header-titles">
                   <h3 class="fn-section-title">ÉMOTES EXPRESSIVES</h3>
-                  <span class="fn-section-sub">Cliquez sur une émote pour la prévisualiser directement sur le podium !</span>
+                  <span class="fn-section-sub">Cliquez sur une émote pour la jouer sur le podium.</span>
                 </div>
               </div>
 
-              <div class="fn-cards-grid" id="locker-emotes-grid">
+              <div class="fn-cards-grid fn-pure-grid" id="locker-emotes-grid">
                 <!-- Rempli dynamiquement -->
               </div>
             </section>
@@ -761,12 +739,22 @@ export function initLocker(): void {
 
   const btnDance = document.getElementById('btn-podium-dance');
   if (btnDance && podiumInstance) {
-    btnDance.addEventListener('click', () => podiumInstance?.setEmote('dance'));
+    btnDance.addEventListener('click', () => {
+      podiumInstance?.setEmote('dance');
+      state.activeEmoteName = 'Danse';
+      updateHeroPodiumInfo();
+      renderEmotesCollection();
+    });
   }
 
   const btnReset = document.getElementById('btn-podium-reset');
   if (btnReset && podiumInstance) {
-    btnReset.addEventListener('click', () => podiumInstance?.setEmote(null));
+    btnReset.addEventListener('click', () => {
+      podiumInstance?.setEmote(null);
+      state.activeEmoteName = null;
+      updateHeroPodiumInfo();
+      renderEmotesCollection();
+    });
   }
 
   // Retour menu principal
@@ -821,46 +809,37 @@ export function initLocker(): void {
     });
   }
 
-  // Événements du Casier
   if (viewLocker) {
-    // -----------------------------------------------------------------------
-    // CLIC DROIT SUR LA ROUE DES TAUNTS OU COLLECTION : ÉCOUTER L'AUDIO
-    // -----------------------------------------------------------------------
+    // Clic droit sur la roue des taunts ou collection : écouter l'audio
     viewLocker.addEventListener('contextmenu', (event: MouseEvent) => {
       const target = event.target as HTMLElement | null;
       if (!target) return;
 
-      // 1. Clic droit sur une capsule remplie de la roue des 5 slots
       const wheelSlot = target.closest<HTMLElement>('.fn-slot-tile.slot-filled');
       if (wheelSlot) {
         event.preventDefault();
         event.stopPropagation();
         const tauntId = wheelSlot.getAttribute('data-taunt-id');
         const audioPath = wheelSlot.getAttribute('data-audio-path') || '';
-        const tauntName = wheelSlot.getAttribute('data-taunt-name') || '';
         if (tauntId) {
-          playTauntAudio(`taunt_${tauntId}`, audioPath, tauntName);
+          playTauntAudio(`taunt_${tauntId}`, audioPath);
         }
         return;
       }
 
-      // 2. Clic droit sur une carte de taunt dans la collection
       const tauntCard = target.closest<HTMLElement>('.fn-card-tile[data-taunt-id]');
       if (tauntCard) {
         event.preventDefault();
         event.stopPropagation();
         const tauntKey = tauntCard.getAttribute('data-taunt-key') || '';
         const audioPath = tauntCard.getAttribute('data-audio-path') || '';
-        const tauntName = tauntCard.getAttribute('data-taunt-name') || '';
         if (tauntKey) {
-          playTauntAudio(tauntKey, audioPath, tauntName);
+          playTauntAudio(tauntKey, audioPath);
         }
       }
     });
 
-    // -----------------------------------------------------------------------
-    // CLIC GAUCHE SUR LES ÉLÉMENTS DU CASIER
-    // -----------------------------------------------------------------------
+    // Clic gauche
     viewLocker.addEventListener('click', (event: MouseEvent) => {
       const target = event.target as HTMLElement | null;
       if (!target) return;
@@ -870,7 +849,6 @@ export function initLocker(): void {
         return;
       }
 
-      // 1. Vider un slot (croix)
       const clearBtn = target.closest<HTMLElement>('[data-clear-slot]');
       if (clearBtn) {
         event.stopPropagation();
@@ -881,18 +859,15 @@ export function initLocker(): void {
         return;
       }
 
-      // 2. Audio via bouton dédié
       const audioBtn = target.closest<HTMLElement>('[data-audio-taunt-id]');
       if (audioBtn) {
         event.stopPropagation();
         const tauntIdStr = audioBtn.getAttribute('data-audio-taunt-id') || '';
         const audioPath = audioBtn.getAttribute('data-audio-path') || '';
-        const tauntName = audioBtn.getAttribute('data-taunt-name') || '';
-        playTauntAudio(tauntIdStr, audioPath, tauntName);
+        playTauntAudio(tauntIdStr, audioPath);
         return;
       }
 
-      // 3. Retirer un taunt
       const unequipBtn = target.closest<HTMLElement>('[data-unequip-taunt-id]');
       if (unequipBtn) {
         event.stopPropagation();
@@ -904,7 +879,6 @@ export function initLocker(): void {
         return;
       }
 
-      // 4. Équiper un taunt
       const equipBtn = target.closest<HTMLElement>('[data-equip-taunt-id]');
       if (equipBtn) {
         event.stopPropagation();
@@ -915,7 +889,6 @@ export function initLocker(): void {
         return;
       }
 
-      // 5. Clic gauche sur une capsule de slot -> sélectionner / cibler ce slot
       const capsule = target.closest<HTMLElement>('.fn-slot-tile');
       if (capsule) {
         const slotIdx = Number(capsule.getAttribute('data-slot-index'));
@@ -927,44 +900,32 @@ export function initLocker(): void {
         return;
       }
 
-      // 6. Équiper une tenue
-      const selectClassBtn = target.closest<HTMLElement>('[data-select-class-id]');
-      if (selectClassBtn) {
-        event.stopPropagation();
-        const classId = Number(selectClassBtn.getAttribute('data-select-class-id'));
+      // Clic sur une carte de skin -> équipe directement la tenue et met à jour le podium
+      const classCard = target.closest<HTMLElement>('.fn-card-tile[data-class-id]');
+      if (classCard) {
+        const classId = Number(classCard.getAttribute('data-class-id'));
         if (!Number.isNaN(classId)) {
           void handleSelectClass(classId);
         }
         return;
       }
 
-      // 7. Prévisualiser tenue sur le podium
-      const classCard = target.closest<HTMLElement>('.fn-card-tile[data-class-id]');
-      if (classCard && !target.closest('button')) {
-        const classId = Number(classCard.getAttribute('data-class-id'));
-        const className = classCard.getAttribute('data-class-name') || '';
-        if (!Number.isNaN(classId) && podiumInstance) {
-          podiumInstance.setClass(classId);
-          podiumInstance.triggerTauntSpeech(className || 'Tenue sélectionnée');
-        }
-        return;
-      }
-
-      // 8. Jouer une émote sur le podium
-      const emoteBtn = target.closest<HTMLElement>('[data-emote-key]');
-      if (emoteBtn) {
-        const emoteKey = emoteBtn.getAttribute('data-emote-key');
+      // Clic sur une carte d'émote -> joue l'émote et change le texte sous l'animation par le nom de l'émote
+      const emoteCard = target.closest<HTMLElement>('[data-emote-key]');
+      if (emoteCard) {
+        const emoteKey = emoteCard.getAttribute('data-emote-key');
+        const emoteName = emoteCard.getAttribute('data-emote-name') || emoteKey || '';
         if (emoteKey && podiumInstance) {
           podiumInstance.setEmote(emoteKey);
-          podiumInstance.triggerTauntSpeech('Aperçu émote');
+          state.activeEmoteName = emoteName;
+          updateHeroPodiumInfo();
+          renderEmotesCollection();
         }
         return;
       }
     });
 
-    // -----------------------------------------------------------------------
-    // DRAG AND DROP DES SLOTS
-    // -----------------------------------------------------------------------
+    // Drag and Drop des slots
     viewLocker.addEventListener('dragstart', (event: DragEvent) => {
       const target = event.target as HTMLElement | null;
       if (!target) return;

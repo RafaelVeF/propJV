@@ -77,7 +77,7 @@ function getItemRarity(item: ShopItem): { label: string; classKey: string } {
     : { label: 'ATYPIQUE', classKey: 'rarity-uncommon' };
 }
 
-function playPreviewAudio(itemId: string, audioPath?: string, tauntName?: string): void {
+function playPreviewAudio(itemId: string, audioPath?: string): void {
   try {
     if (currentAudioInstance) {
       currentAudioInstance.pause();
@@ -98,11 +98,8 @@ function playPreviewAudio(itemId: string, audioPath?: string, tauntName?: string
 
     state.currentlyPlayingId = itemId;
     const audio = new Audio(audioPath);
+    audio.volume = 0.35; // Volume réduit et confortable
     currentAudioInstance = audio;
-
-    if (shopPodiumInstance && tauntName) {
-      shopPodiumInstance.triggerTauntSpeech(`${tauntName} !`);
-    }
 
     audio.onended = () => {
       state.currentlyPlayingId = null;
@@ -203,53 +200,30 @@ function openItemInspection(item: ShopItem): void {
   if (inspectCategory) {
     inspectCategory.textContent =
       item.category === 'SEEKER_CLASS'
-        ? 'TENUE COSMÉTIQUE'
+        ? 'TENUE DE CHASSEUR'
         : item.category === 'TAUNT'
           ? 'RÉPLIQUE PROVOCATRICE'
           : 'ÉMOTE ANIMÉE';
   }
   if (inspectDesc) {
     if (item.category === 'SEEKER_CLASS') {
-      inspectDesc.textContent =
-        "Apparence cosmétique pour votre Chasseur. Pure personnalisation visuelle — n'octroie aucun avantage ou bonus en partie.";
+      inspectDesc.textContent = 'Apparence pour votre Chasseur.';
     } else {
-      inspectDesc.textContent = item.description || 'Article cosmétique utilisable en partie.';
+      inspectDesc.textContent = item.description || '';
     }
   }
 
   if (inspectSpecsBox) {
-    if (item.category === 'SEEKER_CLASS') {
-      inspectSpecsBox.innerHTML = `
-        <div class="fn-inspect-spec-row">
-          <span>Type d'article :</span>
-          <strong>Tenue de Chasseur</strong>
-        </div>
-        <div class="fn-inspect-spec-row">
-          <span>Avantage gameplay :</span>
-          <strong>Aucun (100 % Cosmétique)</strong>
-        </div>
-      `;
-      inspectSpecsBox.style.display = 'flex';
-    } else if (item.category === 'TAUNT') {
+    if (item.category === 'TAUNT') {
       inspectSpecsBox.innerHTML = `
         <div class="fn-inspect-spec-row">
           <span>Temps de recharge :</span>
           <strong>${item.cooldown ?? 5} secondes</strong>
         </div>
-        <div class="fn-inspect-spec-row">
-          <span>Portée audio :</span>
-          <strong>Audible par les joueurs proches</strong>
-        </div>
       `;
       inspectSpecsBox.style.display = 'flex';
     } else {
-      inspectSpecsBox.innerHTML = `
-        <div class="fn-inspect-spec-row">
-          <span>Type d'article :</span>
-          <strong>Animation expressive (Cosmétique)</strong>
-        </div>
-      `;
-      inspectSpecsBox.style.display = 'flex';
+      inspectSpecsBox.style.display = 'none';
     }
   }
 
@@ -289,16 +263,14 @@ function openItemInspection(item: ShopItem): void {
     if (item.category === 'SEEKER_CLASS') {
       shopPodiumInstance.setClass(item.numericId);
       shopPodiumInstance.setEmote(null);
-      shopPodiumInstance.triggerTauntSpeech(item.name);
     } else if (item.category === 'EMOTE') {
       const emoteKey = item.id.replace('emote_', '');
       shopPodiumInstance.setEmote(emoteKey);
-      shopPodiumInstance.triggerTauntSpeech('Aperçu animation');
     } else if (item.category === 'TAUNT') {
       shopPodiumInstance.setClass(1);
       shopPodiumInstance.setEmote(null);
       if (item.assetPath) {
-        playPreviewAudio(item.id, item.assetPath, item.name);
+        playPreviewAudio(item.id, item.assetPath);
       }
     }
     shopPodiumInstance.start();
@@ -362,14 +334,15 @@ function renderShopCatalog(): void {
         `;
       }
 
+      const isPureVisual = item.category === 'SEEKER_CLASS' || item.category === 'EMOTE';
+
       return `
-        <div class="fn-shop-card ${rarity.classKey} ${item.isOwned ? 'is-owned' : ''}"
+        <div class="fn-shop-card ${rarity.classKey} ${item.isOwned ? 'is-owned' : ''} ${isPureVisual ? 'fn-shop-pure-card' : ''}"
              data-shop-id="${item.id}"
              data-shop-cat="${item.category}"
              data-shop-num="${item.numericId}"
              data-preview-path="${item.assetPath || ''}"
-             data-taunt-name="${item.name}"
-             title="Clic gauche : inspecter en grand${item.category === 'TAUNT' ? ' • Clic droit : écouter' : ''}">
+             title="${item.name} — Clic gauche : inspecter${item.category === 'TAUNT' ? ' • Clic droit : écouter' : ''}">
           
           <div class="fn-shop-card-badge-row">
             <span class="fn-rarity-pill">${rarity.label}</span>
@@ -380,12 +353,16 @@ function renderShopCatalog(): void {
             ${renderCardVisualHtml(item)}
           </div>
 
-          <div class="fn-shop-card-info">
-            <h4 class="fn-shop-card-title">${item.name}</h4>
-            <span class="fn-shop-card-category">
-              ${item.category === 'SEEKER_CLASS' ? 'TENUE COSMÉTIQUE' : item.category === 'TAUNT' ? 'RÉPLIQUE' : 'ÉMOTE'}
-            </span>
-          </div>
+          ${
+            !isPureVisual
+              ? `
+                <div class="fn-shop-card-info">
+                  <h4 class="fn-shop-card-title">${item.name}</h4>
+                  <span class="fn-shop-card-category">RÉPLIQUE</span>
+                </div>
+              `
+              : ''
+          }
 
           <div class="fn-shop-card-overlay-cta">
             <button type="button" class="btn-inspect-trigger">
@@ -397,7 +374,6 @@ function renderShopCatalog(): void {
                   <button type="button" class="btn-quick-listen ${isPlaying ? 'playing' : ''}"
                           data-preview-id="${item.id}"
                           data-preview-path="${item.assetPath || ''}"
-                          data-taunt-name="${item.name}"
                           title="Écouter l'audio">
                     ${isPlaying ? iconAudioLines(15) : iconPlay(14)}
                   </button>
@@ -489,7 +465,7 @@ export function renderShop(): string {
         <div class="fn-shop-featured-banner">
           <div class="featured-banner-glow" aria-hidden="true"></div>
           <div class="featured-banner-text">
-            <span class="fn-promo-pill">COSMÉTIQUES UNIQUEMENT — AUCUN AVANTAGE EN JEU</span>
+            <span class="fn-promo-pill">OBJETS & TENUES</span>
             <h2 class="featured-banner-title">OBJETS & TENUES EN VEDETTE</h2>
             <p class="featured-banner-desc">
               Toutes les tenues de Chasseur, répliques sonores et émotes sont visibles ci-dessous. Cliquez sur n'importe quelle case pour inspecter l'objet en direct sur le podium !
@@ -506,7 +482,7 @@ export function renderShop(): string {
             ${iconShoppingBag(15)} <span>TOUT LE CATALOGUE</span>
           </button>
           <button type="button" class="fn-shop-filter-btn" data-shop-filter="SEEKER_CLASS">
-            ${iconShirt(15)} <span>TENUES COSMÉTIQUES</span>
+            ${iconShirt(15)} <span>TENUES</span>
           </button>
           <button type="button" class="fn-shop-filter-btn" data-shop-filter="TAUNT">
             ${iconVolume2(15)} <span>RÉPLIQUES DE COMBAT</span>
@@ -661,8 +637,7 @@ export function initShop(): void {
         event.stopPropagation();
         const itemId = card.getAttribute('data-shop-id') || '';
         const previewPath = card.getAttribute('data-preview-path') || '';
-        const tauntName = card.getAttribute('data-taunt-name') || '';
-        playPreviewAudio(itemId, previewPath, tauntName);
+        playPreviewAudio(itemId, previewPath);
       }
     });
 
@@ -693,8 +668,7 @@ export function initShop(): void {
         event.stopPropagation();
         const previewId = quickListenBtn.getAttribute('data-preview-id') || '';
         const previewPath = quickListenBtn.getAttribute('data-preview-path') || '';
-        const tauntName = quickListenBtn.getAttribute('data-taunt-name') || '';
-        playPreviewAudio(previewId, previewPath, tauntName);
+        playPreviewAudio(previewId, previewPath);
         return;
       }
 
