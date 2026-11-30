@@ -2,6 +2,7 @@ import { switchView } from './viewManager';
 import { networkManager } from '../network/networkManager';
 import { EmoteWheel } from '../game/ui/EmoteWheel';
 import { LightingSystem } from '../game/render/lightingSystem';
+import { drawProjectedShadows } from '../game/render/spriteShadows';
 import { TransformationWheel } from '../game/ui/TransformationWheel';
 import { DEFAULT_HUNTER_EMOTES, DEFAULT_PROPS, MessageType, type PropDefinition } from '@prop-hunt/shared';
 import { createGameState, VISION_RADIUS, type GameState } from '../game/state';
@@ -287,6 +288,16 @@ export function initGame(): void {
     const characters = collectCharacters(state, hunterAnimator, viewport);
     // Objets proches du point de vue estompés (décor et props joués, même règle) pour voir derrière
     applyProximityFade(characters, state.camera.x, state.camera.y - 16);
+
+    drawProjectedShadows(
+      ctx,
+      characters,
+      propImages,
+      lighting.getSources(),
+      lighting.getWallGrid(),
+      lighting.getNightFactor()
+    );
+
     characters.forEach(c => drawCharacter(ctx, c, propImages, state.showHitbox, hunterSprites, emoteImages));
 
     // 3. Drones accompagnants + armes orientées, aides à la visée, effets combat et VFX monde

@@ -173,6 +173,14 @@ export class LightingSystem {
         this.wallGrid = wallGrid;
     }
 
+    public getSources(): LightSource[] {
+        return this.sources;
+    }
+
+    public getWallGrid(): LightWallGrid | null {
+        return this.wallGrid;
+    }
+
     public onRoundStart(hidingDuration: number, huntingDuration: number): void {
         this.hidingDuration = hidingDuration > 0 ? hidingDuration : 30;
         this.huntingDuration = huntingDuration > 0 ? huntingDuration : 210;
