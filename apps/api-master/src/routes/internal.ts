@@ -112,6 +112,7 @@ router.post('/servers/heartbeat', async (req: Request, res: Response): Promise<v
             return;
         }
 
+        const now = new Date();
         const payload = {
             serverId,
             name: body.name || serverId,
@@ -121,7 +122,8 @@ router.post('/servers/heartbeat', async (req: Request, res: Response): Promise<v
             status: body.status || 'WAITING',
             playersCount: Math.max(0, Math.floor(Number(body.playersCount) || 0)),
             maxPlayers: Math.max(1, Math.floor(Number(body.maxPlayers) || 16)),
-            lastHeartbeat: new Date(),
+            lastHeartbeat: now,
+            updatedAt: now,
         };
 
         const db = await getMongoDb();
@@ -180,7 +182,7 @@ router.post('/servers/log', async (req: Request, res: Response): Promise<void> =
 
 // 3. POST /api/internal/matches/report : Transaction TiDB Cloud + Insertion MongoDB match_telemetry
 router.post('/matches/report', async (req: Request, res: Response): Promise<void> => {
-    const body = (req.body || {}) as MatchReportBody;
+    const body = (req.body || {}) as MatchReportBody & { isFreeplay?: boolean };
     const serverId = typeof body.serverId === 'string' && body.serverId.trim()
         ? body.serverId.trim()
         : 'srv-local-01';

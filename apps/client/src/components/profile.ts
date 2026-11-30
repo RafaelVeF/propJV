@@ -323,15 +323,31 @@ export function renderProfile(): string {
   return `
     <!-- Vue 5 : Profil & Inventaire (Grand Format Harmonieux) -->
     <div id="view-profile" class="view modal-view profile-modal hidden">
-      <div class="profile-dashboard-top-bar">
-        <div class="top-title-group">
-          <h2 class="view-title blue-text">PROFIL & INVENTAIRE</h2>
-          <span class="top-subtitle">Gérez vos répliques sonores et consultez votre équipement de traqueur</span>
+      <header class="local-top-bar">
+        <div class="local-top-inner">
+          <div class="local-top-left">
+            <button type="button" class="local-back-btn" id="btn-back-main-from-profile-top">
+              ← RETOUR
+            </button>
+          </div>
+
+          <h1 class="local-brand-title">
+            <span class="purple-text">PROFIL</span>
+            <span class="stats-header-sep">&amp;</span>
+            <span class="blue-text">CASIER</span>
+          </h1>
+
+          <div class="local-top-right">
+            <div class="profile-balance-widget" id="profile-coins-display">
+              <img src="/assets/coin.svg" class="coin-icon" alt="🪙" />
+              <div class="balance-text-group">
+                <span class="balance-amount">${state.coins}</span>
+                <span class="balance-label">pièces</span>
+              </div>
+            </div>
+          </div>
         </div>
-        <button class="btn back top-back-btn" id="btn-back-main-from-profile-top">
-          ← RETOUR
-        </button>
-      </div>
+      </header>
 
       <!-- Toast contextuel pour retours d'actions -->
       <div class="profile-toast ${state.notificationMessage ? 'show' : ''}" id="profile-toast-message">
@@ -369,15 +385,6 @@ export function renderProfile(): string {
             <div class="profile-stat-box">
               <span class="stat-box-label">VICTOIRES HIDER</span>
               <span class="stat-box-value text-purple" id="profile-hider-wins">${state.hiderWins} victoires</span>
-            </div>
-          </div>
-
-          <!-- Solde de Pièces -->
-          <div class="profile-balance-widget" id="profile-coins-display">
-            <span class="coin-icon">🪙</span>
-            <div class="balance-text-group">
-              <span class="balance-amount">${state.coins}</span>
-              <span class="balance-label">pièces</span>
             </div>
           </div>
         </div>
@@ -428,7 +435,7 @@ export function renderProfile(): string {
                 <h3 class="section-heading">COLLECTION DE TAUNTS</h3>
                 <span class="section-subtext">Glissez vos répliques vers la roue ci-dessus ou cliquez sur « Équiper »</span>
               </div>
-              <span class="section-counter">${ownedTauntsCount} possédés sur ${TAUNTS_COLLECTION.length}</span>
+              <span class="section-counter" id="taunts-owned-counter">${ownedTauntsCount} possédés sur ${TAUNTS_COLLECTION.length}</span>
             </div>
 
             <div class="taunts-showcase-grid" id="taunts-showcase-container">
@@ -445,7 +452,7 @@ export function renderProfile(): string {
                 <h3 class="section-heading">ARMURERIE DES CLASSES SEEKER</h3>
                 <span class="section-subtext">Consultez les caractéristiques de vos classes de traqueur débloquées</span>
               </div>
-              <span class="section-counter">${ownedClassesCount} / ${SEEKER_CLASSES.length} possédée(s)</span>
+              <span class="section-counter" id="classes-owned-counter">${ownedClassesCount} / ${SEEKER_CLASSES.length} possédée(s)</span>
             </div>
 
             <div class="classes-showcase-grid" id="classes-showcase-container">
@@ -544,7 +551,7 @@ export function initProfile(): void {
     const coinsDisplay = document.getElementById('profile-coins-display');
     if (coinsDisplay) {
       coinsDisplay.innerHTML = `
-        <span class="coin-icon">🪙</span>
+        <img src="/assets/coin.svg" class="coin-icon" alt="🪙" />
         <div class="balance-text-group">
           <span class="balance-amount">${state.coins}</span>
           <span class="balance-label">pièces</span>
@@ -587,17 +594,28 @@ export function initProfile(): void {
       tauntsContainer.innerHTML = renderTauntsShowcaseHtml();
     }
 
-    // 6. Badges des onglets
+    // 6. Badges des onglets & compteurs de collection
     const equippedTauntsCount = state.tauntSlots.filter((s) => s !== null).length;
     const badgeTaunts = document.getElementById('badge-taunts-equipped');
     if (badgeTaunts) {
       badgeTaunts.textContent = `${equippedTauntsCount}/5 équipés`;
     }
 
+    const ownedTauntsCount = TAUNTS_COLLECTION.filter((t) => t.isOwned).length;
+    const tauntsCounter = document.getElementById('taunts-owned-counter');
+    if (tauntsCounter) {
+      tauntsCounter.textContent = `${ownedTauntsCount} possédés sur ${TAUNTS_COLLECTION.length}`;
+    }
+
     const ownedClassesCount = SEEKER_CLASSES.filter((c) => c.isOwned).length;
     const badgeClasses = document.getElementById('badge-classes-owned');
     if (badgeClasses) {
-      badgeClasses.textContent = `${ownedClassesCount}/2`;
+      badgeClasses.textContent = `${ownedClassesCount}/${SEEKER_CLASSES.length}`;
+    }
+
+    const classesCounter = document.getElementById('classes-owned-counter');
+    if (classesCounter) {
+      classesCounter.textContent = `${ownedClassesCount} / ${SEEKER_CLASSES.length} possédée(s)`;
     }
 
     // 7. Toast message
@@ -613,6 +631,8 @@ export function initProfile(): void {
       classesContainer.innerHTML = renderSeekerClassesShowcaseHtml();
     }
   };
+
+  updateProfileUI();
 
   if (!viewProfile) return;
 

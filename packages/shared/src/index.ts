@@ -10,8 +10,15 @@ export enum MessageType {
   CREATE_ROOM = 'CREATE_ROOM',
   JOIN_ROOM = 'JOIN_ROOM',
   LEAVE_ROOM = 'LEAVE_ROOM',
+  LIST_ROOMS = 'LIST_ROOMS',
+  ROOMS_LIST = 'ROOMS_LIST',
   ROOM_ERROR = 'ROOM_ERROR',
   KICK_PLAYER = 'KICK_PLAYER',
+  MAP_VOTE_START = 'MAP_VOTE_START',
+  MAP_VOTE_CAST = 'MAP_VOTE_CAST',
+  MAP_VOTE_UPDATE = 'MAP_VOTE_UPDATE',
+  MAP_VOTE_RESULT = 'MAP_VOTE_RESULT',
+  MAP_LOADED = 'MAP_LOADED',
   KICKED = 'KICKED',
   LOBBY_STATE = 'LOBBY_STATE',
   PLAYER_TOGGLE_READY = 'PLAYER_TOGGLE_READY',
@@ -30,6 +37,7 @@ export enum MessageType {
   MINE_EXPLODED = 'MINE_EXPLODED',
   PLAYER_HIT = 'PLAYER_HIT',
   PLAYER_DIED = 'PLAYER_DIED',
+  MAP_LAYOUT = 'MAP_LAYOUT',
   PROP_LOCK = 'PROP_LOCK',
   PROP_WHISTLE = 'PROP_WHISTLE',
   HUNTER_EMOTE = 'HUNTER_EMOTE',
@@ -93,6 +101,11 @@ export interface PropVariant {
   width: number;
   height: number;
   orientationName?: string;
+  /**
+   * Rectangle de collision au sol, relatif au coin haut-gauche de l'image (éditeur de collision de Tiled).
+   * Absent : le joueur transformé garde un cercle de rayon hitboxRadius.
+   */
+  collision?: { x: number; y: number; width: number; height: number };
 }
 
 export interface PropDefinition {
@@ -106,6 +119,8 @@ export interface PropDefinition {
   assetPath: string;
   width: number;
   height: number;
+  /** Siège (chaise, fauteuil, tabouret) : il peut se ranger contre une table, à moitié dessous */
+  tucksUnderTables?: boolean;
 }
 
 export const DEFAULT_PROPS: PropDefinition[] = [
@@ -246,6 +261,8 @@ export interface TransformPropPayload {
   variantIndex?: number;
   spriteKey?: string; // Objet de la transformation
   currentProp?: PropDefinition;
+  /** Serveur -> joueur : transformation refusée (pas assez de place), forme actuelle renvoyée */
+  rejected?: boolean;
 }
 
 // =========================================================================
@@ -488,6 +505,73 @@ export function getPlayerHurtbox(x: number, y: number, prop: PropDefinition | un
   return { x: x - width / 2, y: y + radius - height, width, height };
 }
 
+/**
+ * Rectangle de collision d'un joueur transformé, en coordonnées monde, ou null s'il utilise un cercle.
+ * Même placement que le sprite : l'image va de y + hitboxRadius - hauteur à y + hitboxRadius.
+ */
+export function getPropCollisionRect(x: number, y: number, prop: PropDefinition | undefined, variantIndex: number = 0): Rectangle | null {
+  const variant = prop?.variants?.[variantIndex] ?? prop?.variants?.[0];
+  if (!prop || !variant?.collision) return null;
+  const left = x - variant.width / 2;
+  const top = y + prop.hitboxRadius - variant.height;
+  return { x: left + variant.collision.x, y: top + variant.collision.y, width: variant.collision.width, height: variant.collision.height };
+}
+
+/**
+ * Rectangle « murs » d'un joueur transformé : contre les murs et les fermetures uniquement, sa hitbox
+ * fait au moins PROP_WALL_MIN_HEIGHT px de haut (une tuile). Sans cela, un objet haut avec un petit pied
+ * (pot de fleur) s'approcherait d'un mur jusqu'à ce que son image passe par-dessus, comme s'il y était monté.
+ */
+export const PROP_WALL_MIN_HEIGHT = 32;
+
+/**
+ * Siège rangé contre une table : de combien (en px) le centre de son pied peut rester avant le bord de la
+ * table. 0 = il peut entrer jusqu'à la moitié de son pied ; plus la valeur est grande, moins il rentre.
+ * Le centre ne passe jamais dans la table : un siège ne peut donc jamais la traverser.
+ */
+export const TABLE_TUCK_CENTER_MARGIN = 1;
+
+/**
+ * Rectangle « murs » d'un joueur qui a un cercle (chasseur, humain) : la largeur du cercle, du bas du cercle
+ * jusqu'à PROP_WALL_MIN_HEIGHT px au-dessus. Contre les murs uniquement, pour ne pas y grimper.
+ */
+export function getCircleWallRect(x: number, y: number, radius: number): Rectangle {
+  const height = Math.max(PROP_WALL_MIN_HEIGHT, radius * 2);
+  return { x: x - radius, y: y + radius - height, width: radius * 2, height };
+}
+
+/** Rayon de la hitbox (cercle au sol) du chasseur, et des joueurs sans objet de collision */
+export const HUNTER_HITBOX_RADIUS = 10;
+
+/**
+ * Profondeur du centre de `foot` dans `table`, marge TABLE_TUCK_CENTER_MARGIN comprise
+ * (0 si le centre est assez loin de la table) : sert à limiter un siège rangé contre une table.
+ */
+export function tuckDepth(foot: Rectangle, table: Rectangle): number {
+  const cx = foot.x + foot.width / 2;
+  const cy = foot.y + foot.height / 2;
+  const m = TABLE_TUCK_CENTER_MARGIN;
+  const left = cx - (table.x - m);
+  const right = table.x + table.width + m - cx;
+  const top = cy - (table.y - m);
+  const bottom = table.y + table.height + m - cy;
+  const depth = Math.min(left, right, top, bottom);
+  return depth > 0 ? depth : 0;
+}
+
+/**
+ * Rectangle « murs » (voir PROP_WALL_MIN_HEIGHT), ou null si le joueur utilise un cercle.
+ * Même largeur et même bas que le pied Tiled ; s'il fait moins de PROP_WALL_MIN_HEIGHT px de haut,
+ * il est étiré vers le haut jusqu'à cette hauteur.
+ */
+export function getPropWallRect(x: number, y: number, prop: PropDefinition | undefined, variantIndex: number = 0): Rectangle | null {
+  const foot = getPropCollisionRect(x, y, prop, variantIndex);
+  if (!foot) return null;
+  const bottom = foot.y + foot.height;
+  const top = Math.min(foot.y, bottom - PROP_WALL_MIN_HEIGHT);
+  return { x: foot.x, y: top, width: foot.width, height: bottom - top };
+}
+
 /** Un joueur est vivant s'il n'est pas spectateur et qu'il lui reste des PV. */
 export function isAlive(player: { health: number; role: PlayerRole }): boolean {
   return player.role !== PlayerRole.SPECTATOR && player.health > 0;
@@ -508,6 +592,11 @@ export function getNextSpectateTarget(
   if (currentIndex === -1) return ids[0];
   return ids[(currentIndex + direction + ids.length) % ids.length];
 }
+
+// Objets de décor et variantes de salles (voir decor.ts)
+export * from './decor.js';
+// Vote de carte (voir mapVote.ts)
+export * from './mapVote.js';
 
 // Enveloppe globale du paquet réseau
 export interface NetworkMessage<T = any> {
@@ -553,6 +642,19 @@ export interface JoinRoomPayload {
 
 export interface RoomErrorPayload {
   message: string;
+}
+
+export interface PublicRoomInfo {
+  roomKey: string;
+  hostName: string;
+  map: string;
+  status: 'WAITING' | 'IN_GAME';
+  playersCount: number;
+  maxPlayers: number;
+}
+
+export interface RoomsListPayload {
+  rooms: PublicRoomInfo[];
 }
 
 export interface KickPlayerPayload {
@@ -657,7 +759,10 @@ export interface AuthResponsePayload {
 }
 
 export * from './chat.js';
-// Amis & Relations sociales
+
+// =========================================================================
+// AMIS & RELATIONS SOCIALES
+// =========================================================================
 
 export type FriendRelationshipStatus = 'PENDING' | 'ACCEPTED' | 'BLOCKED';
 
@@ -698,7 +803,9 @@ export interface FriendActionResponse {
   errors?: unknown[];
 }
 
-// Emotes des Chasseurs
+// =========================================================================
+// EMOTES DES CHASSEURS
+// =========================================================================
 
 export interface HunterEmoteDefinition {
   id: string;
@@ -745,4 +852,43 @@ export const DEFAULT_HUNTER_EMOTES: HunterEmoteDefinition[] = [
 export interface HunterEmotePayload {
   playerId: string;
   emoteId: string;
+}
+
+// =========================================================================
+// SUCCÈS (ACHIEVEMENTS)
+// =========================================================================
+
+export type AchievementCategory = 'all' | 'general' | 'hunter' | 'prop' | 'fun';
+
+export interface AchievementItem {
+  id: number;
+  internalName: string;
+  displayName: string;
+  description: string;
+  reward: number;
+  targetValue: number;
+  progress: number;
+  progressPercent: number;
+  isUnlocked: boolean;
+  unlockedAt: string | null;
+  isClaimed: boolean;
+  category: AchievementCategory;
+  icon: string;
+}
+
+export interface AchievementsOverviewResponse {
+  success: boolean;
+  achievements: AchievementItem[];
+  unclaimedCount: number;
+  totalUnlocked: number;
+  totalAchievements: number;
+  userCurrencyBalance?: number;
+}
+
+export interface ClaimAchievementResponse {
+  success: boolean;
+  message?: string;
+  achievementId: number;
+  rewardClaimed: number;
+  newCurrencyBalance: number;
 }

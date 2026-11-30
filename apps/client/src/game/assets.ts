@@ -1,4 +1,4 @@
-import { DEFAULT_HUNTER_EMOTES, DEFAULT_PROPS, WEAPON_ORDER, WEAPONS, WeaponType } from '@prop-hunt/shared';
+import { DEFAULT_HUNTER_EMOTES, DEFAULT_PROPS, WEAPON_ORDER, WEAPONS, type PropDefinition, type WeaponType } from '@prop-hunt/shared';
 import { HUNTER_SPRITE_SPECS } from './render/hunterSpriteSpecs';
 
 function loadImage(src: string): HTMLImageElement {
@@ -7,9 +7,15 @@ function loadImage(src: string): HTMLImageElement {
   return img;
 }
 
+/**
+ * Cache unique des textures de props et d'objets, indexées par chemin. Partagé entre l'écran de jeu
+ * et le préchargement de la carte votée (écran de vote), pour arriver en jeu avec tout déjà chargé.
+ */
+export const sharedPropImages = new Map<string, HTMLImageElement>();
+
 /** Précharge les textures de props (y compris toutes les orientations/variantes), indexées par chemin */
 export function loadPropImages(): Map<string, HTMLImageElement> {
-  const propImages = new Map<string, HTMLImageElement>();
+  const propImages = sharedPropImages;
   DEFAULT_PROPS.forEach(p => {
     p.variants?.forEach(v => {
       if (v.assetPath && !propImages.has(v.assetPath)) {
@@ -23,7 +29,16 @@ export function loadPropImages(): Map<string, HTMLImageElement> {
   return propImages;
 }
 
-/** Précharge les sprites des armes (rifle, wave_gun, launcher, zap, landmine_launcher) */
+/** Ajoute au cache les images de props qui n'y sont pas encore (props générés depuis le tileset) */
+export function preloadPropImages(propImages: Map<string, HTMLImageElement>, props: PropDefinition[]): void {
+  props.forEach(p => {
+    [p.assetPath, ...(p.variants ?? []).map(v => v.assetPath)].forEach(path => {
+      if (path && !propImages.has(path)) propImages.set(path, loadImage(path));
+    });
+  });
+}
+
+/** Précharge les sprites des armes (rifle, wave_gun, launcher) */
 export function loadWeaponImages(): Map<WeaponType, HTMLImageElement> {
   const weaponImages = new Map<WeaponType, HTMLImageElement>();
   WEAPON_ORDER.forEach(type => {

@@ -1,6 +1,6 @@
 import { WebSocketServer, WebSocket } from 'ws';
 import type { IncomingMessage } from 'http';
-import { randomBytes, randomUUID } from 'node:crypto';
+import { randomBytes, randomInt, randomUUID } from 'node:crypto';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'node:url';
@@ -16,11 +16,14 @@ import {
     type PropLockPayload,
     type PropWhistlePayload,
     type HunterEmotePayload,
+    type HunterEmoteDefinition,
     DEFAULT_HUNTER_EMOTES,
     type HunterShootPayload,
     type HunterZapAimPayload,
     type CreateRoomPayload,
     type JoinRoomPayload,
+    type PublicRoomInfo,
+    type RoomsListPayload,
     type ShotFiredPayload,
     type GrenadeExplodedPayload,
     type MineExplodedPayload,
@@ -35,11 +38,37 @@ import {
     GamePhase,
     WeaponType,
     WEAPONS,
-    isAlive
+    isAlive,
+    parseDecorLayout,
+    pickRoomVariants,
+    getDecorObjects,
+    getDecorColliders,
+    getDecorSolidColliders,
+    getDecorTableColliders,
+    findSubMap,
+    getDefaultSubMapName,
+    findCatalogProp,
+    buildPropCatalog,
+    type DecorLayout,
+    type MapLayoutPayload,
+    type MapVoteCastPayload,
+    type MapVoteOption,
+    PLAYABLE_MAPS,
+    DEFAULT_MAP_ID,
+    MAP_VOTE_DURATION_SECONDS,
+    MAP_VOTE_REVEAL_MS,
+    MAP_VOTE_SHOW_CHOSEN_MS,
+    MAP_LOAD_TIMEOUT_MS,
+    type MapLoadedPayload,
+    buildMapVoteOptions,
+    countMapVotes,
+    resolveMapVote,
+    type SpawnPoint
 } from '@prop-hunt/shared';
 import { GameLoop } from './GameLoop.js';
 import { handleChatMessage } from './systems/chat.js';
 import { updatePlayerPosition } from './systems/movement.js';
+import { findFittingVariant } from './systems/propFit.js';
 import { parseTiledCollisions } from './utils/mapLoader.js';
 import { resolvePlayerName } from './utils/playerIdentity.js';
 import { fetchAuthenticatedPlayerIdentity } from './services/playerIdentityService.js';
@@ -53,7 +82,8 @@ import {
     computeGrenadeLanding,
     computeMineLanding,
     shouldMineDetonate,
-    resolveExplosion
+    resolveExplosion,
+    getAttackOrigin
 } from './systems/combat.js';
 import {
     MatchTelemetryTracker,
@@ -71,18 +101,24 @@ const __dirname = path.dirname(__filename);
 dotenv.config({ path: path.resolve(__dirname, '../.env') });
 dotenv.config();
 
+// Chargement de secours des variables d'environnement depuis apps/api-master/.env si absent
+if (!process.env.JWT_SECRET?.trim() || !process.env.INTERNAL_API_SECRET?.trim()) {
+    dotenv.config({ path: path.resolve(__dirname, '../../api-master/.env') });
+}
+
 if (!process.env.JWT_SECRET?.trim()) {
-    console.warn('[GameServer] ATTENTION : JWT_SECRET manquant dans .env — les joueurs connectés seront traités comme invités !');
+    console.warn('[GameServer] ATTENTION : JWT_SECRET manquant — utilisation de la clé de développement.');
 }
 if (!process.env.INTERNAL_API_SECRET?.trim()) {
-    console.warn('[GameServer] ATTENTION : INTERNAL_API_SECRET manquant dans .env — les rapports de fin de partie ne seront pas envoyés à api-master !');
+    console.warn('[GameServer] ATTENTION : INTERNAL_API_SECRET manquant — utilisation du secret de développement.');
 }
 
 const SERVER_PORT = Number(process.env.PORT) || 8080;
 const SERVER_ID = process.env.SERVER_ID?.trim() || 'srv-local-01';
 const SERVER_NAME = process.env.SERVER_NAME?.trim() || 'Serveur Local #1 - FR';
 const SERVER_HOST = process.env.SERVER_HOST?.trim() || 'localhost';
-const CURRENT_MAP = 'map_01_32p';
+/** Carte par défaut (salons qui n'ont pas encore voté, Freeplay, heartbeat) */
+const CURRENT_MAP = DEFAULT_MAP_ID;
 const MAX_PLAYERS = 32;
 
 const wss = new WebSocketServer({ port: SERVER_PORT });
@@ -100,11 +136,7 @@ function verifyJwtToken(token?: string | null): { userId: number | null; usernam
     if (!cleanToken) {
         return { userId: null };
     }
-    const secret = process.env.JWT_SECRET?.trim();
-    if (!secret) {
-        console.warn('[GameServer] Impossible de vérifier le JWT : JWT_SECRET non configuré.');
-        return { userId: null };
-    }
+    const secret = process.env.JWT_SECRET?.trim() || 'eb87932377e0db151189a28bdf5284890d49de40afe8bbd87f1a2337e0390c320cbe92f272552ad41892181b7ded78f59ccda4b00c6ffb7edc3b11a421d6dd02';
     try {
         const decoded = jwt.verify(cleanToken, secret) as { userId?: unknown; username?: unknown };
         const parsedId = Number(decoded?.userId);
@@ -157,6 +189,7 @@ function getNearestSeekerDistance(room: GameRoom, origin: { x: number; y: number
 
 interface GameRoom {
     key: string;
+    isFreeplay: boolean;
     roundManager: RoundManager;
     telemetryTracker: MatchTelemetryTracker;
     players: Map<string, Player>;
@@ -174,6 +207,30 @@ interface GameRoom {
     activeZaps: Map<string, ActiveZap>;
     /** Mines posées sur la carte */
     activeMines: ActiveMine[];
+    /** Disposition de la manche : variante tirée pour chaque salle + sous-carte jouée */
+    decor: MapLayoutPayload;
+    /** Carte jouée (choisie par le vote) */
+    mapId: string;
+    /** Sous-carte jouée (null = toute la carte sans fermeture) */
+    subMapName: string | null;
+    /** Vote de carte en cours pendant le compte à rebours (null hors vote) */
+    vote: {
+        options: MapVoteOption[];
+        votes: Map<string, string>;
+        open: boolean;
+        /** Après le vote : fin du vote, joueurs ayant chargé la carte, minuteur de lancement */
+        closedAt: number;
+        loaded: Set<string>;
+        startTimer: ReturnType<typeof setInterval> | null;
+    } | null;
+    /** Rectangles de collision (pied) des objets de décor : ils bloquent les déplacements */
+    decorColliders: Rectangle[];
+    /** Les mêmes sans les tables : ce qui bloque un joueur transformé en siège (il se range contre les tables) */
+    decorSolidColliders: Rectangle[];
+    /** Tables seules */
+    decorTableColliders: Rectangle[];
+    /** Murs de la carte + fermetures de la sous-carte jouée */
+    movementObstacles: Rectangle[];
 }
 
 interface PendingGrenade {
@@ -203,9 +260,19 @@ interface ActiveMine {
 
 const rooms = new Map<string, GameRoom>();
 
-// Coordonnées de spawn autoritaires
+// Coordonnées de spawn autoritaires (utilisées si la sous-carte n'en définit pas)
 const SPAWN_HUNTER = { x: 250, y: 250 };
 const SPAWN_PROP = { x: 600, y: 600 };
+
+/** Point d'apparition d'un rôle : un des spawns de la sous-carte jouée, sinon le point par défaut */
+function getSpawnPoint(room: GameRoom, role: PlayerRole.HUNTER | PlayerRole.PROP): SpawnPoint {
+    const subMap = findSubMap(getRoomMap(room).layout.subMaps, room.subMapName);
+    const candidates = role === PlayerRole.HUNTER ? subMap?.spawns.hunter : subMap?.spawns.prop;
+    if (candidates && candidates.length > 0) {
+        return candidates[randomInt(candidates.length)];
+    }
+    return role === PlayerRole.HUNTER ? SPAWN_HUNTER : SPAWN_PROP;
+}
 
 function broadcastToRoom(roomKey: string, message: NetworkMessage, excludeWs?: WebSocket) {
     const dataString = JSON.stringify(message);
@@ -309,6 +376,130 @@ function sendWeaponState(room: GameRoom, hunterId: string, now: number = Date.no
 }
 
 /**
+ * Tire une nouvelle disposition des objets de décor pour le salon (une variante par salle)
+ * et l'envoie à tous ses joueurs.
+ */
+function rollDecor(room: GameRoom) {
+    const map = getRoomMap(room);
+    const subMap = findSubMap(map.layout.subMaps, room.subMapName);
+    const roomVariants = pickRoomVariants(map.layout, secureRandom);
+    const objects = getDecorObjects(map.layout, roomVariants);
+    room.decor = { mapId: map.id, roomVariants, subMap: subMap?.name ?? null };
+    room.decorColliders = getDecorColliders(objects);
+    room.decorSolidColliders = getDecorSolidColliders(objects);
+    room.decorTableColliders = getDecorTableColliders(objects);
+    room.movementObstacles = subMap && subMap.closures.length > 0 ? map.obstacles.concat(subMap.closures) : map.obstacles;
+    const summary = Object.entries(roomVariants).map(([name, v]) => `${name}=V${v}`).join(', ');
+    if (summary) {
+        console.log(`[GameServer][${room.key}] Carte : ${map.id} / ${subMap?.name ?? 'entière'} · décor : ${summary} (${objects.length} objets)`);
+    }
+    broadcastToRoom(room.key, { type: MessageType.MAP_LAYOUT, payload: room.decor });
+}
+
+/** Nombre aléatoire dans [0, 1[ tiré par un générateur cryptographique (tirages de décor et de carte) */
+function secureRandom(): number {
+    return randomInt(0, 2 ** 32) / 2 ** 32;
+}
+
+/** Carte chargée d'un salon (la carte par défaut si la sienne est introuvable) */
+function getRoomMap(room: GameRoom): LoadedMap {
+    return loadedMaps.get(room.mapId) ?? loadedMaps.get(CURRENT_MAP) ?? EMPTY_MAP;
+}
+
+/** Ouvre le vote de carte (quand tous les joueurs sont prêts) */
+function startMapVote(room: GameRoom) {
+    const options = buildMapVoteOptions([...loadedMaps.values()].map(m => ({
+        id: m.id,
+        name: m.name,
+        subMaps: m.layout.subMaps.map(s => s.name)
+    })));
+    room.vote = { options, votes: new Map(), open: true, closedAt: 0, loaded: new Set(), startTimer: null };
+    broadcastToRoom(room.key, {
+        type: MessageType.MAP_VOTE_START,
+        payload: { options, durationSeconds: MAP_VOTE_DURATION_SECONDS }
+    });
+    broadcastMapVote(room);
+}
+
+function broadcastMapVote(room: GameRoom) {
+    if (!room.vote) return;
+    broadcastToRoom(room.key, {
+        type: MessageType.MAP_VOTE_UPDATE,
+        payload: { counts: countMapVotes(room.vote.votes), votes: Object.fromEntries(room.vote.votes) }
+    });
+}
+
+/** Arrête l'attente de lancement d'un vote (manche lancée, vote annulé, salon vide) */
+function clearMapVote(room: GameRoom) {
+    if (room.vote?.startTimer) clearInterval(room.vote.startTimer);
+    room.vote = null;
+}
+
+/**
+ * Lance la manche une fois l'animation de tirage et l'affichage de la carte choisie terminés
+ * ET la carte chargée par tous les joueurs
+ * (ou au bout de MAP_LOAD_TIMEOUT_MS, pour ne jamais bloquer le salon à cause d'un joueur).
+ */
+function tryStartVotedRound(room: GameRoom) {
+    const vote = room.vote;
+    if (!vote || vote.open || room.roundManager.getPhase() !== GamePhase.COUNTDOWN) return;
+    const elapsed = Date.now() - vote.closedAt;
+    const everyoneLoaded = [...room.players.keys()].every(id => vote.loaded.has(id));
+    // Animation + temps d'affichage de la carte choisie, même si tout le monde a déjà chargé
+    if (elapsed < MAP_VOTE_REVEAL_MS + MAP_VOTE_SHOW_CHOSEN_MS || (!everyoneLoaded && elapsed < MAP_LOAD_TIMEOUT_MS)) return;
+    if (!everyoneLoaded) {
+        console.warn(`[GameServer][${room.key}] Carte pas encore chargée par tous les joueurs après ${MAP_LOAD_TIMEOUT_MS / 1000} s : lancement quand même`);
+    }
+    clearMapVote(room);
+    room.roundManager.startRound();
+}
+
+/**
+ * Clôt le vote : la carte gagnante sera celle de la manche qui va commencer. Le compte à rebours est figé :
+ * la manche démarre quand l'animation est finie et que tout le monde a chargé la carte.
+ */
+function closeMapVote(room: GameRoom) {
+    if (!room.vote?.open) return;
+    room.vote.open = false;
+    room.vote.closedAt = Date.now();
+    room.roundManager.pauseCountdown();
+    const { winner, chosen } = resolveMapVote(room.vote.options, room.vote.votes, secureRandom);
+    room.mapId = chosen.mapId ?? CURRENT_MAP;
+    room.subMapName = chosen.subMap;
+    console.log(`[GameServer][${room.key}] Vote de carte : ${winner.label}${winner.id !== chosen.id ? ` -> ${chosen.label}` : ''} (${room.vote.votes.size} vote(s))`);
+    broadcastToRoom(room.key, {
+        type: MessageType.MAP_VOTE_RESULT,
+        payload: {
+            revealMs: MAP_VOTE_REVEAL_MS,
+            showChosenMs: MAP_VOTE_SHOW_CHOSEN_MS,
+            winnerOptionId: winner.id,
+            chosenOptionId: chosen.id,
+            mapId: room.mapId,
+            subMap: room.subMapName,
+            label: chosen.label
+        }
+    });
+    const vote = room.vote;
+    vote.startTimer = setInterval(() => tryStartVotedRound(room), 200);
+}
+
+/**
+ * Obstacles qui arrêtent les attaques : murs, fermetures de la sous-carte et rectangles de collision
+ * Tiled des objets de décor (leur pied, pas leur image entière : on peut tirer par-dessus le haut d'un objet).
+ *
+ * Un rectangle d'objet qui contient déjà le point de départ du tir est ignoré : l'arme d'un chasseur
+ * collé juste sous un objet se trouve au-dessus de son pied, et sinon tous ses tirs s'y arrêteraient.
+ */
+function getAttackObstacles(room: GameRoom, hunter: Player): Rectangle[] {
+    if (room.decorColliders.length === 0) return room.movementObstacles;
+    const origin = getAttackOrigin(hunter);
+    const decor = room.decorColliders.filter(r =>
+        !(origin.x > r.x && origin.x < r.x + r.width && origin.y > r.y && origin.y < r.y + r.height)
+    );
+    return room.movementObstacles.concat(decor);
+}
+
+/**
  * Applique des dégâts de façon autoritaire, prévient tout le salon,
  * et gère la mort (passage en spectateur + vérification de fin de manche).
  */
@@ -345,7 +536,14 @@ function applyDamage(room: GameRoom, targetId: string, damage: number, attackerI
     });
 
     if (isKilled) {
-        killPlayer(room, targetId, attackerId, weapon);
+        const phase = room.roundManager.getPhase();
+        if (phase === GamePhase.HIDING || phase === GamePhase.HUNTING) {
+            killPlayer(room, targetId, attackerId, weapon);
+        } else {
+            // Hors manche (salon, Freeplay) : pas de mode spectateur, on réapparaît directement
+            target.health = target.maxHealth || 100;
+            target.lastHitTimestamp = 0;
+        }
     }
 }
 
@@ -425,7 +623,7 @@ function handleHunterAttack(room: GameRoom, hunterId: string, payload: HunterSho
     const players = room.players.values();
 
     if (weapon === WeaponType.GRENADE) {
-        const { origin, landing } = computeGrenadeLanding(hunter, aim, staticObstacles);
+        const { origin, landing } = computeGrenadeLanding(hunter, aim, getAttackObstacles(room, hunter));
         const fuseMs = WEAPONS[WeaponType.GRENADE].fuseMs ?? 1000;
         const grenadeId = `${hunterId}-${now}`;
         room.pendingGrenades.push({ id: grenadeId, hunterId, x: landing.x, y: landing.y, explodeAt: now + fuseMs });
@@ -492,8 +690,8 @@ function handleHunterAttack(room: GameRoom, hunterId: string, payload: HunterSho
         });
     } else {
         const result = weapon === WeaponType.PISTOL
-            ? resolvePistolShot(hunter, aim, players, staticObstacles)
-            : resolveMeleeHit(hunter, aim, players, staticObstacles);
+            ? resolvePistolShot(hunter, aim, players, getAttackObstacles(room, hunter))
+            : resolveMeleeHit(hunter, aim, players, getAttackObstacles(room, hunter));
 
         broadcastToRoom(room.key, {
             type: MessageType.HUNTER_SHOOT,
@@ -616,7 +814,7 @@ function updateGrenades(room: GameRoom, now: number) {
         // Si la manche est finie entre temps, la grenade fait long feu
         if (room.roundManager.getPhase() !== GamePhase.HUNTING) continue;
 
-        const hits = resolveExplosion(grenade, grenade.hunterId, room.players.values(), staticObstacles);
+        const hits = resolveExplosion(grenade, grenade.hunterId, room.players.values(), room.movementObstacles);
         broadcastToRoom(room.key, {
             type: MessageType.GRENADE_EXPLODED,
             payload: {
@@ -641,6 +839,65 @@ function generateRoomKey(prefix: string = 'LOCAL'): string {
     return key;
 }
 
+function buildPublicRoomsList(): PublicRoomInfo[] {
+    const list: PublicRoomInfo[] = [];
+    rooms.forEach((room) => {
+        if (room.isFreeplay || room.key.startsWith('FREEPLAY')) return;
+        if (room.players.size === 0) return;
+
+        let hostName = 'Hôte';
+        for (const session of room.roundManager.players.values()) {
+            if (session.isHost) {
+                hostName = session.name;
+                break;
+            }
+        }
+        if (hostName === 'Hôte') {
+            const firstPlayer = room.players.values().next().value;
+            if (firstPlayer?.name) {
+                hostName = firstPlayer.name;
+            }
+        }
+
+        const phase = room.roundManager.getPhase();
+        const status: 'WAITING' | 'IN_GAME' =
+            phase === GamePhase.LOBBY ? 'WAITING' : 'IN_GAME';
+
+        list.push({
+            roomKey: room.key,
+            hostName,
+            map: room.mapId,
+            status,
+            playersCount: room.players.size,
+            maxPlayers: MAX_PLAYERS,
+        });
+    });
+    return list;
+}
+
+function sendPublicRoomsList(ws: WebSocket): void {
+    if (ws.readyState !== WebSocket.OPEN) return;
+    ws.send(
+        JSON.stringify({
+            type: MessageType.ROOMS_LIST,
+            payload: { rooms: buildPublicRoomsList() } satisfies RoomsListPayload,
+        } satisfies NetworkMessage)
+    );
+}
+
+function broadcastPublicRoomsList(): void {
+    const messageString = JSON.stringify({
+        type: MessageType.ROOMS_LIST,
+        payload: { rooms: buildPublicRoomsList() } satisfies RoomsListPayload,
+    } satisfies NetworkMessage);
+
+    clients.forEach((_, clientWs) => {
+        if (clientWs.readyState === WebSocket.OPEN) {
+            clientWs.send(messageString);
+        }
+    });
+}
+
 function createRoom(isFreeplay: boolean = false): GameRoom {
     const roomKey = generateRoomKey(isFreeplay ? 'FREEPLAY' : 'LOCAL');
     const roomPlayers = new Map<string, Player>();
@@ -655,21 +912,37 @@ function createRoom(isFreeplay: boolean = false): GameRoom {
                 type: MessageType.LOBBY_STATE,
                 payload: { ...lobbyState, roomKey }
             });
+            if (!isFreeplay) {
+                broadcastPublicRoomsList();
+            }
         },
         onCountdownStarted: (seconds) => {
             broadcastToRoom(roomKey, {
                 type: MessageType.START_COUNTDOWN,
                 payload: { countdownSeconds: seconds }
             });
+            // Tous les joueurs sont prêts : vote de la carte pendant le compte à rebours
+            if (!isFreeplay) startMapVote(room);
+            if (!isFreeplay) {
+                broadcastPublicRoomsList();
+            }
         },
         onCountdownCancelled: () => {
+            clearMapVote(room); // Un joueur n'est plus prêt : vote annulé
             broadcastToRoom(roomKey, {
                 type: MessageType.LOBBY_STATE,
                 payload: { ...roundManager.getLobbyState(), roomKey }
             });
+            if (!isFreeplay) {
+                broadcastPublicRoomsList();
+            }
         },
         onRoundStarted: (assignments) => {
             console.log(`[GameServer][${roomKey}] Démarrage de la manche #${roundManager.getRoundNumber()} !`);
+            closeMapVote(room); // Sécurité (ex : /timeadd pendant le vote)
+            clearMapVote(room);
+            // Nouvelle disposition des objets à chaque manche (envoyée avant ROUND_START)
+            rollDecor(room);
             roomArsenals.clear();
             clearRoomCombatEntities(room);
             const trackedInitPlayers: TelemetryInitPlayer[] = [];
@@ -678,7 +951,7 @@ function createRoom(isFreeplay: boolean = false): GameRoom {
                 const previous = roomPlayers.get(assignedPlayerId);
                 if (previous && (role === PlayerRole.HUNTER || role === PlayerRole.PROP)) {
                     // On reconstruit le joueur : il a pu mourir (spectateur) à la manche précédente
-                    const p = buildRoundPlayer(previous, role, role === PlayerRole.HUNTER ? SPAWN_HUNTER : SPAWN_PROP);
+                    const p = buildRoundPlayer(previous, role, getSpawnPoint(room, role));
                     roomPlayers.set(assignedPlayerId, p);
                     roomInputs.set(assignedPlayerId, { vx: 0, vy: 0 });
                     roomRegenTimers.delete(assignedPlayerId);
@@ -709,7 +982,7 @@ function createRoom(isFreeplay: boolean = false): GameRoom {
                                 role: role,
                                 hidingDuration: roundManager.config.hidingDuration,
                                 roundDuration: roundManager.config.huntingDuration + roundManager.config.hidingDuration,
-                                mapId: CURRENT_MAP
+                                mapId: room.mapId
                             }
                         } satisfies NetworkMessage));
                     }
@@ -720,13 +993,18 @@ function createRoom(isFreeplay: boolean = false): GameRoom {
                 }
             });
 
-            telemetryTracker.startMatch(CURRENT_MAP, trackedInitPlayers);
+            telemetryTracker.startMatch(room.mapId, trackedInitPlayers);
         },
         onTimerTick: (phase, timeRemaining) => {
+            // Fin du vote : on garde les dernières secondes du compte à rebours pour afficher le résultat
+            if (phase === GamePhase.COUNTDOWN && timeRemaining <= 1) closeMapVote(room);
             broadcastToRoom(roomKey, {
                 type: MessageType.ROUND_TIMER_TICK,
                 payload: { phase, timeRemaining }
             });
+            if (!isFreeplay) {
+                broadcastPublicRoomsList();
+            }
         },
         onPhaseChanged: (phase, timeRemaining) => {
             if (phase === GamePhase.ROUND_END) {
@@ -748,6 +1026,9 @@ function createRoom(isFreeplay: boolean = false): GameRoom {
                 type: MessageType.ROUND_TIMER_TICK,
                 payload: { phase, timeRemaining }
             });
+            if (!isFreeplay) {
+                broadcastPublicRoomsList();
+            }
         },
         onRoundEnded: (results) => {
             console.log(`[GameServer][${roomKey}] Fin de manche ! Vainqueur : ${results.winner} (Raison: ${results.reason})`);
@@ -765,6 +1046,7 @@ function createRoom(isFreeplay: boolean = false): GameRoom {
 
             const report = telemetryTracker.finalizeMatch(winningTeam, SERVER_ID);
             if (report) {
+                report.isFreeplay = isFreeplay;
                 console.log(
                     `[Telemetry Check][${roomKey}] Payload prêt à l'envoi :\n${JSON.stringify(report, null, 2)}`
                 );
@@ -773,7 +1055,7 @@ function createRoom(isFreeplay: boolean = false): GameRoom {
         }
     }, {
         minPlayers: 2,
-        countdownDuration: 5,
+        countdownDuration: MAP_VOTE_DURATION_SECONDS + 1,
         hidingDuration: 30,
         huntingDuration: 210,
         roundEndDuration: 10
@@ -781,6 +1063,7 @@ function createRoom(isFreeplay: boolean = false): GameRoom {
 
     const room: GameRoom = {
         key: roomKey,
+        isFreeplay,
         roundManager,
         telemetryTracker,
         players: roomPlayers,
@@ -791,9 +1074,18 @@ function createRoom(isFreeplay: boolean = false): GameRoom {
         arsenals: roomArsenals,
         pendingGrenades: [],
         activeZaps: new Map<string, ActiveZap>(),
-        activeMines: []
+        activeMines: [],
+        decor: { mapId: CURRENT_MAP, roomVariants: {}, subMap: null },
+        mapId: CURRENT_MAP,
+        subMapName: getDefaultSubMapName((loadedMaps.get(CURRENT_MAP) ?? EMPTY_MAP).layout.subMaps),
+        vote: null,
+        decorColliders: [],
+        decorSolidColliders: [],
+        decorTableColliders: [],
+        movementObstacles: (loadedMaps.get(CURRENT_MAP) ?? EMPTY_MAP).obstacles
     };
     rooms.set(roomKey, room);
+    rollDecor(room); // Disposition initiale (utile en Freeplay, où il n'y a pas de manche)
     console.log(`[GameServer] Salon créé : ${roomKey}`);
     return room;
 }
@@ -806,6 +1098,17 @@ function leaveCurrentRoom(ws: WebSocket, playerId: string): void {
     const room = rooms.get(roomKey);
     if (!room) return;
 
+    // Si la room est en mode Freeplay et que la télémétrie est active, finaliser et envoyer les stats du joueur
+    if ((room.isFreeplay || roomKey.startsWith('FREEPLAY')) && room.telemetryTracker.isActive()) {
+        const report = room.telemetryTracker.finalizeMatch('DRAW', SERVER_ID);
+        if (report) {
+            report.isFreeplay = true;
+            console.log(`[GameServer][${roomKey}] Mode Freeplay terminé : envoi du rapport d'activité (${report.players.length} joueur(s)).`);
+            void sendMatchReport(report);
+        }
+        room.telemetryTracker.reset();
+    }
+
     room.roundManager.removePlayer(playerId);
     room.players.delete(playerId);
     room.playerInputs.delete(playerId);
@@ -814,6 +1117,9 @@ function leaveCurrentRoom(ws: WebSocket, playerId: string): void {
     room.playerSpeeds.delete(playerId);
     stopHunterZap(room, playerId);
     removeHunterMines(room, playerId);
+    room.arsenals.delete(playerId);
+    if (room.vote?.votes.delete(playerId)) broadcastMapVote(room);
+    if (room.vote) tryStartVotedRound(room);
 
     broadcastToRoom(roomKey, {
         type: MessageType.PLAYER_LEFT,
@@ -821,9 +1127,13 @@ function leaveCurrentRoom(ws: WebSocket, playerId: string): void {
     });
 
     if (room.players.size === 0) {
+        clearMapVote(room);
         room.roundManager.destroy();
         rooms.delete(roomKey);
         console.log(`[GameServer] Salon vide supprimé : ${roomKey}`);
+    }
+    if (!room.isFreeplay && !roomKey.startsWith('FREEPLAY')) {
+        broadcastPublicRoomsList();
     }
 }
 
@@ -897,11 +1207,13 @@ function joinRoom(ws: WebSocket, playerId: string, room: GameRoom, customName?: 
     clientNames.set(playerId, playerName);
 
     const defaultProp = DEFAULT_PROPS[0];
+    // Point d'apparition de la sous-carte (utile en Freeplay, où aucune manche ne replace les joueurs)
+    const joinSpawn = getSpawnPoint(room, PlayerRole.PROP);
     const roomPlayer: Player = {
         id: playerId,
         name: playerName,
-        x: 250,
-        y: 250,
+        x: joinSpawn.x,
+        y: joinSpawn.y,
         health: defaultProp.health,
         maxHealth: defaultProp.health,
         role: PlayerRole.PROP,
@@ -915,6 +1227,11 @@ function joinRoom(ws: WebSocket, playerId: string, room: GameRoom, customName?: 
     room.players.set(playerId, roomPlayer);
     room.playerInputs.set(playerId, { vx: 0, vy: 0 });
 
+    // Le nouveau joueur reçoit la disposition actuelle des objets de décor
+    if (ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({ type: MessageType.MAP_LAYOUT, payload: room.decor } satisfies NetworkMessage));
+    }
+
     // Notifie les autres joueurs du salon
     broadcastToRoom(room.key, {
         type: MessageType.PLAYER_JOINED,
@@ -924,26 +1241,81 @@ function joinRoom(ws: WebSocket, playerId: string, room: GameRoom, customName?: 
     // Ajoute au RoundManager (ce qui déclenche onLobbyStateChanged vers tout le salon)
     room.roundManager.addPlayer(playerId, playerName);
     console.log(`[GameServer][${room.key}] ${playerName} a rejoint le salon (${room.players.size} joueur(s))`);
+
+    // En mode Freeplay, on initialise immédiatement le suivi télémétrique pour comptabiliser les actions du joueur
+    if (room.isFreeplay || room.key.startsWith('FREEPLAY')) {
+        const playerInit: TelemetryInitPlayer = {
+            playerId,
+            userId: clientUserIds.get(playerId) ?? null,
+            username: playerName,
+            role: 'HIDER',
+            initialProp: defaultProp.internalName,
+            seekerClass: null
+        };
+        if (!room.telemetryTracker.isActive()) {
+            room.telemetryTracker.startMatch(room.mapId, [playerInit]);
+        } else {
+            room.telemetryTracker.registerPlayer(playerInit);
+        }
+        console.log(`[GameServer][${room.key}] Suivi télémétrie Freeplay initialisé pour ${playerName} (userId=${clientUserIds.get(playerId) ?? 'invité'}).`);
+    }
 }
 
-let staticObstacles: Rectangle[] = [];
-try {
-    const mapPath = path.resolve(process.cwd(), '../client/public/assets/maps/map_01_32p.tmj');
-    if (fs.existsSync(mapPath)) {
+/** Une carte jouable chargée : collisions, décor, props et sous-cartes */
+interface LoadedMap {
+    id: string;
+    name: string;
+    obstacles: Rectangle[];
+    layout: DecorLayout;
+    width: number;
+    height: number;
+}
+
+const EMPTY_MAP: LoadedMap = {
+    id: CURRENT_MAP,
+    name: CURRENT_MAP,
+    obstacles: [],
+    layout: { rooms: [], variantsByRoom: new Map(), catalog: buildPropCatalog(new Map()), subMaps: [], warnings: [] },
+    width: GAME_CONFIG.MAP_WIDTH,
+    height: GAME_CONFIG.MAP_HEIGHT
+};
+
+/** Cartes jouables chargées au démarrage (liste PLAYABLE_MAPS du code partagé) */
+const loadedMaps = new Map<string, LoadedMap>();
+
+for (const { id, name } of PLAYABLE_MAPS) {
+    try {
+        const mapPath = path.resolve(process.cwd(), `../client/public/assets/maps/${id}.tmj`);
+        if (!fs.existsSync(mapPath)) {
+            console.warn(`[GameServer] Carte introuvable au chemin : ${mapPath}`);
+            continue;
+        }
         const mapData = JSON.parse(fs.readFileSync(mapPath, 'utf8'));
-        staticObstacles = parseTiledCollisions(mapData);
-        if (mapData.width && mapData.tilewidth) {
-            GAME_CONFIG.MAP_WIDTH = mapData.width * mapData.tilewidth;
-        }
-        if (mapData.height && mapData.tileheight) {
-            GAME_CONFIG.MAP_HEIGHT = mapData.height * mapData.tileheight;
-        }
-        console.log(`[GameServer] Carte map_01_32p.tmj chargée : ${GAME_CONFIG.MAP_WIDTH}x${GAME_CONFIG.MAP_HEIGHT} px (${staticObstacles.length} obstacles)`);
-    } else {
-        console.warn(`[GameServer] Carte introuvable au chemin : ${mapPath}`);
+        const obstacles = parseTiledCollisions(mapData);
+        const width = (mapData.width ?? 0) * (mapData.tilewidth ?? 0) || GAME_CONFIG.MAP_WIDTH;
+        const height = (mapData.height ?? 0) * (mapData.tileheight ?? 0) || GAME_CONFIG.MAP_HEIGHT;
+        const layout = parseDecorLayout(mapData);
+        loadedMaps.set(id, { id, name, obstacles, layout, width, height });
+
+        // Les limites de déplacement couvrent la plus grande carte (chaque carte est entourée de murs)
+        GAME_CONFIG.MAP_WIDTH = Math.max(loadedMaps.size === 1 ? 0 : GAME_CONFIG.MAP_WIDTH, width);
+        GAME_CONFIG.MAP_HEIGHT = Math.max(loadedMaps.size === 1 ? 0 : GAME_CONFIG.MAP_HEIGHT, height);
+
+        console.log(`[GameServer] Carte ${id}.tmj chargée : ${width}x${height} px (${obstacles.length} obstacles)`);
+        layout.warnings.forEach(w => console.warn(`[GameServer][${id}] Décor : ${w}`));
+        const variantCounts = [...layout.variantsByRoom.entries()]
+            .map(([roomName, variants]) => `${roomName} (${variants.size} variante${variants.size > 1 ? 's' : ''})`);
+        console.log(variantCounts.length > 0
+            ? `[GameServer][${id}] Décor : ${new Set(layout.rooms.map(r => r.name)).size} salle(s) définie(s) (${layout.rooms.length} forme(s)), variantes -> ${variantCounts.join(', ')}`
+            : `[GameServer][${id}] Décor : aucun calque "Objets_Vn" dans la carte, pas d'objets de décor`);
+        const extraProps = layout.catalog.transformable.filter(p => p.internalName.startsWith('decor_'));
+        console.log(`[GameServer][${id}] Props transformables : ${layout.catalog.transformable.length} (dont ${extraProps.length} depuis le tileset${extraProps.length > 0 ? ` : ${extraProps.map(p => p.displayName).join(', ')}` : ''})`);
+        console.log(layout.subMaps.length > 0
+            ? `[GameServer][${id}] Sous-cartes : ${layout.subMaps.map(sub => `${sub.name} (${sub.zone ? 'zone' : 'carte entière'}, ${sub.closures.length} fermeture(s), spawns ${sub.spawns.hunter.length}/${sub.spawns.prop.length})`).join(', ')}`
+            : `[GameServer][${id}] Sous-cartes : aucune (groupe "Sous-cartes" absent)`);
+    } catch (err) {
+        console.error(`[GameServer] Erreur lors du chargement de la carte ${id} :`, err);
     }
-} catch (err) {
-    console.error('[GameServer] Erreur lors du chargement des collisions statiques :', err);
 }
 
 wss.on('connection', (ws, req: IncomingMessage) => {
@@ -1007,10 +1379,24 @@ wss.on('connection', (ws, req: IncomingMessage) => {
                 await refreshClientIdentity(playerId, payload.token);
                 const requestedKey = (payload.roomKey || '').trim().toUpperCase();
                 const targetRoom = rooms.get(requestedKey);
-                if (!targetRoom) {
+                if (!targetRoom || targetRoom.isFreeplay || targetRoom.key.startsWith('FREEPLAY')) {
                     ws.send(JSON.stringify({
                         type: MessageType.ROOM_ERROR,
                         payload: { message: `Salon "${requestedKey || '?'}" introuvable. Vérifiez la clé.` }
+                    } satisfies NetworkMessage));
+                    return;
+                }
+                if (targetRoom.players.size >= MAX_PLAYERS) {
+                    ws.send(JSON.stringify({
+                        type: MessageType.ROOM_ERROR,
+                        payload: { message: `Le salon "${requestedKey}" est complet.` }
+                    } satisfies NetworkMessage));
+                    return;
+                }
+                if (targetRoom.roundManager.getPhase() !== GamePhase.LOBBY) {
+                    ws.send(JSON.stringify({
+                        type: MessageType.ROOM_ERROR,
+                        payload: { message: `Une partie est déjà en cours dans le salon "${requestedKey}".` }
                     } satisfies NetworkMessage));
                     return;
                 }
@@ -1023,6 +1409,11 @@ wss.on('connection', (ws, req: IncomingMessage) => {
                 return;
             }
 
+            if (message.type === MessageType.LIST_ROOMS) {
+                sendPublicRoomsList(ws);
+                return;
+            }
+
             // --- ACTIONS DANS UN SALON / EN PARTIE ---
             const roomKey = clientRooms.get(ws);
             const room = roomKey ? rooms.get(roomKey) : undefined;
@@ -1031,6 +1422,29 @@ wss.on('connection', (ws, req: IncomingMessage) => {
             switch (message.type) {
                 case MessageType.PLAYER_TOGGLE_READY: {
                     room.roundManager.toggleReady(playerId);
+                    break;
+                }
+
+                case MessageType.MAP_VOTE_CAST: {
+                    // Vote (ou changement de vote) pour la carte, tant que le vote est ouvert
+                    const payload = (message.payload || {}) as MapVoteCastPayload;
+                    const vote = room.vote;
+                    if (!vote?.open || !vote.options.some(o => o.id === payload.optionId)) break;
+                    vote.votes.set(playerId, payload.optionId);
+                    broadcastMapVote(room);
+
+                    // Tout le monde a voté : on passe directement au tirage
+                    if (vote.votes.size >= room.players.size) closeMapVote(room);
+                    break;
+                }
+
+                case MessageType.MAP_LOADED: {
+                    // Le joueur a chargé la carte votée et ses images : la manche peut démarrer
+                    const payload = (message.payload || {}) as MapLoadedPayload;
+                    if (room.vote && !room.vote.open && payload.mapId === room.mapId) {
+                        room.vote.loaded.add(playerId);
+                        tryStartVotedRound(room);
+                    }
                     break;
                 }
 
@@ -1065,43 +1479,90 @@ wss.on('connection', (ws, req: IncomingMessage) => {
                     const payload = message.payload as TransformPropPayload;
                     const playerToTransform = room.players.get(playerId);
                     if (playerToTransform && playerToTransform.role === PlayerRole.PROP) {
-                        const targetProp = DEFAULT_PROPS.find(p =>
-                            (payload.propId !== undefined && p.id === payload.propId) ||
-                            (payload.spriteKey && p.internalName === payload.spriteKey)
-                        ) || playerToTransform.currentProp;
+                        // Seuls l'humain et les props transformables du catalogue sont acceptés
+                        const catalog = getRoomMap(room).layout.catalog;
+                        const requested = findCatalogProp(catalog, payload.propId, payload.spriteKey || undefined);
+                        const isAllowed = requested !== undefined &&
+                            (requested.id === DEFAULT_PROPS[0].id || catalog.transformable.includes(requested));
+                        const targetProp = isAllowed ? requested : playerToTransform.currentProp;
+                        if (!targetProp) break;
 
-                        if (targetProp) {
-                            playerToTransform.currentProp = targetProp;
-                            playerToTransform.currentSpriteKey = targetProp.internalName;
-                            if (payload.variantIndex !== undefined) {
-                                playerToTransform.variantIndex = payload.variantIndex;
-                            }
-                            playerToTransform.maxHealth = targetProp.health;
-                            if (playerToTransform.health > targetProp.health) {
-                                playerToTransform.health = targetProp.health;
-                            }
-                            room.players.set(playerId, playerToTransform);
+                        // Le joueur doit avoir la place de prendre cette forme (sinon il se coincerait,
+                        // ex : table de réunion contre un mur). On essaie l'orientation demandée, puis les suivantes.
+                        const requestedVariant = Math.floor(Number(payload.variantIndex ?? 0)) || 0;
+                        const fittingVariant = room.godPlayers.has(playerId)
+                            ? Math.max(0, Math.min(targetProp.variants.length - 1, requestedVariant))
+                            : findFittingVariant({
+                                x: playerToTransform.x,
+                                y: playerToTransform.y,
+                                currentProp: playerToTransform.currentProp,
+                                currentVariant: playerToTransform.variantIndex ?? 0,
+                                walls: room.movementObstacles,
+                                decor: room.decorSolidColliders,
+                                tables: room.decorTableColliders,
+                                mapWidth: GAME_CONFIG.MAP_WIDTH,
+                                mapHeight: GAME_CONFIG.MAP_HEIGHT
+                            }, targetProp, requestedVariant);
 
-                            const nearestSeekerDist = getNearestSeekerDistance(room, playerToTransform);
-                            room.telemetryTracker.recordTransform(
-                                playerId,
-                                targetProp.internalName,
-                                nearestSeekerDist
-                            );
-
-                            console.log(`[GameServer][${room.key}] ${playerToTransform.name} transformé en ${targetProp.displayName}`);
-
-                            broadcastToRoom(room.key, {
+                        if (fittingVariant === null) {
+                            // Refus : on renvoie au joueur sa forme actuelle (il l'avait déjà changée de son côté)
+                            const current = playerToTransform.currentProp ?? DEFAULT_PROPS[0];
+                            const isRotation = current.id === targetProp.id;
+                            sendToPlayer(room.key, playerId, {
                                 type: MessageType.TRANSFORM_PROP,
                                 payload: {
                                     playerId,
-                                    propId: targetProp.id,
+                                    propId: current.id,
                                     variantIndex: playerToTransform.variantIndex ?? 0,
-                                    spriteKey: targetProp.internalName,
-                                    currentProp: targetProp
+                                    spriteKey: current.internalName,
+                                    currentProp: current,
+                                    rejected: true
                                 }
                             });
+                            sendToPlayer(room.key, playerId, {
+                                type: MessageType.CHAT_MESSAGE,
+                                payload: {
+                                    id: `${Date.now()}-transform`,
+                                    senderId: 'system',
+                                    senderName: 'Système',
+                                    text: isRotation
+                                        ? `Pas assez de place pour tourner ${targetProp.displayName} ici.`
+                                        : `Pas assez de place pour te transformer en ${targetProp.displayName} ici.`,
+                                    timestamp: Date.now(),
+                                    isSystem: true
+                                }
+                            });
+                            break;
                         }
+
+                        playerToTransform.currentProp = targetProp;
+                        playerToTransform.currentSpriteKey = targetProp.internalName;
+                        playerToTransform.variantIndex = fittingVariant;
+                        playerToTransform.maxHealth = targetProp.health;
+                        if (playerToTransform.health > targetProp.health) {
+                            playerToTransform.health = targetProp.health;
+                        }
+                        room.players.set(playerId, playerToTransform);
+
+                        const nearestSeekerDist = getNearestSeekerDistance(room, playerToTransform);
+                        room.telemetryTracker.recordTransform(
+                            playerId,
+                            targetProp.internalName,
+                            nearestSeekerDist
+                        );
+
+                        console.log(`[GameServer][${room.key}] ${playerToTransform.name} transformé en ${targetProp.displayName}`);
+
+                        broadcastToRoom(room.key, {
+                            type: MessageType.TRANSFORM_PROP,
+                            payload: {
+                                playerId,
+                                propId: targetProp.id,
+                                variantIndex: fittingVariant,
+                                spriteKey: targetProp.internalName,
+                                currentProp: targetProp
+                            }
+                        });
                     }
                     break;
                 }
@@ -1140,7 +1601,7 @@ wss.on('connection', (ws, req: IncomingMessage) => {
                     const payload = message.payload as Partial<HunterEmotePayload>;
                     const performer = room.players.get(playerId);
                     if (!performer || !isAlive(performer) || performer.role !== PlayerRole.HUNTER) break;
-                    if (!payload?.emoteId || !DEFAULT_HUNTER_EMOTES.some(e => e.id === payload.emoteId)) break;
+                    if (!payload?.emoteId || !DEFAULT_HUNTER_EMOTES.some((e: HunterEmoteDefinition) => e.id === payload.emoteId)) break;
                     broadcastToRoom(room.key, {
                         type: MessageType.HUNTER_EMOTE,
                         payload: { playerId, emoteId: payload.emoteId } satisfies HunterEmotePayload
@@ -1271,7 +1732,7 @@ const gameLoop = new GameLoop((deltaTime: number) => {
                         input.vx,
                         input.vy,
                         deltaTime,
-                        staticObstacles,
+                        room.movementObstacles,
                         speedMult,
                         ignoreObstacles,
                         (anomaly) => {
@@ -1294,7 +1755,11 @@ const gameLoop = new GameLoop((deltaTime: number) => {
                                     },
                                 });
                             }
-                        }
+                        },
+                        // Sièges (chaise, fauteuil, tabouret) : ils peuvent se ranger contre les tables
+                        ...('currentProp' in player && player.currentProp?.tucksUnderTables
+                            ? [room.decorSolidColliders, room.decorTableColliders]
+                            : [room.decorColliders])
                     );
                 }
             }
