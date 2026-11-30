@@ -63,6 +63,7 @@ export function loadAllHunterSkinSprites(): Map<string, HunterSprites> {
   const skins = new Map<string, HunterSprites>();
   skins.set('Hunter', loadHunterSprites('Hunter'));
   skins.set('Black_Hunter', loadHunterSprites('Black_Hunter'));
+  skins.set('Cowboy_Hunter', loadHunterSprites('Cowboy_Hunter'));
   return skins;
 }
 

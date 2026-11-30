@@ -90,7 +90,9 @@ export interface BasePlayer {
 
 /** Retourne le dossier d'assets du Chasseur correspondant à l'ID de tenue */
 export function getHunterSkinFolder(skinId?: number): string {
-  return skinId === 3 ? 'Black_Hunter' : 'Hunter';
+  if (skinId === 3) return 'Black_Hunter';
+  if (skinId === 4) return 'Cowboy_Hunter';
+  return 'Hunter';
 }
 
 export interface PropVariant {

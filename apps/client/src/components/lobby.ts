@@ -104,6 +104,10 @@ export function initLobby(): void {
   blackHunterSprite.src = '/assets/characters/Black_Hunter/IdleHuntLeft.png';
   lobbySkinSprites.set('Black_Hunter', blackHunterSprite);
 
+  const cowboyHunterSprite = new Image();
+  cowboyHunterSprite.src = '/assets/characters/Cowboy_Hunter/IdleHuntLeft.png';
+  lobbySkinSprites.set('Cowboy_Hunter', cowboyHunterSprite);
+
   function drawLobbyAvatars(): void {
     const canvases = document.querySelectorAll<HTMLCanvasElement>('.lobby-avatar-canvas');
     canvases.forEach((canvas, idx) => {

@@ -7,6 +7,7 @@ import {
 import { getSession, onAuthChange } from '../services/authService';
 import {
   DEFAULT_HUNTER_EMOTES,
+  getHunterSkinFolder,
   type EquippedTauntSlot,
   type ShopItem
 } from '@prop-hunt/shared';
@@ -140,10 +141,12 @@ function playTauntAudio(idStr: string, audioPath?: string): void {
 // -------------------------------------------------------------------------
 function renderSkinSpritePortrait(classId: number, assetPath?: string): string {
   const isColosse = classId === 2;
-  const isBlackHunter = classId === 3 || Boolean(assetPath && assetPath.includes('Black_Hunter'));
-  const spriteUrl = isBlackHunter
-    ? '/assets/characters/Black_Hunter/IdleHuntRight.png'
-    : '/assets/characters/Hunter/IdleHuntRight.png';
+  const folder = assetPath?.includes('Cowboy_Hunter')
+    ? 'Cowboy_Hunter'
+    : assetPath?.includes('Black_Hunter')
+      ? 'Black_Hunter'
+      : getHunterSkinFolder(classId);
+  const spriteUrl = `/assets/characters/${folder}/IdleHuntRight.png`;
   return `
     <div class="fn-pure-sprite-wrap ${isColosse ? 'skin-colosse-glow' : 'skin-recrue-glow'}" aria-hidden="true">
       <div class="fn-sprite-sheet-crop" style="background-image: url('${spriteUrl}');"></div>

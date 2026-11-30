@@ -3,6 +3,7 @@ import { fetchShopCatalog, buyShopItem } from '../services/shopService';
 import { getSession, onAuthChange } from '../services/authService';
 import {
   DEFAULT_HUNTER_EMOTES,
+  getHunterSkinFolder,
   type ShopItem,
   type ShopItemCategory
 } from '@prop-hunt/shared';
@@ -128,11 +129,12 @@ function updateBalanceDisplay(): void {
 function renderCardVisualHtml(item: ShopItem): string {
   if (item.category === 'SEEKER_CLASS') {
     const isColosse = item.numericId === 2;
-    const isBlackHunter =
-      item.numericId === 3 || Boolean(item.assetPath && item.assetPath.includes('Black_Hunter'));
-    const spriteUrl = isBlackHunter
-      ? '/assets/characters/Black_Hunter/IdleHuntRight.png'
-      : '/assets/characters/Hunter/IdleHuntRight.png';
+    const folder = item.assetPath?.includes('Cowboy_Hunter')
+      ? 'Cowboy_Hunter'
+      : item.assetPath?.includes('Black_Hunter')
+        ? 'Black_Hunter'
+        : getHunterSkinFolder(item.numericId);
+    const spriteUrl = `/assets/characters/${folder}/IdleHuntRight.png`;
     return `
       <div class="fn-sprite-portrait fn-shop-sprite-large ${isColosse ? 'skin-colosse-glow' : 'skin-recrue-glow'}" aria-hidden="true">
         <div class="fn-sprite-sheet-crop" style="background-image: url('${spriteUrl}');"></div>

@@ -1,5 +1,6 @@
 import {
   DEFAULT_HUNTER_EMOTES,
+  getHunterSkinFolder,
   type HunterEmoteDefinition
 } from '@prop-hunt/shared';
 import { HUNTER_SPRITE_SPECS } from '../game/render/hunterSpriteSpecs';
@@ -45,11 +46,8 @@ export class CharacterPodium {
   // Thème de couleur du podium (Façon Fortnite Rareté)
   private glowTheme: 'cyan' | 'purple' | 'gold' = 'purple';
 
-  // Sprites
-  private idleRightSheet: HTMLImageElement;
-  private idleLeftSheet: HTMLImageElement;
-  private blackHunterRightSheet: HTMLImageElement;
-  private blackHunterLeftSheet: HTMLImageElement;
+  // Sprites par dossier de skin
+  private skinSheets = new Map<string, { right: HTMLImageElement; left: HTMLImageElement }>();
   private emoteSheets = new Map<string, HTMLImageElement>();
 
   constructor(options: PodiumOptions) {
@@ -63,11 +61,13 @@ export class CharacterPodium {
     this.facing = options.initialFacing ?? 1;
     this.glowTheme = (options.glowColor as any) ?? 'purple';
 
-    // Chargement des spritesheets Seeker (Hunter & Black_Hunter)
-    this.idleRightSheet = loadSprite(HUNTER_SPRITE_SPECS.idle_right.assetPath);
-    this.idleLeftSheet = loadSprite(HUNTER_SPRITE_SPECS.idle_left.assetPath);
-    this.blackHunterRightSheet = loadSprite('/assets/characters/Black_Hunter/IdleHuntRight.png');
-    this.blackHunterLeftSheet = loadSprite('/assets/characters/Black_Hunter/IdleHuntLeft.png');
+    // Chargement des spritesheets Seeker pour chaque skin
+    ['Hunter', 'Black_Hunter', 'Cowboy_Hunter'].forEach((folder) => {
+      this.skinSheets.set(folder, {
+        right: loadSprite(`/assets/characters/${folder}/IdleHuntRight.png`),
+        left: loadSprite(`/assets/characters/${folder}/IdleHuntLeft.png`)
+      });
+    });
 
     // Pré-chargement des émotes
     DEFAULT_HUNTER_EMOTES.forEach((emote) => {
@@ -350,10 +350,9 @@ export class CharacterPodium {
     }
 
     // 2. CAS B : Le personnage est en Idle (respiration vivante)
-    const isBlackHunter = this.classId === 3;
-    const idleSheet = isBlackHunter
-      ? (this.facing === 1 ? this.blackHunterRightSheet : this.blackHunterLeftSheet)
-      : (this.facing === 1 ? this.idleRightSheet : this.idleLeftSheet);
+    const folder = getHunterSkinFolder(this.classId);
+    const sheets = this.skinSheets.get(folder) ?? this.skinSheets.get('Hunter');
+    const idleSheet = sheets ? (this.facing === 1 ? sheets.right : sheets.left) : undefined;
     const spec = this.facing === 1 ? HUNTER_SPRITE_SPECS.idle_right : HUNTER_SPRITE_SPECS.idle_left;
 
     if (isImageReady(idleSheet)) {
