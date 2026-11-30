@@ -12,17 +12,17 @@ import {
 
 const router: Router = Router();
 
-// Association d'icônes conviviales selon le nom interne
+// Identifiants d'icônes vectorielles (aucun émoji)
 function getTauntIcon(name: string): string {
-  if (name.includes('chicken')) return '🐔';
-  if (name.includes('laugh')) return '😈';
-  if (name.includes('whistle')) return '🎵';
-  return '📢';
+  if (name.includes('chicken')) return 'bird';
+  if (name.includes('laugh')) return 'flame';
+  if (name.includes('whistle')) return 'music';
+  return 'megaphone';
 }
 
 function getClassIcon(name: string): string {
-  if (name.includes('juggernaut') || name.includes('colosse')) return '🛡️';
-  return '🎯';
+  if (name.includes('juggernaut') || name.includes('colosse')) return 'shield';
+  return 'crosshair';
 }
 
 interface TauntRow extends RowDataPacket {
@@ -140,15 +140,13 @@ router.get('/', requireAuth, async (req: AuthRequest, res: Response): Promise<vo
       numericId: c.seeker_class_id,
       category: 'SEEKER_CLASS',
       name: c.display_name || c.internal_name,
-      description: c.description || 'Classe de traqueur spécialisée pour la chasse aux props.',
+      description: 'Apparence cosmétique de Chasseur — purement esthétique, aucun bonus en jeu.',
       price: Number(c.price),
       icon: getClassIcon(c.internal_name),
       assetPath: c.asset_path,
       isOwned: Boolean(c.is_owned),
       isDefault: Boolean(c.is_default),
-      health: Number(c.health),
-      role: c.internal_name.includes('juggernaut') ? 'Chasseur Lourd / Cuirassé' : 'Chasseur Équilibré',
-      speed: c.internal_name.includes('juggernaut') ? 'Modérée (Armure lourde)' : 'Standard (Agile)'
+      role: 'Cosmétique (aucun bonus)'
     }));
 
     // 4. Emotes Chasseurs
@@ -157,9 +155,9 @@ router.get('/', requireAuth, async (req: AuthRequest, res: Response): Promise<vo
       numericId: idx + 1,
       category: 'EMOTE',
       name: `Émote : ${e.name}`,
-      description: `Animation expressive exclusive pour narguer ou célébrer pendant la traque.`,
+      description: `Animation expressive cosmétique pour narguer ou célébrer pendant la traque.`,
       price: idx === 0 ? 0 : 75 + idx * 25,
-      icon: '✨',
+      icon: 'sparkles',
       assetPath: e.assetPath,
       isOwned: true, // Disponibles pour tous les joueurs en V1
       isDefault: true,
@@ -175,7 +173,7 @@ router.get('/', requireAuth, async (req: AuthRequest, res: Response): Promise<vo
       categories: [
         { id: 'all', label: 'Tout le Catalogue', count: allItems.length },
         { id: 'TAUNT', label: 'Répliques & Taunts', count: tauntItems.length },
-        { id: 'SEEKER_CLASS', label: 'Classes Chasseurs', count: classItems.length },
+        { id: 'SEEKER_CLASS', label: 'Tenues Cosmétiques', count: classItems.length },
         { id: 'EMOTE', label: 'Émotes Expressives', count: emoteItems.length }
       ]
     };

@@ -985,3 +985,200 @@
   background: rgba(170, 91, 240, 0.25);
   border-color: var(--color-purple);
 }
+
+
+/* =========================================================================
+   ICÔNES SVG VECTORIELLES, MINIATURES SPRITES & AUDIO ROUE DES TAUNTS
+   ========================================================================= */
+
+.fn-svg-icon,
+.fn-hero-svg,
+.fn-shop-hero-svg {
+  display: inline-block;
+  vertical-align: middle;
+  flex-shrink: 0;
+}
+
+.fn-podium-btn,
+.fn-cat-btn,
+.fn-shop-filter-btn,
+.fn-btn-action,
+.btn-inspect-trigger,
+.btn-open-shop-pill,
+.fn-slot-meta,
+.fn-tile-price-tag,
+.btn-buy-primary,
+.inspect-owned-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+}
+
+.fn-slot-tile .fn-slot-meta {
+  gap: 0.25rem;
+}
+
+.fn-cosmetic-badge {
+  font-size: 0.65rem;
+  font-weight: 700;
+  letter-spacing: 0.8px;
+  color: rgba(255, 255, 255, 0.72);
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  padding: 0.15rem 0.45rem;
+  border-radius: 4px;
+}
+
+/* Cercles / conteneurs pour icônes vectorielles sur les cartes */
+.fn-hero-svg-box {
+  width: 62px;
+  height: 62px;
+  border-radius: 50%;
+  background: rgba(56, 189, 248, 0.1);
+  border: 1px solid rgba(56, 189, 248, 0.3);
+  color: var(--color-cyan);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 0.5rem;
+}
+
+.fn-shop-svg-circle {
+  width: 84px;
+  height: 84px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  color: #ffffff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  transition: transform 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.fn-shop-card:hover .fn-shop-svg-circle {
+  transform: scale(1.12);
+}
+
+/* Portraits Pixel-Art réels pour les Tenues & Émotes (Zéro Émoji) */
+.fn-sprite-portrait {
+  width: 74px;
+  height: 74px;
+  border-radius: 10px;
+  background: rgba(15, 20, 34, 0.85);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 0.5rem;
+  overflow: hidden;
+  transition: transform 0.25s ease;
+}
+
+.fn-sprite-portrait.fn-shop-sprite-large {
+  width: 108px;
+  height: 108px;
+}
+
+.fn-sprite-portrait.skin-recrue-glow {
+  border-color: rgba(56, 189, 248, 0.6);
+  box-shadow: 0 0 18px rgba(56, 189, 248, 0.25);
+}
+
+.fn-sprite-portrait.skin-colosse-glow {
+  border-color: rgba(245, 158, 11, 0.75);
+  box-shadow: 0 0 22px rgba(245, 158, 11, 0.38);
+}
+
+.fn-sprite-sheet-crop {
+  width: 100%;
+  height: 100%;
+  background-image: url('/assets/characters/Hunter/IdleHuntRight.png');
+  background-size: 300% 300%;
+  background-position: 0% 0%;
+  background-repeat: no-repeat;
+  image-rendering: pixelated;
+}
+
+.fn-sprite-portrait.skin-colosse-glow .fn-sprite-sheet-crop {
+  filter: drop-shadow(0 0 6px #fbbf24);
+}
+
+.fn-shop-card:hover .fn-sprite-portrait,
+.fn-shop-card:hover .fn-emote-portrait {
+  transform: scale(1.1);
+}
+
+.fn-emote-portrait {
+  width: 74px;
+  height: 74px;
+  border-radius: 10px;
+  background: rgba(24, 18, 40, 0.85);
+  border: 1px solid rgba(170, 91, 240, 0.45);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 0.5rem;
+  overflow: hidden;
+  transition: transform 0.25s ease;
+}
+
+.fn-emote-portrait.fn-shop-emote-large {
+  width: 108px;
+  height: 108px;
+}
+
+.fn-emote-sheet-crop {
+  width: 100%;
+  height: 100%;
+  background-repeat: no-repeat;
+  image-rendering: pixelated;
+}
+
+/* Indicateur visuel quand l'audio d'un slot de la roue est en cours d'écoute (clic droit) */
+.fn-slot-tile.is-playing-audio {
+  border-color: var(--color-cyan) !important;
+  background: linear-gradient(180deg, rgba(56, 189, 248, 0.28) 0%, rgba(18, 22, 34, 0.9) 100%) !important;
+  box-shadow: 0 0 22px rgba(56, 189, 248, 0.45) !important;
+}
+
+.fn-slot-tile.is-playing-audio .fn-slot-icon {
+  color: var(--color-cyan);
+  animation: pulseAudioSlot 0.8s ease-in-out infinite alternate;
+}
+
+@keyframes pulseAudioSlot {
+  from {
+    transform: scale(0.95);
+  }
+  to {
+    transform: scale(1.14);
+  }
+}
+
+/* États vides avec SVG */
+.empty-svg-wrap {
+  color: var(--color-cyan);
+  margin-bottom: 0.6rem;
+  opacity: 0.85;
+}
+
+.locker-empty-state,
+.shop-empty-catalog {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 2.5rem 1rem;
+  color: var(--color-text-muted);
+}
+
+.btn-quick-listen {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}

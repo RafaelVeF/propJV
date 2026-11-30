@@ -13,15 +13,15 @@ import {
 const router: Router = Router();
 
 function getTauntIcon(name: string): string {
-  if (name.includes('chicken')) return '🐔';
-  if (name.includes('laugh')) return '😈';
-  if (name.includes('whistle')) return '🎵';
-  return '📢';
+  if (name.includes('chicken')) return 'bird';
+  if (name.includes('laugh')) return 'flame';
+  if (name.includes('whistle')) return 'music';
+  return 'megaphone';
 }
 
 function getClassIcon(name: string): string {
-  if (name.includes('juggernaut') || name.includes('colosse')) return '🛡️';
-  return '🎯';
+  if (name.includes('juggernaut') || name.includes('colosse')) return 'shield';
+  return 'crosshair';
 }
 
 interface UserBalanceRow extends RowDataPacket {
@@ -161,14 +161,12 @@ router.get('/', requireAuth, async (req: AuthRequest, res: Response): Promise<vo
       numericId: c.seeker_class_id,
       category: 'SEEKER_CLASS',
       name: c.display_name || c.internal_name,
-      description: c.description || 'Classe de traqueur',
+      description: 'Apparence cosmétique de Chasseur — purement esthétique, aucun bonus en jeu.',
       price: Number(c.price),
       icon: getClassIcon(c.internal_name),
       assetPath: c.asset_path,
       isOwned: true,
-      health: Number(c.health),
-      role: c.internal_name.includes('juggernaut') ? 'Chasseur Lourd / Cuirassé' : 'Chasseur Équilibré',
-      speed: c.internal_name.includes('juggernaut') ? 'Modérée (Armure lourde)' : 'Standard (Agile)'
+      role: 'Cosmétique (aucun bonus)'
     }));
 
     // 4. Emotes
@@ -177,9 +175,9 @@ router.get('/', requireAuth, async (req: AuthRequest, res: Response): Promise<vo
       numericId: idx + 1,
       category: 'EMOTE',
       name: e.name,
-      description: 'Animation expressive du Chasseur',
+      description: 'Animation expressive cosmétique du Chasseur',
       price: 0,
-      icon: '✨',
+      icon: 'sparkles',
       assetPath: e.assetPath,
       isOwned: true,
       previewFrame: e.previewFrame
@@ -269,9 +267,41 @@ router.put('/taunts/slots', requireAuth, async (req: AuthRequest, res: Response)
 
     await connection.commit();
 
+    // Relire la roue mise à jour pour la renvoyer directement au client
+    const [updatedRows] = await connection.query<OwnedTauntRow[]>(
+      `SELECT 
+        t.taunt_id, 
+        t.internal_name, 
+        t.cooldown, 
+        t.asset_path,
+        COALESCE(tt.display_name, t.internal_name) AS display_name,
+        ut.wheel_slot
+       FROM users_taunts ut
+       INNER JOIN taunts t ON t.taunt_id = ut.taunt_id
+       LEFT JOIN taunts_translations tt ON t.taunt_id = tt.taunt_id AND tt.language_id = 2
+       WHERE ut.user_id = ? AND ut.wheel_slot BETWEEN 1 AND 5`,
+      [userId]
+    );
+
+    const equippedSlots: (EquippedTauntSlot | null)[] = [null, null, null, null, null];
+    updatedRows.forEach((t) => {
+      if (t.wheel_slot && t.wheel_slot >= 1 && t.wheel_slot <= 5) {
+        equippedSlots[t.wheel_slot - 1] = {
+          slot: t.wheel_slot,
+          tauntId: t.taunt_id,
+          internalName: t.internal_name,
+          displayName: t.display_name || t.internal_name,
+          audioPath: t.asset_path,
+          icon: getTauntIcon(t.internal_name),
+          cooldown: Number(t.cooldown)
+        };
+      }
+    });
+
     const response: LockerActionResponse = {
       success: true,
-      message: 'Roue des taunts sauvegardée avec succès !'
+      message: 'Roue des taunts sauvegardée avec succès !',
+      equippedTauntSlots: equippedSlots
     };
     res.json(response);
   } catch (err) {

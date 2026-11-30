@@ -323,11 +323,11 @@ export class CharacterPodium {
     ctx.save();
     ctx.imageSmoothingEnabled = false;
 
-    // Facteur d'échelle du personnage (x3 pour la Recrue, x3.4 pour le Colosse)
+    // Facteur d'échelle uniforme (skins purement cosmétiques, aucun bonus de taille ou stats)
     const isColosse = this.classId === 2;
-    const scale = isColosse ? 3.35 : 2.9;
+    const scale = 3.0;
 
-    // 1. CAS A : Le personnage joue une émote (ex: Danse, Aura, Demon...)
+    // 1. CAS A : Le personnage joue une émote (ex: Danse, Aura, Démon...)
     if (this.activeEmoteDef) {
       const emoteImg = this.emoteSheets.get(this.activeEmoteDef.id);
       if (isImageReady(emoteImg)) {
@@ -347,7 +347,7 @@ export class CharacterPodium {
         const drawX = Math.round(cx - drawW / 2);
         const drawY = Math.round(cy - drawH + 12); // reposé sur le podium
 
-        // Aura Colosse si armure lourde
+        // Aura cosmétique dorée pour la tenue Colosse
         if (isColosse) {
           ctx.shadowColor = '#fbbf24';
           ctx.shadowBlur = 18;
@@ -377,7 +377,7 @@ export class CharacterPodium {
       const drawX = Math.round(cx - drawW / 2);
       const drawY = Math.round(cy - drawH + 12);
 
-      // Si Colosse, aura dorée/rougeoyante blindée
+      // Aura cosmétique dorée pour la tenue Colosse
       if (isColosse) {
         ctx.shadowColor = '#fbbf24';
         ctx.shadowBlur = 20;

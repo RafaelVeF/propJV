@@ -1,10 +1,26 @@
 import { switchView } from './viewManager';
 import { fetchShopCatalog, buyShopItem } from '../services/shopService';
 import { getSession, onAuthChange } from '../services/authService';
-import type { ShopItem, ShopItemCategory } from '@prop-hunt/shared';
+import {
+  DEFAULT_HUNTER_EMOTES,
+  type ShopItem,
+  type ShopItemCategory
+} from '@prop-hunt/shared';
 import { CharacterPodium } from './characterPodium';
+import {
+  iconShirt,
+  iconVolume2,
+  iconAudioLines,
+  iconPlay,
+  iconSparkles,
+  iconEye,
+  iconCheck,
+  iconX,
+  iconShoppingBag,
+  renderItemSvgIcon
+} from './icons';
 
-const COIN_ICON_HTML = '<img src="/assets/coin.svg" class="coin-icon" alt="🪙" />';
+const COIN_ICON_HTML = '<img src="/assets/coin.svg" class="coin-icon" alt="Pièce" />';
 
 interface ShopState {
   balance: number;
@@ -85,7 +101,7 @@ function playPreviewAudio(itemId: string, audioPath?: string, tauntName?: string
     currentAudioInstance = audio;
 
     if (shopPodiumInstance && tauntName) {
-      shopPodiumInstance.triggerTauntSpeech(`📢 ${tauntName} !`);
+      shopPodiumInstance.triggerTauntSpeech(`${tauntName} !`);
     }
 
     audio.onended = () => {
@@ -124,6 +140,41 @@ function updateBalanceDisplay(): void {
 }
 
 // -------------------------------------------------------------------------
+// RENDU VISUEL DE LA CARTE (SPRITE RÉEL POUR TENUE / ÉMOTE, SVG POUR TAUNT)
+// -------------------------------------------------------------------------
+function renderCardVisualHtml(item: ShopItem): string {
+  if (item.category === 'SEEKER_CLASS') {
+    const isColosse = item.numericId === 2;
+    return `
+      <div class="fn-sprite-portrait fn-shop-sprite-large ${isColosse ? 'skin-colosse-glow' : 'skin-recrue-glow'}" aria-hidden="true">
+        <div class="fn-sprite-sheet-crop"></div>
+      </div>
+    `;
+  }
+
+  if (item.category === 'EMOTE') {
+    const cleanId = item.id.replace('emote_', '');
+    const def = DEFAULT_HUNTER_EMOTES.find((e) => e.id === cleanId);
+    if (def) {
+      const cols = def.cols ?? 3;
+      const rows = def.rows ?? 3;
+      const frameIdx = Math.min(def.previewFrame ?? 0, Math.max(0, def.frameCount - 1));
+      const col = frameIdx % cols;
+      const row = Math.floor(frameIdx / cols);
+      const posX = cols > 1 ? (col / (cols - 1)) * 100 : 0;
+      const posY = rows > 1 ? (row / (rows - 1)) * 100 : 0;
+      return `
+        <div class="fn-emote-portrait fn-shop-emote-large" aria-hidden="true">
+          <div class="fn-emote-sheet-crop" style="background-image: url('${def.assetPath}'); background-size: ${cols * 100}% ${rows * 100}%; background-position: ${posX}% ${posY}%;"></div>
+        </div>
+      `;
+    }
+  }
+
+  return `<div class="fn-shop-svg-circle">${renderItemSvgIcon(item.icon, 42, 'fn-shop-hero-svg')}</div>`;
+}
+
+// -------------------------------------------------------------------------
 // INSPECTION D'UN ARTICLE (STYLE FORTNITE AVEC PODIUM GRAND FORMAT)
 // -------------------------------------------------------------------------
 function openItemInspection(item: ShopItem): void {
@@ -150,27 +201,32 @@ function openItemInspection(item: ShopItem): void {
     inspectTitle.textContent = item.name.toUpperCase();
   }
   if (inspectCategory) {
-    inspectCategory.textContent = item.category === 'SEEKER_CLASS' ? 'TENUE DE CHASSEUR' : item.category === 'TAUNT' ? 'RÉPLIQUE PROVOCATRICE' : 'ÉMOTE ANIMÉE';
+    inspectCategory.textContent =
+      item.category === 'SEEKER_CLASS'
+        ? 'TENUE COSMÉTIQUE'
+        : item.category === 'TAUNT'
+          ? 'RÉPLIQUE PROVOCATRICE'
+          : 'ÉMOTE ANIMÉE';
   }
   if (inspectDesc) {
-    inspectDesc.textContent = item.description || 'Article cosmétique utilisable lors de vos parties.';
+    if (item.category === 'SEEKER_CLASS') {
+      inspectDesc.textContent =
+        "Apparence cosmétique pour votre Chasseur. Pure personnalisation visuelle — n'octroie aucun avantage ou bonus en partie.";
+    } else {
+      inspectDesc.textContent = item.description || 'Article cosmétique utilisable en partie.';
+    }
   }
 
-  // Spécifications de l'objet
   if (inspectSpecsBox) {
     if (item.category === 'SEEKER_CLASS') {
       inspectSpecsBox.innerHTML = `
         <div class="fn-inspect-spec-row">
-          <span>Points de vie :</span>
-          <strong>${item.health || 100} PV</strong>
+          <span>Type d'article :</span>
+          <strong>Tenue de Chasseur</strong>
         </div>
         <div class="fn-inspect-spec-row">
-          <span>Mobilité :</span>
-          <strong>${item.speed || 'Standard'}</strong>
-        </div>
-        <div class="fn-inspect-spec-row">
-          <span>Rôle tactique :</span>
-          <strong>${item.role || 'Chasseur standard'}</strong>
+          <span>Avantage gameplay :</span>
+          <strong>Aucun (100 % Cosmétique)</strong>
         </div>
       `;
       inspectSpecsBox.style.display = 'flex';
@@ -182,20 +238,27 @@ function openItemInspection(item: ShopItem): void {
         </div>
         <div class="fn-inspect-spec-row">
           <span>Portée audio :</span>
-          <strong>Audible par les Chasseurs à proximité</strong>
+          <strong>Audible par les joueurs proches</strong>
         </div>
       `;
       inspectSpecsBox.style.display = 'flex';
     } else {
-      inspectSpecsBox.style.display = 'none';
+      inspectSpecsBox.innerHTML = `
+        <div class="fn-inspect-spec-row">
+          <span>Type d'article :</span>
+          <strong>Animation expressive (Cosmétique)</strong>
+        </div>
+      `;
+      inspectSpecsBox.style.display = 'flex';
     }
   }
 
-  // Bouton d'action dans le panneau d'inspection
   if (inspectActionSlot) {
     if (item.isOwned) {
       inspectActionSlot.innerHTML = `
-        <div class="inspect-owned-badge">✓ DÉJÀ POSSÉDÉ DANS LE CASIER</div>
+        <div class="inspect-owned-badge">
+          ${iconCheck(16)} <span>DÉJÀ POSSÉDÉ DANS LE CASIER</span>
+        </div>
         <button type="button" class="fn-inspect-btn btn-owned-view-locker" id="btn-inspect-goto-locker">
           GÉRER DANS MON CASIER →
         </button>
@@ -207,7 +270,7 @@ function openItemInspection(item: ShopItem): void {
     } else if (!canAfford) {
       inspectActionSlot.innerHTML = `
         <button type="button" class="fn-inspect-btn btn-cannot-afford" disabled>
-          Pièces insuffisantes (${item.price} 🪙)
+          Pièces insuffisantes (${item.price} pièces)
         </button>
       `;
     } else {
@@ -216,22 +279,21 @@ function openItemInspection(item: ShopItem): void {
                 data-buy-category="${item.category}"
                 data-buy-id="${item.numericId}"
                 data-item-name="${item.name}">
-          ACHETER POUR ${item.price} 🪙
+          <span>ACHETER POUR ${item.price}</span> ${COIN_ICON_HTML}
         </button>
       `;
     }
   }
 
-  // Configuration du Podium d'Inspection
   if (shopPodiumInstance) {
     if (item.category === 'SEEKER_CLASS') {
       shopPodiumInstance.setClass(item.numericId);
       shopPodiumInstance.setEmote(null);
-      shopPodiumInstance.triggerTauntSpeech(`🛡️ ${item.name}`);
+      shopPodiumInstance.triggerTauntSpeech(item.name);
     } else if (item.category === 'EMOTE') {
       const emoteKey = item.id.replace('emote_', '');
       shopPodiumInstance.setEmote(emoteKey);
-      shopPodiumInstance.triggerTauntSpeech('💃 Aperçu de la Danse !');
+      shopPodiumInstance.triggerTauntSpeech('Aperçu animation');
     } else if (item.category === 'TAUNT') {
       shopPodiumInstance.setClass(1);
       shopPodiumInstance.setEmote(null);
@@ -274,7 +336,7 @@ function renderShopCatalog(): void {
   if (filteredItems.length === 0) {
     container.innerHTML = `
       <div class="shop-empty-catalog">
-        <span class="empty-icon">🛍️</span>
+        <div class="empty-svg-wrap">${iconShoppingBag(36)}</div>
         <p>Aucun article disponible dans cette section.</p>
       </div>
     `;
@@ -289,13 +351,13 @@ function renderShopCatalog(): void {
 
       let priceHtml = '';
       if (item.isOwned) {
-        priceHtml = `<span class="fn-tile-price-tag owned">✓ POSSÉDÉ</span>`;
+        priceHtml = `<span class="fn-tile-price-tag owned">${iconCheck(13)} <span>POSSÉDÉ</span></span>`;
       } else if (item.price === 0) {
         priceHtml = `<span class="fn-tile-price-tag free">GRATUIT</span>`;
       } else {
         priceHtml = `
           <span class="fn-tile-price-tag ${canAfford ? 'can-afford' : 'locked'}">
-            ${COIN_ICON_HTML} ${item.price}
+            ${COIN_ICON_HTML} <span>${item.price}</span>
           </span>
         `;
       }
@@ -305,7 +367,9 @@ function renderShopCatalog(): void {
              data-shop-id="${item.id}"
              data-shop-cat="${item.category}"
              data-shop-num="${item.numericId}"
-             title="Cliquer pour inspecter et voir sur le podium">
+             data-preview-path="${item.assetPath || ''}"
+             data-taunt-name="${item.name}"
+             title="Clic gauche : inspecter en grand${item.category === 'TAUNT' ? ' • Clic droit : écouter' : ''}">
           
           <div class="fn-shop-card-badge-row">
             <span class="fn-rarity-pill">${rarity.label}</span>
@@ -313,20 +377,19 @@ function renderShopCatalog(): void {
           </div>
 
           <div class="fn-shop-card-visual">
-            <div class="fn-shop-card-glow" aria-hidden="true"></div>
-            <span class="fn-shop-hero-emoji">${item.icon}</span>
+            ${renderCardVisualHtml(item)}
           </div>
 
           <div class="fn-shop-card-info">
             <h4 class="fn-shop-card-title">${item.name}</h4>
             <span class="fn-shop-card-category">
-              ${item.category === 'SEEKER_CLASS' ? 'TENUE' : item.category === 'TAUNT' ? 'RÉPLIQUE' : 'ÉMOTE'}
+              ${item.category === 'SEEKER_CLASS' ? 'TENUE COSMÉTIQUE' : item.category === 'TAUNT' ? 'RÉPLIQUE' : 'ÉMOTE'}
             </span>
           </div>
 
           <div class="fn-shop-card-overlay-cta">
             <button type="button" class="btn-inspect-trigger">
-              👁️ INSPECTER
+              ${iconEye(15)} <span>INSPECTER</span>
             </button>
             ${
               item.category === 'TAUNT'
@@ -335,8 +398,8 @@ function renderShopCatalog(): void {
                           data-preview-id="${item.id}"
                           data-preview-path="${item.assetPath || ''}"
                           data-taunt-name="${item.name}"
-                          title="Écouter le son">
-                    ${isPlaying ? '🔊' : '▶'}
+                          title="Écouter l'audio">
+                    ${isPlaying ? iconAudioLines(15) : iconPlay(14)}
                   </button>
                 `
                 : ''
@@ -369,7 +432,7 @@ async function handleBuyItem(category: ShopItemCategory, numericId: number, item
         localItem.isOwned = true;
       }
 
-      showToast(`🎉 Achat réussi ! « ${itemName} » a été ajouté à votre Casier.`);
+      showToast(`Achat réussi ! « ${itemName} » a été ajouté à votre Casier.`);
       if (state.inspectedItem && state.inspectedItem.numericId === numericId) {
         openItemInspection(localItem || state.inspectedItem);
       }
@@ -386,11 +449,11 @@ async function handleBuyItem(category: ShopItemCategory, numericId: number, item
 }
 
 // -------------------------------------------------------------------------
-// RENDU HTML DE LA BOUTIQUE STYLE FORTNITE ITEM SHOP
+// RENDU HTML DE LA BOUTIQUE (SANS ÉMOJIS)
 // -------------------------------------------------------------------------
 export function renderShop(): string {
   return `
-    <!-- Vue Boutique d'Objets Style Fortnite (Cases de skins & équipements visibles avec fenêtre d'inspection 3D/2D) -->
+    <!-- Vue Boutique d'Objets Style Fortnite -->
     <div id="view-shop" class="view modal-view shop-modal fn-shop-view hidden">
       <header class="local-top-bar">
         <div class="local-top-inner">
@@ -418,7 +481,7 @@ export function renderShop(): string {
         </div>
       </header>
 
-      <!-- Toast de confirmation d'achat et notifications -->
+      <!-- Toast de confirmation d'achat -->
       <div class="shop-toast" id="shop-toast" role="status" aria-live="polite"></div>
 
       <div class="fn-shop-container">
@@ -426,10 +489,10 @@ export function renderShop(): string {
         <div class="fn-shop-featured-banner">
           <div class="featured-banner-glow" aria-hidden="true"></div>
           <div class="featured-banner-text">
-            <span class="fn-promo-pill">OFFRES SPÉCIALES PROP & CHASSEUR</span>
-            <h2 class="featured-banner-title">OBJETS & SKINS EN VEDETTE</h2>
+            <span class="fn-promo-pill">COSMÉTIQUES UNIQUEMENT — AUCUN AVANTAGE EN JEU</span>
+            <h2 class="featured-banner-title">OBJETS & TENUES EN VEDETTE</h2>
             <p class="featured-banner-desc">
-              Toutes les tenues de traqueur, répliques de combat et célébrations sont visibles ci-dessous. Cliquez sur n'importe quelle case pour inspecter le skin en direct sur le podium !
+              Toutes les tenues de Chasseur, répliques sonores et émotes sont visibles ci-dessous. Cliquez sur n'importe quelle case pour inspecter l'objet en direct sur le podium !
             </p>
           </div>
           <button type="button" class="btn-goto-locker-from-shop" id="btn-goto-locker-from-shop-banner">
@@ -437,19 +500,19 @@ export function renderShop(): string {
           </button>
         </div>
 
-        <!-- Filtres par catégorie style Fortnite -->
+        <!-- Filtres par catégorie -->
         <div class="fn-shop-filters-bar">
           <button type="button" class="fn-shop-filter-btn active" data-shop-filter="all">
-            TOUT LE CATALOGUE
+            ${iconShoppingBag(15)} <span>TOUT LE CATALOGUE</span>
           </button>
           <button type="button" class="fn-shop-filter-btn" data-shop-filter="SEEKER_CLASS">
-            🎯 TENUES & CLASSES
+            ${iconShirt(15)} <span>TENUES COSMÉTIQUES</span>
           </button>
           <button type="button" class="fn-shop-filter-btn" data-shop-filter="TAUNT">
-            📢 RÉPLIQUES DE COMBAT
+            ${iconVolume2(15)} <span>RÉPLIQUES DE COMBAT</span>
           </button>
           <button type="button" class="fn-shop-filter-btn" data-shop-filter="EMOTE">
-            💃 ÉMOTES & DANSES
+            ${iconSparkles(15)} <span>ÉMOTES & DANSES</span>
           </button>
         </div>
 
@@ -459,13 +522,13 @@ export function renderShop(): string {
         </div>
       </div>
 
-      <!-- ========================================================
-           FENÊTRE D'INSPECTION STYLE FORTNITE (PODIUM & APERÇU EN DIRECT)
-           ======================================================== -->
+      <!-- FENÊTRE D'INSPECTION STYLE FORTNITE (PODIUM & APERÇU EN DIRECT) -->
       <div class="fn-inspect-overlay hidden" id="shop-inspect-overlay">
         <div class="fn-inspect-backdrop" id="btn-close-inspect-backdrop"></div>
         <div class="fn-inspect-modal">
-          <button type="button" class="fn-inspect-close-btn" id="btn-close-inspect">✕</button>
+          <button type="button" class="fn-inspect-close-btn" id="btn-close-inspect" title="Fermer l'inspection">
+            ${iconX(18)}
+          </button>
 
           <div class="fn-inspect-body">
             <!-- Colonne Gauche : Le Podium Canvas animé -->
@@ -473,16 +536,16 @@ export function renderShop(): string {
               <canvas id="shop-podium-canvas" class="fn-inspect-canvas" width="340" height="420"></canvas>
             </div>
 
-            <!-- Colonne Droite : Fiche Technique & Achat Fortnite -->
+            <!-- Colonne Droite : Fiche Technique & Achat -->
             <div class="fn-inspect-details-col">
               <div class="fn-inspect-header">
                 <span class="fn-rarity-tag rarity-legendary" id="inspect-item-rarity">LÉGENDAIRE</span>
-                <span class="fn-inspect-category-sub" id="inspect-item-category">TENUE DE CHASSEUR</span>
-                <h2 class="fn-inspect-title" id="inspect-item-title">COLOSSE TACTIQUE</h2>
+                <span class="fn-inspect-category-sub" id="inspect-item-category">TENUE COSMÉTIQUE</span>
+                <h2 class="fn-inspect-title" id="inspect-item-title">TENUE</h2>
               </div>
 
               <p class="fn-inspect-description" id="inspect-item-desc">
-                Armure lourde renforcée absorbant les attaques.
+                Apparence cosmétique pour votre Chasseur.
               </p>
 
               <div class="fn-inspect-specs" id="inspect-item-specs">
@@ -537,7 +600,6 @@ export function initShop(): void {
   const viewLocker = document.getElementById('view-locker');
   const btnBackTop = document.getElementById('btn-back-main-from-shop-top');
 
-  // Initialisation du Podium d'Inspection
   const canvas = document.getElementById('shop-podium-canvas') as HTMLCanvasElement | null;
   if (canvas) {
     shopPodiumInstance = new CharacterPodium({
@@ -548,7 +610,6 @@ export function initShop(): void {
     });
   }
 
-  // Navigation retour au menu
   if (btnBackTop) {
     btnBackTop.addEventListener('click', () => {
       closeItemInspection();
@@ -556,7 +617,6 @@ export function initShop(): void {
     });
   }
 
-  // Passerelle vers le Casier depuis la bannière
   const btnLockerBanner = document.getElementById('btn-goto-locker-from-shop-banner');
   if (btnLockerBanner) {
     btnLockerBanner.addEventListener('click', () => {
@@ -565,7 +625,6 @@ export function initShop(): void {
     });
   }
 
-  // Fermeture de l'inspection
   const btnCloseInspect = document.getElementById('btn-close-inspect');
   if (btnCloseInspect) {
     btnCloseInspect.addEventListener('click', () => closeItemInspection());
@@ -575,14 +634,12 @@ export function initShop(): void {
     btnCloseBackdrop.addEventListener('click', () => closeItemInspection());
   }
 
-  // Touche Échap pour fermer l'inspection
   document.addEventListener('keydown', (e: KeyboardEvent) => {
     if (e.key === 'Escape' && state.inspectedItem) {
       closeItemInspection();
     }
   });
 
-  // Filtres de catégories
   const filterButtons = document.querySelectorAll<HTMLButtonElement>('[data-shop-filter]');
   filterButtons.forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -594,20 +651,31 @@ export function initShop(): void {
     });
   });
 
-  // Délégation de clics sur la vue Boutique
   if (viewShop) {
+    // Clic droit sur un taunt en boutique pour écouter l'audio rapidement
+    viewShop.addEventListener('contextmenu', (event: MouseEvent) => {
+      const target = event.target as HTMLElement | null;
+      const card = target?.closest<HTMLElement>('.fn-shop-card[data-shop-cat="TAUNT"]');
+      if (card) {
+        event.preventDefault();
+        event.stopPropagation();
+        const itemId = card.getAttribute('data-shop-id') || '';
+        const previewPath = card.getAttribute('data-preview-path') || '';
+        const tauntName = card.getAttribute('data-taunt-name') || '';
+        playPreviewAudio(itemId, previewPath, tauntName);
+      }
+    });
+
     viewShop.addEventListener('click', (event: MouseEvent) => {
       const target = event.target as HTMLElement | null;
       if (!target) return;
 
-      // 1. Bouton "Gérer dans mon casier" dans l'inspection
       if (target.id === 'btn-inspect-goto-locker') {
         closeItemInspection();
         if (viewLocker) switchView(viewShop, viewLocker);
         return;
       }
 
-      // 2. Bouton d'achat dans le panneau d'inspection
       const inspectBuyBtn = target.closest<HTMLElement>('#btn-inspect-buy');
       if (inspectBuyBtn) {
         event.stopPropagation();
@@ -620,7 +688,6 @@ export function initShop(): void {
         return;
       }
 
-      // 3. Bouton d'écoute rapide sur une tuile
       const quickListenBtn = target.closest<HTMLElement>('.btn-quick-listen');
       if (quickListenBtn) {
         event.stopPropagation();
@@ -631,7 +698,6 @@ export function initShop(): void {
         return;
       }
 
-      // 4. Clic sur N'IMPORTE QUELLE CASE de la boutique -> Ouvre l'inspection Fortnite !
       const card = target.closest<HTMLElement>('.fn-shop-card');
       if (card && !target.closest('.btn-quick-listen')) {
         event.stopPropagation();
