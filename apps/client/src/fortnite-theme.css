@@ -2,16 +2,17 @@
    FORTNITE-STYLE LOCKER & ITEM SHOP STYLES
    ========================================================================= */
 
-/* Structure asymétrique du Casier */
+/* Structure asymétrique du Casier (Pleine largeur) */
 .fn-locker-view {
-  width: min(97vw, 1260px) !important;
-  max-width: 1280px !important;
-  max-height: min(95vh, 940px) !important;
+  width: 96vw !important;
+  max-width: 1720px !important;
+  height: 92vh !important;
+  max-height: 92vh !important;
 }
 
 .fn-locker-body {
   display: grid;
-  grid-template-columns: 360px 1fr;
+  grid-template-columns: 295px 1fr;
   gap: 1.5rem;
   flex: 1;
   min-height: 0;
@@ -525,9 +526,10 @@
    BOUTIQUE STYLE FORTNITE (ITEM SHOP)
    ========================================================================= */
 .fn-shop-view {
-  width: min(97vw, 1260px) !important;
-  max-width: 1280px !important;
-  max-height: min(95vh, 940px) !important;
+  width: 96vw !important;
+  max-width: 1720px !important;
+  height: 92vh !important;
+  max-height: 92vh !important;
 }
 
 .fn-shop-container {

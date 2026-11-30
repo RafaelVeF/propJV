@@ -16,15 +16,11 @@ import {
   iconVolume2,
   iconAudioLines,
   iconPlay,
-  iconRotateCw,
-  iconMusic,
   iconSparkles,
-  iconUser,
   iconCheck,
   iconPlus,
   iconX,
   iconClock,
-  iconShoppingBag,
   renderItemSvgIcon
 } from './icons';
 
@@ -563,18 +559,6 @@ export function renderLocker(): string {
               <h2 class="podium-skin-name" id="podium-skin-name">RECRUE</h2>
               <p class="podium-skin-role" id="podium-emote-label" style="display: none;"></p>
             </div>
-
-            <div class="fn-podium-controls">
-              <button type="button" class="fn-podium-btn" id="btn-podium-flip" title="Pivoter le personnage">
-                ${iconRotateCw(15)} <span>PIVOTER</span>
-              </button>
-              <button type="button" class="fn-podium-btn" id="btn-podium-dance" title="Lancer la danse">
-                ${iconMusic(15)} <span>DANSER</span>
-              </button>
-              <button type="button" class="fn-podium-btn" id="btn-podium-reset" title="Revenir en posture standard">
-                ${iconUser(15)} <span>POSTURE</span>
-              </button>
-            </div>
           </div>
         </aside>
 
@@ -601,9 +585,6 @@ export function renderLocker(): string {
                   <h3 class="fn-section-title">TENUES DE CHASSEUR</h3>
                   <span class="fn-section-sub">Cliquez sur une tenue pour l'équiper immédiatement.</span>
                 </div>
-                <button type="button" class="btn-open-shop-pill" id="btn-open-shop-from-classes">
-                  ${iconShoppingBag(14)} <span>Boutique</span>
-                </button>
               </div>
 
               <div class="fn-cards-grid fn-pure-grid" id="locker-classes-grid">
@@ -636,9 +617,6 @@ export function renderLocker(): string {
                   <h3 class="fn-section-title">RÉPLIQUES POSSÉDÉES</h3>
                   <span class="fn-section-sub">Glissez vers un slot ci-dessus, cliquez sur Équiper, ou faites un clic droit pour écouter.</span>
                 </div>
-                <button type="button" class="btn-open-shop-pill" id="btn-open-shop-from-taunts">
-                  ${iconShoppingBag(14)} <span>Boutique</span>
-                </button>
               </div>
 
               <div class="fn-cards-grid" id="locker-taunts-grid">
@@ -731,32 +709,6 @@ export function initLocker(): void {
     podiumInstance.start();
   }
 
-  // Contrôles du Podium
-  const btnFlip = document.getElementById('btn-podium-flip');
-  if (btnFlip && podiumInstance) {
-    btnFlip.addEventListener('click', () => podiumInstance?.toggleFacing());
-  }
-
-  const btnDance = document.getElementById('btn-podium-dance');
-  if (btnDance && podiumInstance) {
-    btnDance.addEventListener('click', () => {
-      podiumInstance?.setEmote('dance');
-      state.activeEmoteName = 'Danse';
-      updateHeroPodiumInfo();
-      renderEmotesCollection();
-    });
-  }
-
-  const btnReset = document.getElementById('btn-podium-reset');
-  if (btnReset && podiumInstance) {
-    btnReset.addEventListener('click', () => {
-      podiumInstance?.setEmote(null);
-      state.activeEmoteName = null;
-      updateHeroPodiumInfo();
-      renderEmotesCollection();
-    });
-  }
-
   // Retour menu principal
   if (btnBackTop) {
     btnBackTop.addEventListener('click', () => {
@@ -767,22 +719,6 @@ export function initLocker(): void {
       switchView(viewLocker, viewMain);
     });
   }
-
-  // Passerelles Boutique
-  const bindShopRedirect = (id: string) => {
-    const btn = document.getElementById(id);
-    if (btn) {
-      btn.addEventListener('click', () => {
-        if (currentAudioInstance) {
-          currentAudioInstance.pause();
-          currentAudioInstance = null;
-        }
-        if (viewShop) switchView(viewLocker, viewShop);
-      });
-    }
-  };
-  bindShopRedirect('btn-open-shop-from-taunts');
-  bindShopRedirect('btn-open-shop-from-classes');
 
   // Gestion des 3 onglets du Casier
   const categoryBtns = document.querySelectorAll<HTMLButtonElement>('[data-locker-section]');

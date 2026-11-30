@@ -275,8 +275,8 @@ router.post('/buy', requireAuth, async (req: AuthRequest, res: Response): Promis
       // Journalisation de la transaction
       if (price > 0) {
         await connection.query(
-          `INSERT INTO currency_transactions (user_id, amount, transaction_type, created_by) VALUES (?, ?, 'SHOP_PURCHASE', ?)`,
-          [userId, -price, userId]
+          `INSERT INTO currency_transactions (user_id, amount, transaction_reference, reference_id, created_by) VALUES (?, ?, 'SHOP_PURCHASE_TAUNT', ?, ?)`,
+          [userId, -price, itemId, userId]
         );
       }
 
@@ -338,8 +338,8 @@ router.post('/buy', requireAuth, async (req: AuthRequest, res: Response): Promis
       // Journalisation
       if (price > 0) {
         await connection.query(
-          `INSERT INTO currency_transactions (user_id, amount, transaction_type, created_by) VALUES (?, ?, 'SHOP_PURCHASE', ?)`,
-          [userId, -price, userId]
+          `INSERT INTO currency_transactions (user_id, amount, transaction_reference, reference_id, created_by) VALUES (?, ?, 'SHOP_PURCHASE_SKIN', ?, ?)`,
+          [userId, -price, itemId, userId]
         );
       }
 
