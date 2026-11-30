@@ -9,6 +9,7 @@ import {
 } from './aboveFade';
 
 const ABOVE_LAYER_NAME = 'above';
+const NIGHT_LAYER_NAME = 'Night';
 const COLLISION_LAYER_NAME = 'Collision';
 
 /**
@@ -114,12 +115,25 @@ export class MapRenderer {
   public drawGround(ctx: CanvasRenderingContext2D, subMap: SubMap | null = null): void {
     if (!this.isReady()) return;
     this.mapData.layers.forEach((layer: any) => {
-      if (layer.type !== 'tilelayer' || layer.name === ABOVE_LAYER_NAME) return;
+      if (layer.type !== 'tilelayer' || layer.name === ABOVE_LAYER_NAME || layer.name === NIGHT_LAYER_NAME) return;
       for (let i = 0; i < layer.data.length; i++) {
         if (layer.data[i] !== 0) this.drawTile(ctx, layer.data[i], i, layer.width);
       }
     });
     subMap?.closureTiles.forEach(t => this.drawTile(ctx, t.gid, t.index, this.mapData.width));
+  }
+
+  public drawNightLayer(ctx: CanvasRenderingContext2D, nightFactor: number): void {
+    if (!this.isReady() || nightFactor <= 0.01) return;
+    ctx.save();
+    ctx.globalAlpha = Math.max(0, Math.min(1, nightFactor));
+    this.mapData.layers.forEach((layer: any) => {
+      if (layer.type !== 'tilelayer' || layer.name !== NIGHT_LAYER_NAME) return;
+      for (let i = 0; i < layer.data.length; i++) {
+        if (layer.data[i] !== 0) this.drawTile(ctx, layer.data[i], i, layer.width);
+      }
+    });
+    ctx.restore();
   }
 
   /** Assombrit tout ce qui est hors de la zone jouable de la sous-carte */

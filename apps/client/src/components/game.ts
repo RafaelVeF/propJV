@@ -1,6 +1,7 @@
 import { switchView } from './viewManager';
 import { networkManager } from '../network/networkManager';
 import { EmoteWheel } from '../game/ui/EmoteWheel';
+import { LightingSystem } from '../game/render/lightingSystem';
 import { TransformationWheel } from '../game/ui/TransformationWheel';
 import { DEFAULT_HUNTER_EMOTES, DEFAULT_PROPS, MessageType, type PropDefinition } from '@prop-hunt/shared';
 import { createGameState, VISION_RADIUS, type GameState } from '../game/state';
@@ -91,6 +92,13 @@ export function initGame(): void {
   const effects = new CombatEffects();
   const drones = new DroneController();
   const vfx = new VisualEffectsManager();
+  const lighting = new LightingSystem();
+  networkManager.on(MessageType.ROUND_START, (payload) => {
+    lighting.onRoundStart(payload.hidingDuration, payload.roundDuration);
+  });
+  networkManager.on(MessageType.ROUND_TIMER_TICK, (payload) => {
+    lighting.syncWithRoundTimer(payload.phase, payload.timeRemaining);
+  });
   const transformationWheel = createTransformationWheel(state, propImages, vfx);
   const emoteWheel = new EmoteWheel({
     emotesList: DEFAULT_HUNTER_EMOTES,
@@ -265,6 +273,7 @@ export function initGame(): void {
 
     // 1. Sol et murs (+ fermetures de la sous-carte), puis objets posés au sol (tapis)
     map.drawGround(ctx, state.subMap);
+    map.drawNightLayer(ctx, lighting.getNightFactor());
     effects.drawMines(ctx, mineGroundImage);
     drawGroundDecor(ctx, state.decor, propImages);
     // 2. Personnages triés par profondeur
@@ -286,6 +295,9 @@ export function initGame(): void {
     map.drawOutsideZone(ctx, state.subMap?.zone ?? null);
 
     ctx.restore();
+
+    lighting.update(dtVfx);
+    lighting.render(ctx, canvas.width, canvas.height);
 
     // 5. Vignette & flash d'impact en espace écran
     vfx.updateAndDrawScreen(ctx, canvas.width, canvas.height, dtVfx);
