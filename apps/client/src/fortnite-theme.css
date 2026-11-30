@@ -1275,3 +1275,36 @@
   background: transparent !important;
   box-shadow: none !important;
 }
+
+/* Style uniforme sans système de rareté */
+.fn-shop-badge-right {
+  justify-content: flex-end !important;
+}
+
+.fn-slot-tag {
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.8px;
+  padding: 0.18rem 0.5rem;
+  border-radius: 4px;
+  background: rgba(56, 189, 248, 0.15);
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  color: var(--color-cyan);
+}
+
+.fn-shop-card {
+  background: linear-gradient(180deg, rgba(25, 30, 48, 0.72) 0%, rgba(12, 15, 24, 0.92) 100%);
+  border-color: rgba(255, 255, 255, 0.12);
+}
+
+.fn-shop-card:hover {
+  border-color: var(--color-cyan);
+}
+
+.fn-shop-card.is-owned {
+  border-color: rgba(16, 185, 129, 0.5);
+}
+
+.fn-inspect-category-sub {
+  margin-left: 0 !important;
+}

@@ -63,20 +63,6 @@ function showToast(message: string, durationMs = 3200): void {
   }, durationMs);
 }
 
-function getItemRarity(item: ShopItem): { label: string; classKey: string } {
-  if (item.category === 'SEEKER_CLASS') {
-    return item.numericId === 2
-      ? { label: 'LÉGENDAIRE', classKey: 'rarity-legendary' }
-      : { label: 'RARE', classKey: 'rarity-rare' };
-  }
-  if (item.category === 'EMOTE') {
-    return { label: 'ÉPIQUE', classKey: 'rarity-epic' };
-  }
-  return item.price >= 150
-    ? { label: 'RARE', classKey: 'rarity-rare' }
-    : { label: 'ATYPIQUE', classKey: 'rarity-uncommon' };
-}
-
 function playPreviewAudio(itemId: string, audioPath?: string): void {
   try {
     if (currentAudioInstance) {
@@ -179,21 +165,15 @@ function openItemInspection(item: ShopItem): void {
   const modal = document.getElementById('shop-inspect-overlay');
   if (!modal) return;
 
-  const rarity = getItemRarity(item);
   const canAfford = state.balance >= item.price;
   const isPurchasing = state.purchasingItemId === item.id;
 
-  const inspectRarity = document.getElementById('inspect-item-rarity');
   const inspectTitle = document.getElementById('inspect-item-title');
   const inspectCategory = document.getElementById('inspect-item-category');
   const inspectDesc = document.getElementById('inspect-item-desc');
   const inspectSpecsBox = document.getElementById('inspect-item-specs');
   const inspectActionSlot = document.getElementById('inspect-action-slot');
 
-  if (inspectRarity) {
-    inspectRarity.textContent = rarity.label;
-    inspectRarity.className = `fn-rarity-tag ${rarity.classKey}`;
-  }
   if (inspectTitle) {
     inspectTitle.textContent = item.name.toUpperCase();
   }
@@ -317,7 +297,6 @@ function renderShopCatalog(): void {
 
   container.innerHTML = filteredItems
     .map((item) => {
-      const rarity = getItemRarity(item);
       const isPlaying = state.currentlyPlayingId === item.id;
       const canAfford = state.balance >= item.price;
 
@@ -337,15 +316,14 @@ function renderShopCatalog(): void {
       const isPureVisual = item.category === 'SEEKER_CLASS' || item.category === 'EMOTE';
 
       return `
-        <div class="fn-shop-card ${rarity.classKey} ${item.isOwned ? 'is-owned' : ''} ${isPureVisual ? 'fn-shop-pure-card' : ''}"
+        <div class="fn-shop-card ${item.isOwned ? 'is-owned' : ''} ${isPureVisual ? 'fn-shop-pure-card' : ''}"
              data-shop-id="${item.id}"
              data-shop-cat="${item.category}"
              data-shop-num="${item.numericId}"
              data-preview-path="${item.assetPath || ''}"
              title="${item.name} — Clic gauche : inspecter${item.category === 'TAUNT' ? ' • Clic droit : écouter' : ''}">
           
-          <div class="fn-shop-card-badge-row">
-            <span class="fn-rarity-pill">${rarity.label}</span>
+          <div class="fn-shop-card-badge-row fn-shop-badge-right">
             ${priceHtml}
           </div>
 
@@ -515,8 +493,7 @@ export function renderShop(): string {
             <!-- Colonne Droite : Fiche Technique & Achat -->
             <div class="fn-inspect-details-col">
               <div class="fn-inspect-header">
-                <span class="fn-rarity-tag rarity-legendary" id="inspect-item-rarity">LÉGENDAIRE</span>
-                <span class="fn-inspect-category-sub" id="inspect-item-category">TENUE COSMÉTIQUE</span>
+                <span class="fn-inspect-category-sub" id="inspect-item-category">TENUE DE CHASSEUR</span>
                 <h2 class="fn-inspect-title" id="inspect-item-title">TENUE</h2>
               </div>
 

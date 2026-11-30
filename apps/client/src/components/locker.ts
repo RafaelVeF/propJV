@@ -238,11 +238,9 @@ function renderClassesCollection(): void {
   container.innerHTML = state.ownedClasses
     .map((cls) => {
       const isActive = cls.numericId === state.activeClassId;
-      const isColosse = cls.numericId === 2;
-      const rarityClass = isColosse ? 'rarity-legendary' : 'rarity-rare';
 
       return `
-        <div class="fn-card-tile fn-pure-card ${rarityClass} ${isActive ? 'is-equipped' : ''}"
+        <div class="fn-card-tile fn-pure-card ${isActive ? 'is-equipped' : ''}"
              data-class-id="${cls.numericId}"
              data-class-name="${cls.name}"
              title="${cls.name}">
@@ -305,14 +303,14 @@ function renderTauntsCollection(): void {
       }
 
       return `
-        <div class="fn-card-tile rarity-uncommon ${isEquipped ? 'is-equipped' : ''}"
+        <div class="fn-card-tile ${isEquipped ? 'is-equipped' : ''}"
              data-taunt-id="${taunt.numericId}"
              data-taunt-key="${taunt.id}"
              data-audio-path="${taunt.assetPath || ''}"
              draggable="true"
              title="Clic droit ou icône pour écouter • Glisser vers un slot pour équiper">
           <div class="fn-card-top">
-            <span class="fn-rarity-tag">${isEquipped ? `SLOT #${equippedSlotIndex + 1}` : 'RÉPLIQUE'}</span>
+            <span class="fn-slot-tag">${isEquipped ? `SLOT #${equippedSlotIndex + 1}` : 'RÉPLIQUE'}</span>
             <button type="button" class="fn-audio-pill ${isPlaying ? 'playing' : ''}"
                     data-audio-taunt-id="${taunt.id}"
                     data-audio-path="${taunt.assetPath || ''}"
@@ -358,7 +356,7 @@ function renderEmotesCollection(): void {
       const emoteKey = emote.id.replace('emote_', '');
       const isSelected = state.activeEmoteName === emote.name;
       return `
-        <div class="fn-card-tile fn-pure-card rarity-epic ${isSelected ? 'is-equipped' : ''}"
+        <div class="fn-card-tile fn-pure-card ${isSelected ? 'is-equipped' : ''}"
              data-emote-key="${emoteKey}"
              data-emote-name="${emote.name}"
              title="${emote.name}">
@@ -410,7 +408,6 @@ function updateHeroPodiumInfo(): void {
   const currentClass = state.ownedClasses.find((c) => c.numericId === state.activeClassId);
   const skinNameEl = document.getElementById('podium-skin-name');
   const emoteLabelEl = document.getElementById('podium-emote-label');
-  const skinRarityEl = document.getElementById('podium-skin-rarity');
 
   if (skinNameEl) {
     skinNameEl.textContent = currentClass ? currentClass.name.toUpperCase() : 'RECRUE';
@@ -423,11 +420,6 @@ function updateHeroPodiumInfo(): void {
       emoteLabelEl.textContent = '';
       emoteLabelEl.style.display = 'none';
     }
-  }
-  if (skinRarityEl) {
-    const isLegendary = state.activeClassId === 2;
-    skinRarityEl.textContent = isLegendary ? 'TENUE LÉGENDAIRE' : 'TENUE RARE';
-    skinRarityEl.className = `podium-skin-rarity ${isLegendary ? 'rarity-legendary' : 'rarity-rare'}`;
   }
 
   if (podiumInstance) {
@@ -549,10 +541,6 @@ export function renderLocker(): string {
         <!-- ZONE GAUCHE : PODIUM DU CHASSEUR -->
         <aside class="fn-podium-showcase" aria-label="Aperçu du Chasseur">
           <div class="fn-podium-frame">
-            <div class="podium-header-badge">
-              <span class="podium-skin-rarity rarity-rare" id="podium-skin-rarity">TENUE RARE</span>
-            </div>
-
             <canvas id="locker-podium-canvas" class="fn-podium-canvas" width="340" height="420"></canvas>
 
             <div class="fn-podium-info-box">
