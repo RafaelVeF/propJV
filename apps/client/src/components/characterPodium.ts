@@ -48,6 +48,8 @@ export class CharacterPodium {
   // Sprites
   private idleRightSheet: HTMLImageElement;
   private idleLeftSheet: HTMLImageElement;
+  private blackHunterRightSheet: HTMLImageElement;
+  private blackHunterLeftSheet: HTMLImageElement;
   private emoteSheets = new Map<string, HTMLImageElement>();
 
   constructor(options: PodiumOptions) {
@@ -61,9 +63,11 @@ export class CharacterPodium {
     this.facing = options.initialFacing ?? 1;
     this.glowTheme = (options.glowColor as any) ?? 'purple';
 
-    // Chargement des spritesheets Seeker
+    // Chargement des spritesheets Seeker (Hunter & Black_Hunter)
     this.idleRightSheet = loadSprite(HUNTER_SPRITE_SPECS.idle_right.assetPath);
     this.idleLeftSheet = loadSprite(HUNTER_SPRITE_SPECS.idle_left.assetPath);
+    this.blackHunterRightSheet = loadSprite('/assets/characters/Black_Hunter/IdleHuntRight.png');
+    this.blackHunterLeftSheet = loadSprite('/assets/characters/Black_Hunter/IdleHuntLeft.png');
 
     // Pré-chargement des émotes
     DEFAULT_HUNTER_EMOTES.forEach((emote) => {
@@ -346,7 +350,10 @@ export class CharacterPodium {
     }
 
     // 2. CAS B : Le personnage est en Idle (respiration vivante)
-    const idleSheet = this.facing === 1 ? this.idleRightSheet : this.idleLeftSheet;
+    const isBlackHunter = this.classId === 3;
+    const idleSheet = isBlackHunter
+      ? (this.facing === 1 ? this.blackHunterRightSheet : this.blackHunterLeftSheet)
+      : (this.facing === 1 ? this.idleRightSheet : this.idleLeftSheet);
     const spec = this.facing === 1 ? HUNTER_SPRITE_SPECS.idle_right : HUNTER_SPRITE_SPECS.idle_left;
 
     if (isImageReady(idleSheet)) {

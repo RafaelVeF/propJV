@@ -121,14 +121,17 @@ INSERT INTO weapons_translations (weapon_translation_id, weapon_id, language_id,
 (4, 2, 2, 'Pistolet de service', 'Arme de poing équilibrée.', 1);
 
 INSERT INTO seeker_classes (seeker_class_id, internal_name, price, is_default, health, asset_path, melee_weapon_id, ranged_weapon_id, created_by) VALUES
-(1, 'seeker_recruit',     0, TRUE,  100, '/assets/characters/duck.png', 1, 2, 1),
-(2, 'seeker_juggernaut', 500, FALSE, 160, '/assets/characters/duck.png', 1, 2, 1);
+(1, 'seeker_recruit',      0, TRUE,  100, '/assets/characters/duck.png', 1, 2, 1),
+(2, 'seeker_juggernaut', 500, FALSE, 160, '/assets/characters/duck.png', 1, 2, 1),
+(3, 'seeker_black_hunter', 0, TRUE,  100, '/assets/characters/Black_Hunter/IdleHuntRight.png', 1, 2, 1);
 
 INSERT INTO seeker_classes_translations (seeker_class_translation_id, seeker_class_id, language_id, display_name, description, created_by) VALUES
 (1, 1, 1, 'Recruit', 'Balanced starter seeker class.', 1),
 (2, 1, 2, 'Recrue', 'Classe de base équilibrée.', 1),
 (3, 2, 1, 'Juggernaut', 'Tough armored seeker with devastating weapons.', 1),
-(4, 2, 2, 'Colosse', 'Chercheur résistant équipé d’armes lourdes.', 1);
+(4, 2, 2, 'Colosse', 'Chercheur résistant équipé d’armes lourdes.', 1),
+(5, 3, 1, 'Black Hunter', 'Black Hunter cosmetic skin.', 1),
+(6, 3, 2, 'Black Hunter', 'Tenue Black Hunter.', 1);
 
 INSERT INTO users_seeker_classes (user_seeker_class_id, user_id, seeker_class_id, created_by) VALUES
 (1, 1, 1, 1),

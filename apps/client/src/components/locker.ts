@@ -138,11 +138,15 @@ function playTauntAudio(idStr: string, audioPath?: string): void {
 // -------------------------------------------------------------------------
 // RENDU SPRITE MINIATURE POUR SKINS & ÉMOTES
 // -------------------------------------------------------------------------
-function renderSkinSpritePortrait(classId: number): string {
+function renderSkinSpritePortrait(classId: number, assetPath?: string): string {
   const isColosse = classId === 2;
+  const isBlackHunter = classId === 3 || Boolean(assetPath && assetPath.includes('Black_Hunter'));
+  const spriteUrl = isBlackHunter
+    ? '/assets/characters/Black_Hunter/IdleHuntRight.png'
+    : '/assets/characters/Hunter/IdleHuntRight.png';
   return `
     <div class="fn-pure-sprite-wrap ${isColosse ? 'skin-colosse-glow' : 'skin-recrue-glow'}" aria-hidden="true">
-      <div class="fn-sprite-sheet-crop"></div>
+      <div class="fn-sprite-sheet-crop" style="background-image: url('${spriteUrl}');"></div>
     </div>
   `;
 }
@@ -249,7 +253,7 @@ function renderClassesCollection(): void {
               ? `<div class="fn-pure-equipped-badge" title="Tenue équipée">${iconCheck(13)}</div>`
               : ''
           }
-          ${renderSkinSpritePortrait(cls.numericId)}
+          ${renderSkinSpritePortrait(cls.numericId, cls.assetPath)}
         </div>
       `;
     })

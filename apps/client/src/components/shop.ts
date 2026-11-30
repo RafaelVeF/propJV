@@ -128,9 +128,14 @@ function updateBalanceDisplay(): void {
 function renderCardVisualHtml(item: ShopItem): string {
   if (item.category === 'SEEKER_CLASS') {
     const isColosse = item.numericId === 2;
+    const isBlackHunter =
+      item.numericId === 3 || Boolean(item.assetPath && item.assetPath.includes('Black_Hunter'));
+    const spriteUrl = isBlackHunter
+      ? '/assets/characters/Black_Hunter/IdleHuntRight.png'
+      : '/assets/characters/Hunter/IdleHuntRight.png';
     return `
       <div class="fn-sprite-portrait fn-shop-sprite-large ${isColosse ? 'skin-colosse-glow' : 'skin-recrue-glow'}" aria-hidden="true">
-        <div class="fn-sprite-sheet-crop"></div>
+        <div class="fn-sprite-sheet-crop" style="background-image: url('${spriteUrl}');"></div>
       </div>
     `;
   }
