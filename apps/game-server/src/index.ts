@@ -639,7 +639,7 @@ function handleHunterAttack(room: GameRoom, hunterId: string, payload: HunterSho
             } satisfies ShotFiredPayload
         });
     } else if (weapon === WeaponType.MINE) {
-        const { origin, landing } = computeMineLanding(hunter, aim, staticObstacles);
+        const { origin, landing } = computeMineLanding(hunter, aim, getAttackObstacles(room, hunter));
         const armDelay = WEAPONS[WeaponType.MINE].fuseMs ?? 350;
         const mineId = `mine-${hunterId}-${now}-${room.activeMines.length}`;
         room.activeMines.push({ id: mineId, hunterId, x: landing.x, y: landing.y, armedAt: now + armDelay });
@@ -656,7 +656,7 @@ function handleHunterAttack(room: GameRoom, hunterId: string, payload: HunterSho
         });
     } else if (weapon === WeaponType.ZAP) {
         const duration = WEAPONS[WeaponType.ZAP].durationMs ?? 3000;
-        const beam = resolveZapBeam(hunter, aim, players, staticObstacles);
+        const beam = resolveZapBeam(hunter, aim, players, getAttackObstacles(room, hunter));
         room.activeZaps.set(hunterId, {
             hunterId,
             aimX: aim.x,
@@ -728,7 +728,7 @@ function updateZaps(room: GameRoom, now: number, deltaTime: number) {
             return;
         }
 
-        const beam = resolveZapBeam(hunter, { x: zap.aimX, y: zap.aimY }, room.players.values(), staticObstacles);
+        const beam = resolveZapBeam(hunter, { x: zap.aimX, y: zap.aimY }, room.players.values(), getAttackObstacles(room, hunter));
         broadcastToRoom(room.key, {
             type: MessageType.ZAP_STATE,
             payload: {
@@ -770,7 +770,7 @@ function updateMines(room: GameRoom, now: number) {
     const triggerRadius = WEAPONS[WeaponType.MINE].triggerRadius ?? 22;
 
     for (const mine of room.activeMines) {
-        if (now >= mine.armedAt && shouldMineDetonate(mine, mine.hunterId, room.players.values(), staticObstacles, triggerRadius)) {
+        if (now >= mine.armedAt && shouldMineDetonate(mine, mine.hunterId, room.players.values(), room.movementObstacles.concat(room.decorColliders), triggerRadius)) {
             triggered.push(mine);
         } else {
             remaining.push(mine);
@@ -785,7 +785,7 @@ function updateMines(room: GameRoom, now: number) {
 
     for (const mine of triggered) {
         affectedHunters.add(mine.hunterId);
-        const hits = resolveExplosion(mine, mine.hunterId, room.players.values(), staticObstacles, WeaponType.MINE);
+        const hits = resolveExplosion(mine, mine.hunterId, room.players.values(), room.movementObstacles.concat(room.decorColliders), WeaponType.MINE);
         broadcastToRoom(room.key, {
             type: MessageType.MINE_EXPLODED,
             payload: {
@@ -1041,8 +1041,8 @@ function createRoom(isFreeplay: boolean = false): GameRoom {
                 results.winner === PlayerRole.HUNTER
                     ? 'SEEKER'
                     : results.winner === PlayerRole.PROP
-                    ? 'HIDER'
-                    : 'DRAW';
+                        ? 'HIDER'
+                        : 'DRAW';
 
             const report = telemetryTracker.finalizeMatch(winningTeam, SERVER_ID);
             if (report) {
