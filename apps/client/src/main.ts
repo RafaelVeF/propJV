@@ -1,4 +1,5 @@
 import './style.css';
+import './fortnite-theme.css';
 import { GAME_NAME } from '@prop-hunt/shared';
 
 // Import des Composants UI (Template + Contrôleur)
