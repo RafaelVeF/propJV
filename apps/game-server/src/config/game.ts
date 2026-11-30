@@ -1,3 +1,5 @@
+import { HUNTER_HITBOX_RADIUS } from '@prop-hunt/shared';
+
 export const GAME_CONFIG = {
 
     // Taux de rafraîchissement du serveur en ticks par seconde
@@ -7,7 +9,7 @@ export const GAME_CONFIG = {
 
     // Paramètres physiques du joueur
     PLAYER_SPEED: 200, // Vitesse de déplacement maximale du joueur en pixels par tick
-    PLAYER_RADIUS: 12, // Taille de la hitbox du joueur en pixels (rayon 12 = diamètre 24)
+    PLAYER_RADIUS: HUNTER_HITBOX_RADIUS, // Hitbox du chasseur (et des joueurs sans objet) : rayon 10 = diamètre 20
     VISION_RADIUS: 50, // Rayon de vision du joueur en pixels à adapter selon les tests
 
     // Paramètres physiques des projectiles

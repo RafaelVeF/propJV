@@ -4,10 +4,11 @@ import { EmoteWheel } from '../game/ui/EmoteWheel';
 import { TransformationWheel } from '../game/ui/TransformationWheel';
 import { DEFAULT_HUNTER_EMOTES, DEFAULT_PROPS, MessageType, type PropDefinition } from '@prop-hunt/shared';
 import { createGameState, VISION_RADIUS, type GameState } from '../game/state';
-import { loadDroneImages, loadEmoteImages, loadHunterSprites, loadPropImages, loadWeaponImages } from '../game/assets';
+import { loadDroneImages, loadEmoteImages, loadHunterSprites, loadPropImages, loadWeaponImages, preloadPropImages } from '../game/assets';
+import { syncDecor } from '../game/map/decorSync';
 import { musicManager } from '../audio/MusicManager';
 import { MapRenderer } from '../game/map/mapRenderer';
-import { collectCharacters, drawCharacter } from '../game/render/characterRenderer';
+import { applyProximityFade, collectCharacters, drawCharacter, drawGroundDecor } from '../game/render/characterRenderer';
 import { HunterAnimator } from '../game/render/hunterAnimation';
 import { CombatEffects } from '../game/combat/combatEffects';
 import { DroneController } from '../game/combat/droneController';
@@ -236,16 +237,41 @@ export function initGame(): void {
     hunterAnimator.sync(state, vx, vy, remoteVelocities);
   };
 
+  // Catalogue des props (props de base + objets transformables du tileset), connu une fois la carte chargée
+  // La carte jouée est celle choisie par le vote (annoncée par le serveur avec la disposition du décor)
+  let catalogLayout: ReturnType<MapRenderer['getDecorLayout']> = null;
+  const applyMapData = () => {
+    if (state.mapLayout && state.mapLayout.mapId && state.mapLayout.mapId !== map.getMapId()) {
+      map.loadMap(state.mapLayout.mapId);
+      state.appliedMapLayout = null;
+    }
+    const layout = map.getDecorLayout();
+    if (layout && layout !== catalogLayout) {
+      catalogLayout = layout;
+      preloadPropImages(propImages, layout.catalog.props);
+      transformationWheel.setItems(layout.catalog.transformable);
+    }
+    syncDecor(state, layout);
+  };
+
   /** Rendu d'une image complète */
   const render = (dtVfx: number) => {
+    applyMapData();
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     ctx.save();
     applyCamera(ctx, canvas, state);
 
-    // 1. Sol et murs
-    map.drawGround(ctx);
+    // 1. Sol et murs (+ fermetures de la sous-carte), puis objets posés au sol (tapis)
+    map.drawGround(ctx, state.subMap);
+    drawGroundDecor(ctx, state.decor, propImages);
     // 2. Personnages triés par profondeur
-    const characters = collectCharacters(state, hunterAnimator);
+    // Seuls les objets de décor proches de l'écran sont dessinés (la carte en compte un millier)
+    const halfW = canvas.width / 2 / state.view.zoom + 128;
+    const halfH = canvas.height / 2 / state.view.zoom + 192;
+    const viewport = { x: state.view.camX - halfW, y: state.view.camY - halfH, width: halfW * 2, height: halfH * 2 };
+    const characters = collectCharacters(state, hunterAnimator, viewport);
+    // Objets proches du point de vue estompés (décor et props joués, même règle) pour voir derrière
+    applyProximityFade(characters, state.camera.x, state.camera.y - 16);
     characters.forEach(c => drawCharacter(ctx, c, propImages, state.showHitbox, hunterSprites, emoteImages));
     // 3. Drones accompagnants + armes orientées, aides à la visée, effets combat et VFX monde
     weapons.drawHeldWeapons(ctx, effects, drones);
@@ -253,6 +279,8 @@ export function initGame(): void {
     vfx.updateAndDrawWorld(ctx, dtVfx);
     // 4. Calque "above" (haut des murs / piliers), transparent autour du point de vue
     map.drawAbove(ctx, state.camera.x, state.camera.y - 16);
+    // 5. Hors de la sous-carte jouée : assombri
+    map.drawOutsideZone(ctx, state.subMap?.zone ?? null);
 
     ctx.restore();
 

@@ -22,6 +22,22 @@ export const ABOVE_FADE: { pillar: FadeRadius; wall: FadeRadius } = {
 };
 /** Opacité minimale d'un élément tout proche (0 = invisible, 1 = opaque) */
 export const ABOVE_FADE_MIN_ALPHA = 0.4;
+
+/**
+ * Même principe pour les OBJETS (décor et joueurs transformés en props) : un objet proche
+ * de celui qui regarde s'estompe pour voir ce qu'il y a derrière. La règle est identique pour
+ * un objet de décor et pour un joueur, sinon la différence le trahirait.
+ */
+export const OBJECT_FADE: FadeRadius = { innerRadius: 40, outerRadius: 112 };
+export const OBJECT_FADE_MIN_ALPHA = 0.45;
+
+/** Opacité selon la distance : dégradé doux (smoothstep) entre le rayon intérieur et le rayon extérieur */
+export function fadeAlphaForDistance(dist: number, fade: FadeRadius, minAlpha: number): number {
+  if (dist >= fade.outerRadius) return 1;
+  const t = Math.max(0, Math.min(1, (dist - fade.innerRadius) / (fade.outerRadius - fade.innerRadius)));
+  const eased = t * t * (3 - 2 * t);
+  return minAlpha + (1 - minAlpha) * eased;
+}
 /** Vitesse de la transition (plus petit = plus doux) */
 export const ABOVE_FADE_SMOOTHING = 0.12;
 /** Largeur max (en tuiles) d'un bloc pour qu'il soit considéré comme un pilier */
@@ -157,7 +173,5 @@ export function computeAboveTileAlpha(
     return 1;
   }
 
-  const t = Math.max(0, Math.min(1, (dist - fade.innerRadius) / (fade.outerRadius - fade.innerRadius)));
-  const eased = t * t * (3 - 2 * t);
-  return ABOVE_FADE_MIN_ALPHA + (1 - ABOVE_FADE_MIN_ALPHA) * eased;
+  return fadeAlphaForDistance(dist, fade, ABOVE_FADE_MIN_ALPHA);
 }
