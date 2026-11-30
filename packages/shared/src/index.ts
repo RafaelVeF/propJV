@@ -129,7 +129,7 @@ export const DEFAULT_PROPS: PropDefinition[] = [
     internalName: 'prop_human',
     displayName: 'Humain',
     health: 100,
-    hitboxRadius: 15,
+    hitboxRadius: 13,
     variants: [
       { assetPath: '', width: 24, height: 48, orientationName: 'Face' }
     ],
