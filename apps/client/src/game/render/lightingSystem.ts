@@ -1,5 +1,5 @@
 import { GamePhase } from '@prop-hunt/shared';
-import type { LightSource, LightWallGrid } from '../map/lightParser';
+import type { LightBlocker, LightSource, LightWallGrid } from '../map/lightParser';
 
 export interface RgbColor {
     r: number;
@@ -92,6 +92,51 @@ function getSafeRayOrigin(src: LightSource, grid: LightWallGrid): { x: number; y
     return { x: src.x, y: src.y };
 }
 
+function intersectRayBox(
+    ox: number,
+    oy: number,
+    cos: number,
+    sin: number,
+    maxDist: number,
+    b: LightBlocker
+): number {
+    const minX = b.x;
+    const maxX = b.x + b.width;
+    const minY = b.y;
+    const maxY = b.y + b.height;
+
+    if (ox >= minX && ox <= maxX && oy >= minY && oy <= maxY) return maxDist;
+
+    let tmin = 0;
+    let tmax = maxDist;
+
+    if (Math.abs(cos) < 1e-6) {
+        if (ox < minX || ox > maxX) return maxDist;
+    } else {
+        const invD = 1 / cos;
+        let t1 = (minX - ox) * invD;
+        let t2 = (maxX - ox) * invD;
+        if (t1 > t2) { const tmp = t1; t1 = t2; t2 = tmp; }
+        tmin = Math.max(tmin, t1);
+        tmax = Math.min(tmax, t2);
+        if (tmin > tmax) return maxDist;
+    }
+
+    if (Math.abs(sin) < 1e-6) {
+        if (oy < minY || oy > maxY) return maxDist;
+    } else {
+        const invD = 1 / sin;
+        let t1 = (minY - oy) * invD;
+        let t2 = (maxY - oy) * invD;
+        if (t1 > t2) { const tmp = t1; t1 = t2; t2 = tmp; }
+        tmin = Math.max(tmin, t1);
+        tmax = Math.min(tmax, t2);
+        if (tmin > tmax) return maxDist;
+    }
+
+    return tmin > 0 ? tmin : maxDist;
+}
+
 /** Raycasting DDA exact sur la grille de murs */
 function castRay(
     ox: number,
@@ -99,8 +144,20 @@ function castRay(
     cos: number,
     sin: number,
     maxDist: number,
-    grid: LightWallGrid
+    grid: LightWallGrid | null,
+    blockers: LightBlocker[]
 ): number {
+    let limit = maxDist;
+
+    // 1. Test exact contre les rectangles anti_light proches
+    for (let i = 0; i < blockers.length; i++) {
+        const hit = intersectRayBox(ox, oy, cos, sin, limit, blockers[i]);
+        if (hit < limit) limit = hit;
+    }
+
+    if (!grid) return limit;
+
+    // 2. DDA sur la grille de murs
     let mapX = Math.floor(ox / grid.tileW);
     let mapY = Math.floor(oy / grid.tileH);
 
@@ -128,25 +185,44 @@ function castRay(
     }
 
     let dist = 0;
-    while (dist < maxDist) {
+    let inNorthFacade = false;
+    let facadeMaxDist = limit;
+
+    while (dist < limit) {
+        let hitVerticalSide = false;
         if (sideDistX < sideDistY) {
             dist = sideDistX;
             sideDistX += deltaDistX;
             mapX += stepX;
+            hitVerticalSide = true;
         } else {
             dist = sideDistY;
             sideDistY += deltaDistY;
             mapY += stepY;
         }
 
-        if (dist >= maxDist) return maxDist;
+        if (dist >= limit) return limit;
         if (mapX < 0 || mapY < 0 || mapX >= grid.width || mapY >= grid.height) return dist;
-        if (grid.solid[mapY * grid.width + mapX] === 1) {
-            // Légère pénétration (+14px) pour éclairer doucement la façade du mur touché
-            return Math.min(maxDist, dist + 14);
+
+        const isSolid = grid.solid[mapY * grid.width + mapX] === 1;
+
+        if (inNorthFacade) {
+            // Dès qu'on sort du mur nord (autre pièce derrière) ou qu'on atteint la hauteur max de façade -> stop net
+            if (!isSolid || dist >= facadeMaxDist) return dist;
+            continue;
+        }
+
+        if (isSolid) {
+            // Si le rayon monte et frappe le bas d'un mur nord, on laisse éclairer toute sa façade (jusqu'à 2.5 tuiles)
+            if (!hitVerticalSide && sin < -0.15) {
+                inNorthFacade = true;
+                facadeMaxDist = Math.min(limit, dist + grid.tileH * 2.5);
+                continue;
+            }
+            return Math.min(limit, dist + 14);
         }
     }
-    return maxDist;
+    return limit;
 }
 
 export class LightingSystem {
@@ -156,6 +232,7 @@ export class LightingSystem {
 
     private sources: LightSource[] = [];
     private wallGrid: LightWallGrid | null = null;
+    private blockers: LightBlocker[] = [];
     private elapsedSec = 0;
     private hidingDuration = 30;
     private huntingDuration = 210;
@@ -168,9 +245,14 @@ export class LightingSystem {
         this.offCtx = ctx;
     }
 
-    public setMapLighting(sources: LightSource[], wallGrid: LightWallGrid | null): void {
+    public setMapLighting(
+        sources: LightSource[],
+        wallGrid: LightWallGrid | null,
+        blockers: LightBlocker[] = []
+    ): void {
         this.sources = sources;
         this.wallGrid = wallGrid;
+        this.blockers = blockers;
     }
 
     public getSources(): LightSource[] {
@@ -284,16 +366,24 @@ export class LightingSystem {
             this.offCtx.save();
             this.offCtx.beginPath();
 
-            if (this.wallGrid) {
-                const origin = getSafeRayOrigin(src, this.wallGrid);
+            if (this.wallGrid || this.blockers.length > 0) {
+                const origin = this.wallGrid ? getSafeRayOrigin(src, this.wallGrid) : { x: src.x, y: src.y };
                 const rx = ((origin.x - view.camX) * view.zoom + halfW) * scale;
                 const ry = ((origin.y - view.camY) * view.zoom + halfH) * scale;
+
+                // Ne teste que les anti_light dans le rayon de cette lampe
+                const nearBlockers = this.blockers.filter(b =>
+                    b.x <= origin.x + src.radius &&
+                    b.x + b.width >= origin.x - src.radius &&
+                    b.y <= origin.y + src.radius &&
+                    b.y + b.height >= origin.y - src.radius
+                );
 
                 for (let i = 0; i < RAY_COUNT; i++) {
                     const angle = (i / RAY_COUNT) * Math.PI * 2;
                     const cos = Math.cos(angle);
                     const sin = Math.sin(angle);
-                    const dist = castRay(origin.x, origin.y, cos, sin, src.radius, this.wallGrid);
+                    const dist = castRay(origin.x, origin.y, cos, sin, src.radius, this.wallGrid, nearBlockers);
                     const px = rx + cos * dist * view.zoom * scale;
                     const py = ry + sin * dist * view.zoom * scale;
                     if (i === 0) this.offCtx.moveTo(px, py);

@@ -21,6 +21,13 @@ export interface LightWallGrid {
     solid: Uint8Array;
 }
 
+export interface LightBlocker {
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+}
+
 const DEFAULT_LAMP = {
     radius: 175,
     color: { r: 255, g: 198, b: 120 }, // Doré chaleureux
@@ -68,6 +75,7 @@ export function parseLightSources(mapData: any): LightSource[] {
 
         for (const obj of layer.objects) {
             const rawType = obj.class ?? obj.type ?? getTiledProp(obj, 'kind') ?? obj.name;
+            if (isBlockerType(rawType)) continue;
             const kind = inferKind(rawType);
             const defaults = kind === 'window' ? DEFAULT_WINDOW : DEFAULT_LAMP;
 
@@ -117,4 +125,30 @@ export function buildLightWallGrid(mapData: any): LightWallGrid | null {
         tileH: mapData.tileheight ?? 32,
         solid
     };
+}
+
+function isBlockerType(rawType: string | undefined): boolean {
+    const s = (rawType ?? '').toLowerCase();
+    return s.includes('anti_light') || s.includes('antilight') || s.includes('blocker');
+}
+
+/** Extrait les rectangles "anti_light" du calque LIGHT (ou d'un calque dédié anti_light) */
+export function parseLightBlockers(mapData: any): LightBlocker[] {
+    if (!mapData || !Array.isArray(mapData.layers)) return [];
+
+    const blockers: LightBlocker[] = [];
+    for (const layer of mapData.layers) {
+        const name = (layer.name ?? '').toLowerCase();
+        if (layer.type !== 'objectgroup' || (!name.startsWith('light') && !name.includes('anti_light'))) continue;
+        if (!Array.isArray(layer.objects)) continue;
+
+        for (const obj of layer.objects) {
+            const rawType = obj.class ?? obj.type ?? getTiledProp(obj, 'kind') ?? obj.name;
+            if (!isBlockerType(rawType) && !name.includes('anti_light')) continue;
+            if (obj.width > 0 && obj.height > 0) {
+                blockers.push({ x: obj.x, y: obj.y, width: obj.width, height: obj.height });
+            }
+        }
+    }
+    return blockers;
 }

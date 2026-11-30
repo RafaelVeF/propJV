@@ -1,15 +1,17 @@
-import { HUNTER_HITBOX_RADIUS } from '@prop-hunt/shared';
+import { HUNTER_HITBOX_RADIUS, type Rectangle } from '@prop-hunt/shared';
+import type { HunterSprites } from '../assets';
 import type { LightSource, LightWallGrid } from '../map/lightParser';
 import type { RenderableCharacter } from './characterRenderer';
+import { getHunterCurrentFrame } from './hunterAnimation';
 
-const MAX_SHADOWS_PER_ENTITY = 3;
+const MAX_SHADOWS_PER_ENTITY = 1;
 
-/** Cache des silhouettes sombres générées depuis les PNG (1 génération par sprite) */
+/** Cache des silhouettes sombres générées depuis les PNG ou spritesheets (1 génération par image) */
 const silhouetteCache = new Map<string, HTMLCanvasElement>();
 
-function getSilhouette(assetPath: string, img: HTMLImageElement): HTMLCanvasElement | null {
+function getSilhouette(cacheKey: string, img: HTMLImageElement): HTMLCanvasElement | null {
     if (!img.complete || img.naturalWidth === 0) return null;
-    const cached = silhouetteCache.get(assetPath);
+    const cached = silhouetteCache.get(cacheKey);
     if (cached) return cached;
 
     const canvas = document.createElement('canvas');
@@ -20,14 +22,13 @@ function getSilhouette(assetPath: string, img: HTMLImageElement): HTMLCanvasElem
 
     sCtx.drawImage(img, 0, 0);
     sCtx.globalCompositeOperation = 'source-in';
-    sCtx.fillStyle = '#060916'; // Bleu-noir très sombre (plus naturel que le noir pur)
+    sCtx.fillStyle = '#060916';
     sCtx.fillRect(0, 0, canvas.width, canvas.height);
 
-    silhouetteCache.set(assetPath, canvas);
+    silhouetteCache.set(cacheKey, canvas);
     return canvas;
 }
 
-/** Vérifie rapidement qu'aucun mur ne sépare la lumière de l'objet */
 function hasLineOfSight(
     lx: number,
     ly: number,
@@ -49,12 +50,36 @@ function hasLineOfSight(
         const t = i / steps;
         const col = Math.floor((lx + dx * t) / grid.tileW);
         const row = Math.floor((ly + dy * t) / grid.tileH);
-        // Ignore la tuile de départ (applique posée sur un mur nord)
         if (col === startCol && row === startRow) continue;
         if (col < 0 || row < 0 || col >= grid.width || row >= grid.height) return false;
         if (grid.solid[row * grid.width + col] === 1) return false;
     }
     return true;
+}
+
+/** Restreint le dessin des ombres uniquement aux tuiles de sol libre (jamais sur les murs) */
+function clipToFloorTiles(ctx: CanvasRenderingContext2D, grid: LightWallGrid, viewport?: Rectangle): void {
+    const minCol = viewport ? Math.max(0, Math.floor(viewport.x / grid.tileW)) : 0;
+    const maxCol = viewport ? Math.min(grid.width - 1, Math.ceil((viewport.x + viewport.width) / grid.tileW)) : grid.width - 1;
+    const minRow = viewport ? Math.max(0, Math.floor(viewport.y / grid.tileH)) : 0;
+    const maxRow = viewport ? Math.min(grid.height - 1, Math.ceil((viewport.y + viewport.height) / grid.tileH)) : grid.height - 1;
+
+    ctx.beginPath();
+    for (let r = minRow; r <= maxRow; r++) {
+        const y = r * grid.tileH;
+        let runStart = -1;
+        for (let c = minCol; c <= maxCol + 1; c++) {
+            const isFloor = c <= maxCol && grid.solid[r * grid.width + c] === 0;
+            if (isFloor && runStart === -1) {
+                runStart = c;
+            } else if (!isFloor && runStart !== -1) {
+                // Regroupe les cases de sol contiguës en un seul rectangle par ligne (ultra rapide)
+                ctx.rect(runStart * grid.tileW, y, (c - runStart) * grid.tileW, grid.tileH);
+                runStart = -1;
+            }
+        }
+    }
+    ctx.clip();
 }
 
 interface ShadowContributor {
@@ -66,8 +91,8 @@ interface ShadowContributor {
 }
 
 /**
- * Dessine les ombres projetées de tous les personnages et props au sol.
- * À appeler juste AVANT characters.forEach(c => drawCharacter(...)).
+ * Dessine les ombres projetées de tous les personnages (y compris Hunter animé) et props
+ * strictement sur le sol. À appeler juste AVANT characters.forEach(c => drawCharacter(...)).
  */
 export function drawProjectedShadows(
     ctx: CanvasRenderingContext2D,
@@ -75,12 +100,20 @@ export function drawProjectedShadows(
     propImages: Map<string, HTMLImageElement>,
     sources: LightSource[],
     wallGrid: LightWallGrid | null,
-    nightFactor: number
+    nightFactor: number,
+    hunterSprites?: HunterSprites,
+    emoteImages?: Map<string, HTMLImageElement>,
+    viewport?: Rectangle
 ): void {
     if (sources.length === 0 || characters.length === 0) return;
 
-    // Ambiance plus forte le jour = ombres plus douces ; nuit = ombres plus marquées
     const ambientWeight = 0.32 + (1 - nightFactor) * 0.95;
+    const now = Date.now();
+
+    ctx.save();
+    if (wallGrid) {
+        clipToFloorTiles(ctx, wallGrid, viewport);
+    }
 
     for (const c of characters) {
         const spriteAlpha = c.alpha ?? 1;
@@ -90,7 +123,7 @@ export function drawProjectedShadows(
         const footX = c.x;
         const footY = c.y + radius;
 
-        // 1. Collecte des lumières actives qui éclairent réellement cet objet
+        // 1. Collecte des lumières actives qui éclairent réellement cette entité
         const contributors: ShadowContributor[] = [];
         for (const src of sources) {
             const strength = src.kind === 'window'
@@ -117,25 +150,50 @@ export function drawProjectedShadows(
 
         if (contributors.length === 0) continue;
 
-        // Garde les 3 sources les plus influentes
         if (contributors.length > MAX_SHADOWS_PER_ENTITY) {
             contributors.sort((a, b) => b.weight - a.weight);
             contributors.length = MAX_SHADOWS_PER_ENTITY;
         }
 
-        // 2. Atténuation physique multi-lumières : chaque ombre est divisée par l'éclairement total
         let totalLight = ambientWeight;
         for (const item of contributors) totalLight += item.weight;
 
-        // Récupère la silhouette PNG pour les props/décor
-        const variant = c.prop.variants?.[c.variantIndex] ?? c.prop.variants?.[0];
-        const assetPath = variant?.assetPath || c.prop.assetPath;
-        const bodyW = variant?.width || c.prop.width || 32;
-        const bodyH = variant?.height || c.prop.height || 32;
-        const propImg = (!c.hunterAnim && assetPath) ? propImages.get(assetPath) : undefined;
-        const silhouette = (propImg && assetPath) ? getSilhouette(assetPath, propImg) : null;
+        // 2. Récupère la silhouette PNG (frame animée pour le Hunter, ou sprite du Prop)
+        let silhouette: HTMLCanvasElement | null = null;
+        let sx = 0;
+        let sy = 0;
+        let sw = 0;
+        let sh = 0;
+        let drawW = 0;
+        let drawH = 0;
 
-        // 3. Projection de chaque ombre
+        if (c.hunterAnim && hunterSprites) {
+            const frame = getHunterCurrentFrame(hunterSprites, c.hunterAnim, now, emoteImages);
+            if (frame) {
+                silhouette = getSilhouette(frame.cacheKey, frame.sheet);
+                sx = frame.sx;
+                sy = frame.sy;
+                sw = frame.sw;
+                sh = frame.sh;
+                drawW = frame.drawW;
+                drawH = frame.drawH;
+            }
+        } else {
+            const variant = c.prop.variants?.[c.variantIndex] ?? c.prop.variants?.[0];
+            const assetPath = variant?.assetPath || c.prop.assetPath;
+            drawW = variant?.width || c.prop.width || 32;
+            drawH = variant?.height || c.prop.height || 32;
+            const propImg = assetPath ? propImages.get(assetPath) : undefined;
+            if (propImg && assetPath) {
+                silhouette = getSilhouette(assetPath, propImg);
+                if (silhouette) {
+                    sw = silhouette.width;
+                    sh = silhouette.height;
+                }
+            }
+        }
+
+        // 3. Projection de chaque ombre au sol
         for (const item of contributors) {
             const rawOpacity = (item.weight / totalLight) * (0.58 + 0.32 * nightFactor);
             const opacity = Math.min(0.52, rawOpacity) * spriteAlpha;
@@ -143,25 +201,21 @@ export function drawProjectedShadows(
 
             const ux = item.dx / item.dist;
             const uy = item.dy / item.dist;
-            // Plus on s'éloigne de la lampe, plus l'ombre s'allonge
             const lengthFactor = Math.max(0.35, Math.min(0.85, 0.35 + 0.5 * (item.dist / item.radius)));
 
             ctx.save();
             ctx.globalAlpha = opacity;
             ctx.translate(footX, footY);
 
-            if (silhouette) {
-                // Cisaillement + écrasement depuis les pieds : garde la forme exacte du PNG
+            if (silhouette && sw > 0 && sh > 0) {
                 const skewX = -ux * lengthFactor;
                 let scaleY = -uy * lengthFactor;
-                // Évite qu'une ombre purement horizontale ne s'aplatisse en une ligne de 1px
                 if (Math.abs(scaleY) < 0.22) scaleY = scaleY >= 0 ? 0.22 : -0.22;
 
                 ctx.transform(1, 0, skewX, scaleY, 0, 0);
                 ctx.imageSmoothingEnabled = true;
-                ctx.drawImage(silhouette, -bodyW / 2, -bodyH, bodyW, bodyH);
+                ctx.drawImage(silhouette, sx, sy, sw, sh, -drawW / 2, -drawH, drawW, drawH);
             } else {
-                // Ombre directionnelle douce pour les chasseurs / humains
                 const angle = Math.atan2(uy, ux);
                 const shadowLen = 22 * lengthFactor + 10;
                 ctx.rotate(angle);
@@ -174,4 +228,6 @@ export function drawProjectedShadows(
             ctx.restore();
         }
     }
+
+    ctx.restore();
 }

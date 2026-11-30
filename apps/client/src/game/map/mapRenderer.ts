@@ -9,7 +9,9 @@ import {
 } from './aboveFade';
 import {
   buildLightWallGrid,
+  parseLightBlockers,
   parseLightSources,
+  type LightBlocker,
   type LightSource,
   type LightWallGrid
 } from './lightParser';
@@ -30,6 +32,7 @@ export class MapRenderer {
 
   private lightSources: LightSource[] | null = null;
   private lightWallGrid: LightWallGrid | null = null;
+  private lightBlockers: LightBlocker[] | null = null;
 
   // Données précalculées pour la transparence du calque "above"
   private aboveTileAlpha: Float32Array | null = null;
@@ -162,6 +165,14 @@ export class MapRenderer {
       this.lightWallGrid = buildLightWallGrid(this.mapData);
     }
     return this.lightWallGrid;
+  }
+
+  public getLightBlockers(): LightBlocker[] {
+    if (!this.mapData) return [];
+    if (!this.lightBlockers) {
+      this.lightBlockers = parseLightBlockers(this.mapData);
+    }
+    return this.lightBlockers;
   }
 
   /** Assombrit tout ce qui est hors de la zone jouable de la sous-carte */

@@ -261,7 +261,7 @@ export function initGame(): void {
     if (layout && layout !== catalogLayout) {
       catalogLayout = layout;
       preloadPropImages(propImages, layout.catalog.props);
-      lighting.setMapLighting(map.getLightSources(), map.getLightWallGrid());
+      lighting.setMapLighting(map.getLightSources(), map.getLightWallGrid(), map.getLightBlockers());
       transformationWheel.setItems(layout.catalog.transformable);
     }
     syncDecor(state, layout);
@@ -295,7 +295,10 @@ export function initGame(): void {
       propImages,
       lighting.getSources(),
       lighting.getWallGrid(),
-      lighting.getNightFactor()
+      lighting.getNightFactor(),
+      hunterSprites,
+      emoteImages,
+      viewport
     );
 
     characters.forEach(c => drawCharacter(ctx, c, propImages, state.showHitbox, hunterSprites, emoteImages));
