@@ -729,3 +729,84 @@ export interface ClaimAchievementResponse {
   rewardClaimed: number;
   newCurrencyBalance: number;
 }
+
+// =========================================================================
+// BOUTIQUE (SHOP) & CASIER (LOCKER)
+// =========================================================================
+
+export type ShopItemCategory = 'TAUNT' | 'SEEKER_CLASS' | 'EMOTE';
+
+export interface ShopItem {
+  id: string; // Ex: 'taunt_1', 'class_2', 'emote_dance'
+  numericId: number;
+  category: ShopItemCategory;
+  name: string;
+  description: string;
+  price: number;
+  icon: string;
+  assetPath?: string;
+  isOwned: boolean;
+  isDefault?: boolean;
+  cooldown?: number;
+  health?: number;
+  speed?: string;
+  role?: string;
+  previewFrame?: number;
+}
+
+export interface ShopCatalogResponse {
+  success: boolean;
+  balance: number;
+  items: ShopItem[];
+  categories: { id: string; label: string; count: number }[];
+}
+
+export interface ShopPurchasePayload {
+  category: ShopItemCategory;
+  numericId: number;
+}
+
+export interface ShopPurchaseResponse {
+  success: boolean;
+  message: string;
+  newBalance: number;
+  purchasedItem?: ShopItem;
+  errors?: unknown[];
+}
+
+export interface EquippedTauntSlot {
+  slot: number; // 1 à 5
+  tauntId: number;
+  internalName: string;
+  displayName: string;
+  audioPath: string;
+  icon: string;
+  cooldown: number;
+}
+
+export interface LockerOverviewResponse {
+  success: boolean;
+  balance: number;
+  equippedTauntSlots: (EquippedTauntSlot | null)[]; // 5 emplacements
+  ownedTaunts: ShopItem[];
+  ownedClasses: ShopItem[];
+  activeClassId: number;
+  ownedEmotes: ShopItem[];
+}
+
+export interface UpdateTauntSlotsPayload {
+  slots: (number | null)[]; // Tableau de 5 éléments (ID de taunt ou null)
+}
+
+export interface SelectSeekerClassPayload {
+  classId: number;
+}
+
+export interface LockerActionResponse {
+  success: boolean;
+  message: string;
+  equippedTauntSlots?: (EquippedTauntSlot | null)[];
+  activeClassId?: number;
+  errors?: unknown[];
+}
+

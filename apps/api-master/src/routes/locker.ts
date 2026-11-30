@@ -1,0 +1,330 @@
+import { Router, Response } from 'express';
+import { RowDataPacket } from 'mysql2/promise';
+import { pool } from '../db.js';
+import { requireAuth, AuthRequest } from '../middlewares/requireAuth.js';
+import {
+  LockerOverviewResponse,
+  EquippedTauntSlot,
+  ShopItem,
+  LockerActionResponse,
+  DEFAULT_HUNTER_EMOTES
+} from '@prop-hunt/shared';
+
+const router: Router = Router();
+
+function getTauntIcon(name: string): string {
+  if (name.includes('chicken')) return '🐔';
+  if (name.includes('laugh')) return '😈';
+  if (name.includes('whistle')) return '🎵';
+  return '📢';
+}
+
+function getClassIcon(name: string): string {
+  if (name.includes('juggernaut') || name.includes('colosse')) return '🛡️';
+  return '🎯';
+}
+
+interface UserBalanceRow extends RowDataPacket {
+  currency_balance: number;
+}
+
+interface OwnedTauntRow extends RowDataPacket {
+  taunt_id: number;
+  internal_name: string;
+  price: number;
+  cooldown: number;
+  asset_path: string;
+  display_name: string | null;
+  wheel_slot: number | null;
+}
+
+interface OwnedClassRow extends RowDataPacket {
+  seeker_class_id: number;
+  internal_name: string;
+  price: number;
+  health: number;
+  asset_path: string;
+  display_name: string | null;
+  description: string | null;
+}
+
+interface UserTauntCheckRow extends RowDataPacket {
+  taunt_id: number;
+}
+
+interface UserClassCheckRow extends RowDataPacket {
+  seeker_class_id: number;
+}
+
+/**
+ * GET /api/locker (ou /locker)
+ * Retourne l'inventaire complet du joueur (taunts possédés, configuration de la roue à 5 slots, classes)
+ */
+router.get('/', requireAuth, async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const userId = Number((req.user as any)?.userId);
+    if (!userId || Number.isNaN(userId)) {
+      res.status(401).json({ success: false, message: 'Utilisateur non authentifié.' });
+      return;
+    }
+
+    // 1. Solde du joueur
+    const [balanceRows] = await pool.query<UserBalanceRow[]>(
+      `SELECT currency_balance FROM users WHERE user_id = ? LIMIT 1`,
+      [userId]
+    );
+    const balance = Number(balanceRows[0]?.currency_balance ?? 0);
+
+    // 2. Taunts possédés par le joueur et leurs slots d'équipement (wheel_slot 1..5)
+    // On garantit également l'inclusion des taunts par défaut (ex: taunt_chicken id=1)
+    const [tauntRows] = await pool.query<OwnedTauntRow[]>(
+      `SELECT 
+        t.taunt_id, 
+        t.internal_name, 
+        t.price, 
+        t.cooldown, 
+        t.asset_path,
+        COALESCE(tt.display_name, t.internal_name) AS display_name,
+        ut.wheel_slot
+       FROM taunts t
+       LEFT JOIN taunts_translations tt 
+         ON t.taunt_id = tt.taunt_id AND tt.language_id = 2
+       LEFT JOIN users_taunts ut 
+         ON t.taunt_id = ut.taunt_id AND ut.user_id = ?
+       WHERE ut.user_taunt_id IS NOT NULL OR t.is_default = 1
+       ORDER BY t.taunt_id ASC`,
+      [userId]
+    );
+
+    // Si le joueur possède le taunt par défaut mais n'a pas encore de ligne users_taunts, on l'insère silencieusement
+    for (const t of tauntRows) {
+      if (t.wheel_slot === null && t.internal_name === 'taunt_chicken') {
+        await pool.query(
+          `INSERT IGNORE INTO users_taunts (user_id, taunt_id, wheel_slot, created_by) VALUES (?, ?, 1, ?)`,
+          [userId, t.taunt_id, userId]
+        );
+        t.wheel_slot = 1;
+      }
+    }
+
+    // Construction des 5 slots de la roue
+    const equippedSlots: (EquippedTauntSlot | null)[] = [null, null, null, null, null];
+    tauntRows.forEach((t) => {
+      if (t.wheel_slot && t.wheel_slot >= 1 && t.wheel_slot <= 5) {
+        equippedSlots[t.wheel_slot - 1] = {
+          slot: t.wheel_slot,
+          tauntId: t.taunt_id,
+          internalName: t.internal_name,
+          displayName: t.display_name || t.internal_name,
+          audioPath: t.asset_path,
+          icon: getTauntIcon(t.internal_name),
+          cooldown: Number(t.cooldown)
+        };
+      }
+    });
+
+    const ownedTauntItems: ShopItem[] = tauntRows.map((t) => ({
+      id: `taunt_${t.taunt_id}`,
+      numericId: t.taunt_id,
+      category: 'TAUNT',
+      name: t.display_name || t.internal_name,
+      description: `Cooldown : ${t.cooldown}s`,
+      price: Number(t.price),
+      icon: getTauntIcon(t.internal_name),
+      assetPath: t.asset_path,
+      isOwned: true,
+      cooldown: Number(t.cooldown)
+    }));
+
+    // 3. Classes Seeker possédées
+    const [classRows] = await pool.query<OwnedClassRow[]>(
+      `SELECT 
+        sc.seeker_class_id, 
+        sc.internal_name, 
+        sc.price, 
+        sc.health, 
+        sc.asset_path,
+        COALESCE(sct.display_name, sc.internal_name) AS display_name,
+        sct.description
+       FROM seeker_classes sc
+       LEFT JOIN seeker_classes_translations sct 
+         ON sc.seeker_class_id = sct.seeker_class_id AND sct.language_id = 2
+       LEFT JOIN users_seeker_classes usc 
+         ON sc.seeker_class_id = usc.seeker_class_id AND usc.user_id = ?
+       WHERE usc.user_seeker_class_id IS NOT NULL OR sc.is_default = 1
+       ORDER BY sc.seeker_class_id ASC`,
+      [userId]
+    );
+
+    const ownedClasses: ShopItem[] = classRows.map((c) => ({
+      id: `class_${c.seeker_class_id}`,
+      numericId: c.seeker_class_id,
+      category: 'SEEKER_CLASS',
+      name: c.display_name || c.internal_name,
+      description: c.description || 'Classe de traqueur',
+      price: Number(c.price),
+      icon: getClassIcon(c.internal_name),
+      assetPath: c.asset_path,
+      isOwned: true,
+      health: Number(c.health),
+      role: c.internal_name.includes('juggernaut') ? 'Chasseur Lourd / Cuirassé' : 'Chasseur Équilibré',
+      speed: c.internal_name.includes('juggernaut') ? 'Modérée (Armure lourde)' : 'Standard (Agile)'
+    }));
+
+    // 4. Emotes
+    const ownedEmotes: ShopItem[] = DEFAULT_HUNTER_EMOTES.map((e, idx) => ({
+      id: `emote_${e.id}`,
+      numericId: idx + 1,
+      category: 'EMOTE',
+      name: e.name,
+      description: 'Animation expressive du Chasseur',
+      price: 0,
+      icon: '✨',
+      assetPath: e.assetPath,
+      isOwned: true,
+      previewFrame: e.previewFrame
+    }));
+
+    const response: LockerOverviewResponse = {
+      success: true,
+      balance,
+      equippedTauntSlots: equippedSlots,
+      ownedTaunts: ownedTauntItems,
+      ownedClasses,
+      activeClassId: 1, // Classe active par défaut (Recrue)
+      ownedEmotes
+    };
+
+    res.json(response);
+  } catch (err) {
+    console.error('[Locker API] Erreur lors de la récupération du casier :', err);
+    res.status(500).json({ success: false, message: 'Erreur lors du chargement du casier.' });
+  }
+});
+
+/**
+ * PUT /api/locker/taunts/slots
+ * Sauvegarde la configuration de la roue des taunts (5 emplacements)
+ */
+router.put('/taunts/slots', requireAuth, async (req: AuthRequest, res: Response): Promise<void> => {
+  const connection = await pool.getConnection();
+  try {
+    const userId = Number((req.user as any)?.userId);
+    if (!userId || Number.isNaN(userId)) {
+      res.status(401).json({ success: false, message: 'Utilisateur non authentifié.' });
+      return;
+    }
+
+    const { slots } = req.body || {};
+    if (!Array.isArray(slots) || slots.length !== 5) {
+      res.status(400).json({ success: false, message: 'Le tableau des slots doit contenir exactement 5 éléments.' });
+      return;
+    }
+
+    // Filtrer les tauntId non null et vérifier l'unicité
+    const nonNullTauntIds = slots.filter((id) => id !== null && id !== undefined).map(Number);
+    const uniqueIds = new Set(nonNullTauntIds);
+    if (uniqueIds.size !== nonNullTauntIds.length) {
+      res.status(400).json({ success: false, message: 'Un même taunt ne peut pas être équipé sur plusieurs slots simultanément.' });
+      return;
+    }
+
+    // Vérifier que le joueur possède tous les taunts qu'il tente d'équiper
+    if (nonNullTauntIds.length > 0) {
+      const [ownedRows] = await connection.query<UserTauntCheckRow[]>(
+        `SELECT t.taunt_id 
+         FROM taunts t
+         LEFT JOIN users_taunts ut ON t.taunt_id = ut.taunt_id AND ut.user_id = ?
+         WHERE t.taunt_id IN (?) AND (ut.user_taunt_id IS NOT NULL OR t.is_default = 1)`,
+        [userId, nonNullTauntIds]
+      );
+      if (ownedRows.length !== nonNullTauntIds.length) {
+        res.status(403).json({ success: false, message: 'Tentative d’équiper un taunt non possédé.' });
+        return;
+      }
+    }
+
+    await connection.beginTransaction();
+
+    // 1. Réinitialisation des slots actuels du joueur
+    await connection.query(
+      `UPDATE users_taunts SET wheel_slot = NULL WHERE user_id = ?`,
+      [userId]
+    );
+
+    // 2. Affectation des nouveaux slots
+    for (let i = 0; i < 5; i++) {
+      const tauntId = slots[i];
+      if (tauntId !== null && tauntId !== undefined) {
+        const slotNum = i + 1;
+        // On s'assure que la ligne existe dans users_taunts
+        await connection.query(
+          `INSERT INTO users_taunts (user_id, taunt_id, wheel_slot, created_by)
+           VALUES (?, ?, ?, ?)
+           ON DUPLICATE KEY UPDATE wheel_slot = ?`,
+          [userId, tauntId, slotNum, userId, slotNum]
+        );
+      }
+    }
+
+    await connection.commit();
+
+    const response: LockerActionResponse = {
+      success: true,
+      message: 'Roue des taunts sauvegardée avec succès !'
+    };
+    res.json(response);
+  } catch (err) {
+    await connection.rollback();
+    console.error('[Locker API] Erreur lors de la mise à jour des slots :', err);
+    res.status(500).json({ success: false, message: 'Erreur lors de la sauvegarde des slots.' });
+  } finally {
+    connection.release();
+  }
+});
+
+/**
+ * PUT /api/locker/classes/active
+ * Sélectionne la classe active du chasseur
+ */
+router.put('/classes/active', requireAuth, async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const userId = Number((req.user as any)?.userId);
+    if (!userId || Number.isNaN(userId)) {
+      res.status(401).json({ success: false, message: 'Utilisateur non authentifié.' });
+      return;
+    }
+
+    const { classId } = req.body || {};
+    const numericClassId = Number(classId);
+    if (!numericClassId || Number.isNaN(numericClassId) || numericClassId <= 0) {
+      res.status(400).json({ success: false, message: 'ID de classe invalide.' });
+      return;
+    }
+
+    // Vérifier que le joueur possède la classe
+    const [classRows] = await pool.query<UserClassCheckRow[]>(
+      `SELECT sc.seeker_class_id 
+       FROM seeker_classes sc
+       LEFT JOIN users_seeker_classes usc ON sc.seeker_class_id = usc.seeker_class_id AND usc.user_id = ?
+       WHERE sc.seeker_class_id = ? AND (usc.user_seeker_class_id IS NOT NULL OR sc.is_default = 1) LIMIT 1`,
+      [userId, numericClassId]
+    );
+
+    if (!classRows[0]) {
+      res.status(403).json({ success: false, message: 'Vous ne possédez pas cette classe de chasseur.' });
+      return;
+    }
+
+    res.json({
+      success: true,
+      message: 'Classe de chasseur équipée !',
+      activeClassId: numericClassId
+    });
+  } catch (err) {
+    console.error('[Locker API] Erreur lors du choix de classe :', err);
+    res.status(500).json({ success: false, message: 'Erreur lors du choix de classe.' });
+  }
+});
+
+export default router;

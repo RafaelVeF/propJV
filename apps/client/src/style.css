@@ -8371,3 +8371,938 @@ kbd.keycap.keycap-wide {
 #view-achievements .btn-ach-connect {
   border-radius: 0;
 }
+/* =========================================================================
+   STYLES DU CASIER (LOCKER), DE LA BOUTIQUE (SHOP) & DU DOSSIER DE PROFIL
+   ========================================================================= */
+
+/* Modales Casier et Boutique */
+.view.locker-modal,
+.view.shop-modal {
+  width: min(96vw, 1180px);
+  max-width: 1200px;
+  max-height: min(94vh, 920px);
+  padding: clamp(1rem, 2.5vh, 1.8rem);
+  display: flex;
+  flex-direction: column;
+}
+
+.locker-scroll-container,
+.shop-scroll-container {
+  overflow-y: auto;
+  flex: 1;
+  padding-right: 0.4rem;
+  display: flex;
+  flex-direction: column;
+  gap: 1.2rem;
+}
+
+/* --- PROFIL REFACTORISÉ : DOSSIER JOUEUR & HUB --- */
+.profile-hub-section {
+  margin-top: 1.2rem;
+}
+
+.profile-section-title {
+  font-family: var(--font-display);
+  font-size: 1.2rem;
+  color: var(--color-cyan);
+  letter-spacing: 1px;
+  margin-bottom: 0.8rem;
+}
+
+.profile-hub-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 1rem;
+}
+
+.profile-hub-card {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 8px;
+  padding: 1.2rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  transition: all 0.2s ease;
+  cursor: pointer;
+}
+
+.profile-hub-card:hover {
+  border-color: var(--color-purple);
+  background: rgba(170, 91, 240, 0.08);
+  transform: translateY(-2px);
+}
+
+.hub-card-icon {
+  font-size: 2rem;
+}
+
+.hub-card-title {
+  font-family: var(--font-display);
+  font-size: 1.2rem;
+  color: #ffffff;
+  letter-spacing: 1px;
+  margin: 0;
+}
+
+.hub-card-desc {
+  font-size: 0.85rem;
+  color: var(--color-text-muted);
+  line-height: 1.4;
+  flex: 1;
+  margin: 0;
+}
+
+.hub-card-cta {
+  font-family: var(--font-display);
+  font-size: 0.95rem;
+  letter-spacing: 1px;
+  padding: 0.5rem 1rem;
+  border-radius: 6px;
+  background: rgba(170, 91, 240, 0.2);
+  border: 1px solid rgba(170, 91, 240, 0.5);
+  color: #ffffff;
+  cursor: pointer;
+  margin-top: 0.5rem;
+  transition: all 0.2s ease;
+}
+
+.hub-card-cta:hover {
+  background: var(--color-purple);
+  border-color: var(--color-purple);
+}
+
+.profile-details-section {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  gap: 1.2rem;
+  margin-top: 1.2rem;
+}
+
+.profile-details-card {
+  background: rgba(0, 0, 0, 0.25);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 8px;
+  padding: 1.2rem;
+}
+
+.details-card-title {
+  font-family: var(--font-display);
+  font-size: 1.15rem;
+  letter-spacing: 1px;
+  color: var(--color-purple);
+  margin-bottom: 0.9rem;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  padding-bottom: 0.5rem;
+}
+
+.details-table {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.details-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 0.88rem;
+}
+
+.details-label {
+  color: var(--color-text-muted);
+}
+
+.details-val {
+  font-weight: 600;
+  color: #ffffff;
+}
+
+/* --- CASIER : ONGLETS & HUD DES 5 SLOTS --- */
+.locker-tabs-bar {
+  display: flex;
+  gap: 0.8rem;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  padding-bottom: 0.6rem;
+}
+
+.locker-hud-box {
+  background: rgba(0, 0, 0, 0.3);
+  border: 1px solid rgba(170, 91, 240, 0.25);
+  border-radius: 10px;
+  padding: 1.2rem;
+  margin-bottom: 1.2rem;
+}
+
+.locker-wheel-capsule {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 8px;
+  padding: 0.8rem;
+  min-height: 125px;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  position: relative;
+  user-select: none;
+}
+
+.locker-wheel-capsule:hover {
+  border-color: rgba(56, 189, 248, 0.5);
+  background: rgba(56, 189, 248, 0.05);
+}
+
+.locker-wheel-capsule.is-target {
+  border-color: #fbbf24 !important;
+  box-shadow: 0 0 16px rgba(251, 191, 36, 0.35) !important;
+}
+
+.locker-wheel-capsule.drag-over-target {
+  border-color: var(--color-cyan) !important;
+  background: rgba(56, 189, 248, 0.15) !important;
+  transform: scale(1.03);
+}
+
+.locker-wheel-capsule.slot-filled {
+  border-color: rgba(170, 91, 240, 0.4);
+  background: rgba(170, 91, 240, 0.08);
+}
+
+.locker-wheel-capsule .capsule-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.locker-wheel-capsule .capsule-num {
+  font-family: var(--font-display);
+  font-size: 1rem;
+  color: var(--color-cyan);
+}
+
+.locker-wheel-capsule .capsule-clear-btn {
+  background: rgba(239, 68, 68, 0.2);
+  border: 1px solid rgba(239, 68, 68, 0.4);
+  color: #ef4444;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  font-size: 0.75rem;
+  transition: all 0.15s ease;
+}
+
+.locker-wheel-capsule .capsule-clear-btn:hover {
+  background: #ef4444;
+  color: #ffffff;
+}
+
+.locker-wheel-capsule .capsule-body {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.4rem 0;
+}
+
+.locker-wheel-capsule .capsule-icon {
+  font-size: 1.8rem;
+}
+
+.locker-wheel-capsule .capsule-name {
+  font-family: var(--font-display);
+  font-size: 1rem;
+  letter-spacing: 0.5px;
+  color: #ffffff;
+  text-align: center;
+}
+
+.locker-wheel-capsule .capsule-cd {
+  font-size: 0.75rem;
+  color: var(--color-text-muted);
+}
+
+.locker-wheel-capsule .capsule-slot-hint {
+  font-size: 0.75rem;
+  color: rgba(255, 255, 255, 0.3);
+}
+
+/* Grille des taunts du Casier */
+.locker-item-tile {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 8px;
+  padding: 1rem;
+  transition: all 0.2s ease;
+  cursor: grab;
+}
+
+.locker-item-tile:hover {
+  border-color: var(--color-cyan);
+  background: rgba(56, 189, 248, 0.05);
+  transform: translateY(-2px);
+}
+
+.locker-item-tile.item-equipped {
+  border-color: rgba(170, 91, 240, 0.5);
+  background: rgba(170, 91, 240, 0.08);
+}
+
+.item-tile-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.item-tile-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.item-badge {
+  font-size: 0.7rem;
+  font-weight: 700;
+  padding: 0.2rem 0.5rem;
+  border-radius: 4px;
+  letter-spacing: 0.5px;
+}
+
+.item-badge.equipped-badge {
+  background: rgba(170, 91, 240, 0.25);
+  border: 1px solid var(--color-purple);
+  color: #e9d5ff;
+}
+
+.item-badge.owned-badge {
+  background: rgba(16, 185, 129, 0.15);
+  border: 1px solid rgba(16, 185, 129, 0.4);
+  color: #34d399;
+}
+
+.item-hero-icon {
+  font-size: 2.4rem;
+  display: block;
+  text-align: center;
+  margin: 0.5rem 0;
+}
+
+.item-title {
+  font-family: var(--font-display);
+  font-size: 1.2rem;
+  letter-spacing: 1px;
+  color: #ffffff;
+  text-align: center;
+  margin: 0.2rem 0;
+}
+
+.item-desc {
+  font-size: 0.8rem;
+  color: var(--color-text-muted);
+  text-align: center;
+  display: block;
+  margin-bottom: 0.5rem;
+}
+
+.item-meta {
+  font-size: 0.78rem;
+  color: var(--color-text-muted);
+  margin-bottom: 0.6rem;
+  text-align: center;
+}
+
+.item-audio-btn {
+  background: rgba(56, 189, 248, 0.15);
+  border: 1px solid rgba(56, 189, 248, 0.4);
+  color: var(--color-cyan);
+  width: 30px;
+  height: 30px;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.item-audio-btn.playing {
+  background: var(--color-cyan);
+  color: #000000;
+}
+
+.locker-action-btn {
+  width: 100%;
+  font-family: var(--font-display);
+  font-size: 0.95rem;
+  letter-spacing: 1px;
+  padding: 0.6rem;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  border: none;
+}
+
+.btn-equip-taunt {
+  background: linear-gradient(135deg, rgba(56, 189, 248, 0.3), rgba(170, 91, 240, 0.3));
+  border: 1px solid var(--color-cyan);
+  color: #ffffff;
+}
+
+.btn-equip-taunt:hover {
+  background: linear-gradient(135deg, var(--color-cyan), var(--color-purple));
+  color: #000000;
+}
+
+.btn-equip-taunt.is-targeted {
+  background: #fbbf24;
+  border-color: #f59e0b;
+  color: #000000;
+  font-weight: 700;
+}
+
+.btn-unequip-taunt {
+  background: rgba(239, 68, 68, 0.15);
+  border: 1px solid rgba(239, 68, 68, 0.4);
+  color: #f87171;
+}
+
+.btn-unequip-taunt:hover {
+  background: #ef4444;
+  color: #ffffff;
+}
+
+.btn-open-shop-pill {
+  background: rgba(251, 191, 36, 0.1);
+  border: 1px solid rgba(251, 191, 36, 0.4);
+  color: #fbbf24;
+  border-radius: 20px;
+  padding: 0.4rem 1rem;
+  font-size: 0.85rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.btn-open-shop-pill:hover {
+  background: rgba(251, 191, 36, 0.25);
+  transform: translateY(-1px);
+}
+
+.btn-goto-shop {
+  background: linear-gradient(135deg, rgba(251, 191, 36, 0.3), rgba(170, 91, 240, 0.3));
+  border: 1px solid #fbbf24;
+  color: #ffffff;
+  padding: 0.6rem 1.4rem;
+  border-radius: 6px;
+  font-family: var(--font-display);
+  font-size: 1.1rem;
+  letter-spacing: 1px;
+  cursor: pointer;
+  margin-top: 1rem;
+  transition: all 0.2s ease;
+}
+
+.btn-goto-shop:hover {
+  background: #fbbf24;
+  color: #000000;
+}
+
+/* Classes Chasseurs dans le Casier */
+.locker-class-card {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 10px;
+  padding: 1.4rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.8rem;
+  transition: all 0.2s ease;
+}
+
+.locker-class-card.card-active-class {
+  border-color: var(--color-cyan);
+  background: rgba(56, 189, 248, 0.06);
+  box-shadow: 0 0 20px rgba(56, 189, 248, 0.15);
+}
+
+.class-card-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.class-badge.active-badge {
+  background: rgba(56, 189, 248, 0.2);
+  border: 1px solid var(--color-cyan);
+  color: var(--color-cyan);
+  font-weight: 700;
+  padding: 0.25rem 0.6rem;
+  border-radius: 4px;
+  font-size: 0.75rem;
+}
+
+.class-card-visual {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.class-avatar-circle {
+  width: 72px;
+  height: 72px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.05);
+  border: 2px solid rgba(255, 255, 255, 0.15);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 2.2rem;
+}
+
+.class-name {
+  font-family: var(--font-display);
+  font-size: 1.5rem;
+  letter-spacing: 1px;
+  color: #ffffff;
+  margin: 0;
+}
+
+.class-role {
+  font-size: 0.85rem;
+  color: var(--color-purple);
+}
+
+.class-specs-panel {
+  background: rgba(0, 0, 0, 0.2);
+  border-radius: 6px;
+  padding: 0.8rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.btn-class-current {
+  background: rgba(56, 189, 248, 0.2) !important;
+  border: 1px solid var(--color-cyan) !important;
+  color: var(--color-cyan) !important;
+  cursor: default !important;
+}
+
+.btn-equip-class {
+  background: linear-gradient(135deg, rgba(170, 91, 240, 0.3), rgba(56, 189, 248, 0.3));
+  border: 1px solid var(--color-purple);
+  color: #ffffff;
+}
+
+.btn-equip-class:hover {
+  background: linear-gradient(135deg, var(--color-purple), var(--color-cyan));
+  color: #000000;
+}
+
+/* Émotes dans le Casier */
+.emotes-showcase-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 1.2rem;
+}
+
+.locker-emote-card {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 10px;
+  padding: 1.4rem;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 0.8rem;
+}
+
+.emote-big-icon {
+  font-size: 3rem;
+  display: block;
+}
+
+.emote-name {
+  font-family: var(--font-display);
+  font-size: 1.3rem;
+  letter-spacing: 1px;
+  color: #ffffff;
+  margin: 0.3rem 0;
+}
+
+.emote-desc {
+  font-size: 0.85rem;
+  color: var(--color-text-muted);
+}
+
+.emote-active-tag {
+  font-size: 0.8rem;
+  color: var(--color-cyan);
+  font-weight: 600;
+}
+
+/* --- BOUTIQUE : BANNIÈRE, FILTRES, ARTICLES --- */
+.shop-promo-banner {
+  background: linear-gradient(135deg, rgba(170, 91, 240, 0.15), rgba(56, 189, 248, 0.15));
+  border: 1px solid rgba(170, 91, 240, 0.3);
+  border-radius: 10px;
+  padding: 1.4rem;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1.5rem;
+  flex-wrap: wrap;
+}
+
+.promo-badge {
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 1.5px;
+  color: var(--color-cyan);
+  background: rgba(56, 189, 248, 0.15);
+  border: 1px solid rgba(56, 189, 248, 0.3);
+  padding: 0.2rem 0.6rem;
+  border-radius: 4px;
+}
+
+.promo-title {
+  font-family: var(--font-display);
+  font-size: 1.6rem;
+  letter-spacing: 1px;
+  color: #ffffff;
+  margin: 0.3rem 0;
+}
+
+.promo-desc {
+  font-size: 0.88rem;
+  color: var(--color-text-muted);
+  max-width: 640px;
+  line-height: 1.4;
+  margin: 0;
+}
+
+.promo-coins-cta {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0.6rem;
+}
+
+.promo-coin-visual {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.promo-coins-hint {
+  font-size: 0.8rem;
+  color: #fbbf24;
+}
+
+.btn-goto-locker-from-banner {
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  color: #ffffff;
+  padding: 0.5rem 1.2rem;
+  border-radius: 6px;
+  font-family: var(--font-display);
+  font-size: 0.95rem;
+  letter-spacing: 1px;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.btn-goto-locker-from-banner:hover {
+  background: rgba(170, 91, 240, 0.3);
+  border-color: var(--color-purple);
+}
+
+.shop-category-filters {
+  display: flex;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  padding-bottom: 0.8rem;
+}
+
+.shop-filter-btn {
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  color: var(--color-text-muted);
+  font-family: var(--font-display);
+  font-size: 1.1rem;
+  letter-spacing: 1px;
+  padding: 0.5rem 1.2rem;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.shop-filter-btn:hover {
+  background: rgba(170, 91, 240, 0.15);
+  color: #ffffff;
+}
+
+.shop-filter-btn.active {
+  background: linear-gradient(135deg, rgba(170, 91, 240, 0.3), rgba(56, 189, 248, 0.3));
+  border-color: var(--color-cyan);
+  color: #ffffff;
+  box-shadow: 0 0 12px rgba(56, 189, 248, 0.2);
+}
+
+.shop-catalog-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 1.2rem;
+}
+
+.shop-item-card {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 10px;
+  padding: 1.2rem;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 0.8rem;
+  transition: all 0.2s ease;
+}
+
+.shop-item-card:hover {
+  border-color: rgba(170, 91, 240, 0.4);
+  background: rgba(170, 91, 240, 0.06);
+  transform: translateY(-2px);
+}
+
+.shop-item-card.card-is-owned {
+  border-color: rgba(16, 185, 129, 0.3);
+  background: rgba(16, 185, 129, 0.04);
+}
+
+.shop-card-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.shop-category-tag {
+  font-size: 0.72rem;
+  color: var(--color-cyan);
+  text-transform: uppercase;
+  letter-spacing: 1px;
+}
+
+.shop-badge {
+  font-size: 0.75rem;
+  font-weight: 700;
+  padding: 0.2rem 0.5rem;
+  border-radius: 4px;
+}
+
+.shop-badge.price-badge {
+  background: rgba(251, 191, 36, 0.1);
+  border: 1px solid rgba(251, 191, 36, 0.4);
+  color: #fbbf24;
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+
+.shop-badge.owned-badge {
+  background: rgba(16, 185, 129, 0.15);
+  border: 1px solid rgba(16, 185, 129, 0.4);
+  color: #34d399;
+}
+
+.shop-badge.free-badge {
+  background: rgba(56, 189, 248, 0.15);
+  border: 1px solid rgba(56, 189, 248, 0.4);
+  color: var(--color-cyan);
+}
+
+.shop-card-visual {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 0.3rem;
+}
+
+.shop-icon-circle {
+  width: 64px;
+  height: 64px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 0.4rem;
+}
+
+.shop-icon-circle.owned-glow {
+  border-color: #10b981;
+  box-shadow: 0 0 14px rgba(16, 185, 129, 0.25);
+}
+
+.shop-hero-icon {
+  font-size: 2.2rem;
+}
+
+.shop-item-title {
+  font-family: var(--font-display);
+  font-size: 1.25rem;
+  letter-spacing: 1px;
+  color: #ffffff;
+  margin: 0;
+}
+
+.shop-item-description {
+  font-size: 0.82rem;
+  color: var(--color-text-muted);
+  line-height: 1.35;
+  margin: 0;
+}
+
+.shop-item-preview-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: rgba(0, 0, 0, 0.2);
+  padding: 0.4rem 0.6rem;
+  border-radius: 6px;
+  margin-top: 0.4rem;
+}
+
+.preview-label {
+  font-size: 0.78rem;
+  color: var(--color-text-muted);
+}
+
+.shop-audio-preview-btn {
+  background: rgba(56, 189, 248, 0.12);
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  color: var(--color-cyan);
+  padding: 0.3rem 0.7rem;
+  border-radius: 4px;
+  font-size: 0.8rem;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.shop-audio-preview-btn.playing {
+  background: var(--color-cyan);
+  color: #000000;
+  font-weight: 700;
+}
+
+.shop-item-specs {
+  display: flex;
+  gap: 0.6rem;
+  margin-top: 0.4rem;
+}
+
+.spec-chip {
+  background: rgba(0, 0, 0, 0.2);
+  border-radius: 4px;
+  padding: 0.3rem 0.6rem;
+  font-size: 0.78rem;
+  display: flex;
+  gap: 0.4rem;
+}
+
+.shop-item-meta {
+  font-size: 0.78rem;
+  color: var(--color-text-muted);
+  text-align: center;
+  margin-top: 0.4rem;
+}
+
+.shop-btn-action {
+  width: 100%;
+  font-family: var(--font-display);
+  font-size: 1.05rem;
+  letter-spacing: 1px;
+  padding: 0.65rem;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  border: none;
+}
+
+.btn-buy-now {
+  background: linear-gradient(135deg, #f59e0b, #fbbf24);
+  color: #000000;
+  font-weight: 700;
+  box-shadow: 0 0 14px rgba(251, 191, 36, 0.25);
+}
+
+.btn-buy-now:hover {
+  background: linear-gradient(135deg, #fbbf24, #fcd34d);
+  transform: translateY(-1px);
+  box-shadow: 0 0 20px rgba(251, 191, 36, 0.4);
+}
+
+.btn-owned {
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  color: var(--color-text-muted);
+}
+
+.btn-owned:hover {
+  background: rgba(170, 91, 240, 0.2);
+  border-color: var(--color-purple);
+  color: #ffffff;
+}
+
+.btn-cannot-afford {
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  color: rgba(255, 255, 255, 0.3);
+  cursor: not-allowed;
+}
+
+.btn-buying {
+  background: rgba(255, 255, 255, 0.1);
+  color: #ffffff;
+  cursor: wait;
+}
+
+/* --- TOASTS DE NOTIFICATION DU CASIER ET DE LA BOUTIQUE --- */
+.locker-toast,
+.shop-toast {
+  position: fixed;
+  bottom: 2.5rem;
+  left: 50%;
+  transform: translateX(-50%) translateY(20px);
+  background: rgba(19, 19, 22, 0.95);
+  border: 1px solid var(--color-cyan);
+  color: #ffffff;
+  padding: 0.75rem 1.6rem;
+  border-radius: 8px;
+  font-family: var(--font-display);
+  font-size: 1.05rem;
+  letter-spacing: 1px;
+  opacity: 0;
+  pointer-events: none;
+  transition: all 0.25s ease;
+  z-index: 1000;
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.6);
+}
+
+.locker-toast.show,
+.shop-toast.show {
+  transform: translateX(-50%) translateY(0);
+  opacity: 1;
+  pointer-events: auto;
+}

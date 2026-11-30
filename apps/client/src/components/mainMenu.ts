@@ -41,7 +41,13 @@ export function renderMainMenu(): string {
 
             <nav class="mm-utility-nav" aria-label="Accès rapides">
               <button type="button" class="mm-top-btn" id="btn-profile" data-mm-nav="profile">
-                PROFIL / CASIER
+                PROFIL
+              </button>
+              <button type="button" class="mm-top-btn" id="btn-locker" data-mm-nav="locker">
+                CASIER
+              </button>
+              <button type="button" class="mm-top-btn" id="btn-shop" data-mm-nav="shop">
+                BOUTIQUE
               </button>
               <button type="button" class="mm-top-btn" id="btn-friends" data-mm-nav="friends">
                 <span>AMIS</span>
@@ -648,6 +654,8 @@ export function initMainMenu(): void {
   const viewGame = document.getElementById('view-game');
   const viewSettings = document.getElementById('view-settings');
   const viewProfile = document.getElementById('view-profile');
+  const viewLocker = document.getElementById('view-locker');
+  const viewShop = document.getElementById('view-shop');
   const viewHowToPlay = document.getElementById('view-how-to-play');
   const viewFriends = document.getElementById('view-friends');
   const viewStats = document.getElementById('view-stats');
@@ -680,6 +688,12 @@ export function initMainMenu(): void {
         break;
       case 'profile':
         switchView(viewMain, viewProfile);
+        break;
+      case 'locker':
+        switchView(viewMain, viewLocker);
+        break;
+      case 'shop':
+        switchView(viewMain, viewShop);
         break;
       case 'friends':
         switchView(viewMain, viewFriends);
