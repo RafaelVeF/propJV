@@ -1,4 +1,5 @@
 import { GamePhase } from '@prop-hunt/shared';
+import type { LightSource, LightWallGrid } from '../map/lightParser';
 
 export interface RgbColor {
     r: number;
@@ -12,10 +13,18 @@ export interface CycleState {
     phase: 'day' | 'dusk' | 'night' | 'dawn';
 }
 
+export interface CameraView {
+    camX: number;
+    camY: number;
+    zoom: number;
+}
+
 export const DAY_DURATION_SEC = 90;
 export const NIGHT_DURATION_SEC = 90;
 export const CYCLE_DURATION_SEC = DAY_DURATION_SEC + NIGHT_DURATION_SEC; // 180s
-export const TRANSITION_SEC = 15; // 15s de dégradé (Jour -> Orangé -> Rosé -> Bleu -> Nuit)
+export const TRANSITION_SEC = 15;
+
+const RAY_COUNT = 96;
 
 const AMBIENT_STOPS: Array<{ at: number; color: RgbColor }> = [
     { at: 0.0, color: { r: 235, g: 232, b: 225 } }, // Plein jour
@@ -61,11 +70,92 @@ export function computeAmbientColor(nightFactor: number): RgbColor {
     return AMBIENT_STOPS[AMBIENT_STOPS.length - 1].color;
 }
 
+/** Si la source est posée sur un mur, décale l'origine du raycast juste devant dans le sol libre */
+function getSafeRayOrigin(src: LightSource, grid: LightWallGrid): { x: number; y: number } {
+    const col = Math.floor(src.x / grid.tileW);
+    const row = Math.floor(src.y / grid.tileH);
+    const isSolid = (c: number, r: number) =>
+        c < 0 || r < 0 || c >= grid.width || r >= grid.height || grid.solid[r * grid.width + c] === 1;
+
+    if (!isSolid(col, row)) return { x: src.x, y: src.y };
+
+    // Priorité au sud (devant le mur nord), puis côtés
+    const offsets: Array<[number, number]> = [[0, 1], [0, 2], [1, 0], [-1, 0], [0, -1]];
+    for (const [dc, dr] of offsets) {
+        if (!isSolid(col + dc, row + dr)) {
+            return {
+                x: (col + dc + 0.5) * grid.tileW,
+                y: (row + dr + 0.5) * grid.tileH
+            };
+        }
+    }
+    return { x: src.x, y: src.y };
+}
+
+/** Raycasting DDA exact sur la grille de murs */
+function castRay(
+    ox: number,
+    oy: number,
+    cos: number,
+    sin: number,
+    maxDist: number,
+    grid: LightWallGrid
+): number {
+    let mapX = Math.floor(ox / grid.tileW);
+    let mapY = Math.floor(oy / grid.tileH);
+
+    const deltaDistX = Math.abs(cos) < 1e-6 ? 1e9 : Math.abs(grid.tileW / cos);
+    const deltaDistY = Math.abs(sin) < 1e-6 ? 1e9 : Math.abs(grid.tileH / sin);
+
+    let stepX: number;
+    let sideDistX: number;
+    if (cos < 0) {
+        stepX = -1;
+        sideDistX = ((ox / grid.tileW) - mapX) * deltaDistX;
+    } else {
+        stepX = 1;
+        sideDistX = (mapX + 1.0 - (ox / grid.tileW)) * deltaDistX;
+    }
+
+    let stepY: number;
+    let sideDistY: number;
+    if (sin < 0) {
+        stepY = -1;
+        sideDistY = ((oy / grid.tileH) - mapY) * deltaDistY;
+    } else {
+        stepY = 1;
+        sideDistY = (mapY + 1.0 - (oy / grid.tileH)) * deltaDistY;
+    }
+
+    let dist = 0;
+    while (dist < maxDist) {
+        if (sideDistX < sideDistY) {
+            dist = sideDistX;
+            sideDistX += deltaDistX;
+            mapX += stepX;
+        } else {
+            dist = sideDistY;
+            sideDistY += deltaDistY;
+            mapY += stepY;
+        }
+
+        if (dist >= maxDist) return maxDist;
+        if (mapX < 0 || mapY < 0 || mapX >= grid.width || mapY >= grid.height) return dist;
+        if (grid.solid[mapY * grid.width + mapX] === 1) {
+            // Légère pénétration (+14px) pour éclairer doucement la façade du mur touché
+            return Math.min(maxDist, dist + 14);
+        }
+    }
+    return maxDist;
+}
+
 export class LightingSystem {
     private readonly offscreen: HTMLCanvasElement;
     private readonly offCtx: CanvasRenderingContext2D;
     private readonly resolutionScale = 0.5;
 
+    private sources: LightSource[] = [];
+    private wallGrid: LightWallGrid | null = null;
     private elapsedSec = 0;
     private hidingDuration = 30;
     private huntingDuration = 210;
@@ -78,20 +168,19 @@ export class LightingSystem {
         this.offCtx = ctx;
     }
 
-    /** Appelé sur ROUND_START pour caler les durées exactes de la manche */
+    public setMapLighting(sources: LightSource[], wallGrid: LightWallGrid | null): void {
+        this.sources = sources;
+        this.wallGrid = wallGrid;
+    }
+
     public onRoundStart(hidingDuration: number, huntingDuration: number): void {
         this.hidingDuration = hidingDuration > 0 ? hidingDuration : 30;
         this.huntingDuration = huntingDuration > 0 ? huntingDuration : 210;
         this.elapsedSec = 0;
     }
 
-    /**
-     * Synchronise l'horloge avec le tick serveur (1x/sec).
-     * Tous les joueurs calculent exactement le même temps écoulé dans la manche.
-     */
     public syncWithRoundTimer(phase: GamePhase, timeRemaining: number): void {
         let serverElapsed: number | null = null;
-
         if (phase === GamePhase.HIDING) {
             serverElapsed = Math.max(0, this.hidingDuration - timeRemaining);
         } else if (phase === GamePhase.HUNTING) {
@@ -102,9 +191,7 @@ export class LightingSystem {
         }
 
         if (serverElapsed === null) return;
-
         const target = serverElapsed % CYCLE_DURATION_SEC;
-        // Recalage doux si l'écart dépasse 0.6s (évite les micro-sauts visuels)
         const diff = Math.abs(target - this.elapsedSec);
         if (diff > 0.6 && diff < CYCLE_DURATION_SEC - 0.6) {
             this.elapsedSec = target;
@@ -129,7 +216,12 @@ export class LightingSystem {
         this.elapsedSec = (this.elapsedSec + dtSec) % CYCLE_DURATION_SEC;
     }
 
-    public render(ctx: CanvasRenderingContext2D, screenWidth: number, screenHeight: number): void {
+    public render(
+        ctx: CanvasRenderingContext2D,
+        screenWidth: number,
+        screenHeight: number,
+        view: CameraView
+    ): void {
         if (!this.enabled || screenWidth <= 0 || screenHeight <= 0) return;
 
         const targetW = Math.max(1, Math.floor(screenWidth * this.resolutionScale));
@@ -139,16 +231,107 @@ export class LightingSystem {
             this.offscreen.height = targetH;
         }
 
-        const ambient = computeAmbientColor(this.getNightFactor());
+        const nightFactor = this.getNightFactor();
+        const ambient = computeAmbientColor(nightFactor);
 
+        // 1. Fond ambiant sur la lightmap
         this.offCtx.globalCompositeOperation = 'source-over';
         this.offCtx.fillStyle = `rgb(${ambient.r}, ${ambient.g}, ${ambient.b})`;
         this.offCtx.fillRect(0, 0, targetW, targetH);
 
+        // 2. Halos des sources lumineuses visibles (avec découpe par les murs)
+        const scale = this.resolutionScale;
+        const halfW = screenWidth / 2;
+        const halfH = screenHeight / 2;
+        const visibleLights: Array<{ sx: number; sy: number; sr: number; src: LightSource; strength: number }> = [];
+
+        this.offCtx.globalCompositeOperation = 'lighter';
+
+        for (const src of this.sources) {
+            const strength = src.kind === 'window'
+                ? src.intensity * (1 - nightFactor)
+                : src.intensity * (0.65 + 0.35 * nightFactor);
+
+            if (strength <= 0.02) continue;
+
+            const screenX = (src.x - view.camX) * view.zoom + halfW;
+            const screenY = (src.y - view.camY) * view.zoom + halfH;
+            const screenR = src.radius * view.zoom;
+
+            // Ignore les sources hors écran
+            if (
+                screenX + screenR < 0 || screenX - screenR > screenWidth ||
+                screenY + screenR < 0 || screenY - screenR > screenHeight
+            ) {
+                continue;
+            }
+
+            visibleLights.push({ sx: screenX, sy: screenY, sr: screenR, src, strength });
+
+            const lx = screenX * scale;
+            const ly = screenY * scale;
+            const lr = screenR * scale;
+            const { r, g, b } = src.color;
+
+            this.offCtx.save();
+            this.offCtx.beginPath();
+
+            if (this.wallGrid) {
+                const origin = getSafeRayOrigin(src, this.wallGrid);
+                const rx = ((origin.x - view.camX) * view.zoom + halfW) * scale;
+                const ry = ((origin.y - view.camY) * view.zoom + halfH) * scale;
+
+                for (let i = 0; i < RAY_COUNT; i++) {
+                    const angle = (i / RAY_COUNT) * Math.PI * 2;
+                    const cos = Math.cos(angle);
+                    const sin = Math.sin(angle);
+                    const dist = castRay(origin.x, origin.y, cos, sin, src.radius, this.wallGrid);
+                    const px = rx + cos * dist * view.zoom * scale;
+                    const py = ry + sin * dist * view.zoom * scale;
+                    if (i === 0) this.offCtx.moveTo(px, py);
+                    else this.offCtx.lineTo(px, py);
+                }
+                this.offCtx.closePath();
+            } else {
+                this.offCtx.arc(lx, ly, lr, 0, Math.PI * 2);
+            }
+
+            const grad = this.offCtx.createRadialGradient(lx, ly, lr * 0.06, lx, ly, lr);
+            grad.addColorStop(0, `rgba(${r}, ${g}, ${b}, ${strength.toFixed(3)})`);
+            grad.addColorStop(0.55, `rgba(${r}, ${g}, ${b}, ${(strength * 0.42).toFixed(3)})`);
+            grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+
+            this.offCtx.fillStyle = grad;
+            this.offCtx.fill();
+            this.offCtx.restore();
+        }
+
+        // 3. Application de la lightmap en multiply (lissage = dispersion douce)
         ctx.save();
         ctx.globalCompositeOperation = 'multiply';
         ctx.imageSmoothingEnabled = true;
+        ctx.filter = 'blur(5px)';
         ctx.drawImage(this.offscreen, 0, 0, screenWidth, screenHeight);
+        ctx.filter = 'none';
+
+        // 4. Léger bloom atmosphérique (éclat des lampes la nuit / fenêtres le jour)
+        ctx.globalCompositeOperation = 'screen';
+        for (const item of visibleLights) {
+            const bloomAlpha = item.src.kind === 'window'
+                ? item.strength * 0.14
+                : item.strength * (0.07 + 0.13 * nightFactor);
+            if (bloomAlpha <= 0.01) continue;
+
+            const { r, g, b } = item.src.color;
+            const bloomGrad = ctx.createRadialGradient(item.sx, item.sy, 0, item.sx, item.sy, item.sr * 0.65);
+            bloomGrad.addColorStop(0, `rgba(${r}, ${g}, ${b}, ${bloomAlpha.toFixed(3)})`);
+            bloomGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+
+            ctx.fillStyle = bloomGrad;
+            ctx.beginPath();
+            ctx.arc(item.sx, item.sy, item.sr * 0.65, 0, Math.PI * 2);
+            ctx.fill();
+        }
         ctx.restore();
     }
 }

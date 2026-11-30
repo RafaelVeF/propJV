@@ -7,6 +7,12 @@ import {
   computeAboveTileAlpha,
   type SolidGrid
 } from './aboveFade';
+import {
+  buildLightWallGrid,
+  parseLightSources,
+  type LightSource,
+  type LightWallGrid
+} from './lightParser';
 
 const ABOVE_LAYER_NAME = 'above';
 const NIGHT_LAYER_NAME = 'Night';
@@ -21,6 +27,9 @@ export class MapRenderer {
   private mapData: any = null;
   private decorLayout: DecorLayout | null = null;
   private readonly tilesetImg = new Image();
+
+  private lightSources: LightSource[] | null = null;
+  private lightWallGrid: LightWallGrid | null = null;
 
   // Données précalculées pour la transparence du calque "above"
   private aboveTileAlpha: Float32Array | null = null;
@@ -46,6 +55,8 @@ export class MapRenderer {
     this.aboveTileAlpha = null;
     this.aboveTileIsPillar = null;
     this.solidGrid = null;
+    this.lightSources = null;
+    this.lightWallGrid = null;
     this.load();
   }
 
@@ -134,6 +145,23 @@ export class MapRenderer {
       }
     });
     ctx.restore();
+  }
+
+  public getLightSources(): LightSource[] {
+    if (!this.mapData) return [];
+    if (!this.lightSources) {
+      this.lightSources = parseLightSources(this.mapData);
+      console.log(`[LIGHTING] ${this.lightSources.length} sources lumineuses chargées sur ${this.mapId}`);
+    }
+    return this.lightSources;
+  }
+
+  public getLightWallGrid(): LightWallGrid | null {
+    if (!this.mapData) return null;
+    if (!this.lightWallGrid) {
+      this.lightWallGrid = buildLightWallGrid(this.mapData);
+    }
+    return this.lightWallGrid;
   }
 
   /** Assombrit tout ce qui est hors de la zone jouable de la sous-carte */

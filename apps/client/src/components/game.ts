@@ -250,6 +250,7 @@ export function initGame(): void {
   // Catalogue des props (props de base + objets transformables du tileset), connu une fois la carte chargée
   // La carte jouée est celle choisie par le vote (annoncée par le serveur avec la disposition du décor)
   let catalogLayout: ReturnType<MapRenderer['getDecorLayout']> = null;
+
   const applyMapData = () => {
     if (state.mapLayout && state.mapLayout.mapId && state.mapLayout.mapId !== map.getMapId()) {
       map.loadMap(state.mapLayout.mapId);
@@ -259,6 +260,7 @@ export function initGame(): void {
     if (layout && layout !== catalogLayout) {
       catalogLayout = layout;
       preloadPropImages(propImages, layout.catalog.props);
+      lighting.setMapLighting(map.getLightSources(), map.getLightWallGrid());
       transformationWheel.setItems(layout.catalog.transformable);
     }
     syncDecor(state, layout);
@@ -276,6 +278,7 @@ export function initGame(): void {
     map.drawNightLayer(ctx, lighting.getNightFactor());
     effects.drawMines(ctx, mineGroundImage);
     drawGroundDecor(ctx, state.decor, propImages);
+
     // 2. Personnages triés par profondeur
     // Seuls les objets de décor proches de l'écran sont dessinés (la carte en compte un millier)
     const halfW = canvas.width / 2 / state.view.zoom + 128;
@@ -285,19 +288,22 @@ export function initGame(): void {
     // Objets proches du point de vue estompés (décor et props joués, même règle) pour voir derrière
     applyProximityFade(characters, state.camera.x, state.camera.y - 16);
     characters.forEach(c => drawCharacter(ctx, c, propImages, state.showHitbox, hunterSprites, emoteImages));
+
     // 3. Drones accompagnants + armes orientées, aides à la visée, effets combat et VFX monde
     weapons.drawHeldWeapons(ctx, effects, drones);
     effects.draw(ctx);
     vfx.updateAndDrawWorld(ctx, dtVfx);
+
     // 4. Calque "above" (haut des murs / piliers), transparent autour du point de vue
     map.drawAbove(ctx, state.camera.x, state.camera.y - 16);
+
     // 5. Hors de la sous-carte jouée : assombri
     map.drawOutsideZone(ctx, state.subMap?.zone ?? null);
 
     ctx.restore();
 
     lighting.update(dtVfx);
-    lighting.render(ctx, canvas.width, canvas.height);
+    lighting.render(ctx, canvas.width, canvas.height, state.view);
 
     // 5. Vignette & flash d'impact en espace écran
     vfx.updateAndDrawScreen(ctx, canvas.width, canvas.height, dtVfx);
