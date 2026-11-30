@@ -4,7 +4,7 @@ import { EmoteWheel } from '../game/ui/EmoteWheel';
 import { TransformationWheel } from '../game/ui/TransformationWheel';
 import { DEFAULT_HUNTER_EMOTES, DEFAULT_PROPS, MessageType, type PropDefinition } from '@prop-hunt/shared';
 import { createGameState, VISION_RADIUS, type GameState } from '../game/state';
-import { loadDroneImages, loadEmoteImages, loadHunterSprites, loadPropImages, loadWeaponImages, preloadPropImages } from '../game/assets';
+import { loadDroneImages, loadMineGroundImage, loadEmoteImages, loadHunterSprites, loadPropImages, loadWeaponImages, preloadPropImages } from '../game/assets';
 import { syncDecor } from '../game/map/decorSync';
 import { musicManager } from '../audio/MusicManager';
 import { MapRenderer } from '../game/map/mapRenderer';
@@ -79,6 +79,7 @@ export function initGame(): void {
   const state = createGameState();
   const propImages = loadPropImages();
   const weaponImages = loadWeaponImages();
+  const mineGroundImage = loadMineGroundImage();
   const droneImages = loadDroneImages();
   const hunterSprites = loadHunterSprites();
   const emoteImages = loadEmoteImages();
@@ -234,6 +235,7 @@ export function initGame(): void {
     });
 
     drones.sync(state, vx, vy, remoteVelocities);
+    weapons.syncActiveZap();
     hunterAnimator.sync(state, vx, vy, remoteVelocities);
   };
 
@@ -263,6 +265,7 @@ export function initGame(): void {
 
     // 1. Sol et murs (+ fermetures de la sous-carte), puis objets posés au sol (tapis)
     map.drawGround(ctx, state.subMap);
+    effects.drawMines(ctx, mineGroundImage);
     drawGroundDecor(ctx, state.decor, propImages);
     // 2. Personnages triés par profondeur
     // Seuls les objets de décor proches de l'écran sont dessinés (la carte en compte un millier)
