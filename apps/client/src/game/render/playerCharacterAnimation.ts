@@ -1,5 +1,7 @@
 /** Animation du personnage joueur dessiné dans les sources Aseprite propPlayer_*. */
-type DuckAnimation = 'frontMove' | 'frontStatic' | 'backMove' | 'backStatic' | 'leftMove' | 'rightMove' | 'rightStatic';
+type DuckAnimation =
+  | 'frontMove' | 'frontStatic' | 'backMove' | 'backStatic' | 'leftMove' | 'rightMove' | 'rightStatic'
+  | 'diagTopLeftMove' | 'diagTopRightMove' | 'diagBotLeftMove' | 'diagBotRightMove';
 
 interface PlayerAnimationState {
   x: number;
@@ -21,7 +23,11 @@ const FRAME_COUNTS: Record<DuckAnimation, number> = {
   backStatic: 4,
   leftMove: 4,
   rightMove: 4,
-  rightStatic: 4
+  rightStatic: 4,
+  diagTopLeftMove: 4,
+  diagTopRightMove: 4,
+  diagBotLeftMove: 4,
+  diagBotRightMove: 4
 };
 
 // Cadences tirées des durées des images d'origine dans Aseprite.
@@ -32,7 +38,11 @@ const FRAME_DURATIONS: Record<DuckAnimation, number> = {
   backStatic: 100,
   leftMove: 100,
   rightMove: 100,
-  rightStatic: 100
+  rightStatic: 100,
+  diagTopLeftMove: 125,
+  diagTopRightMove: 125,
+  diagBotLeftMove: 125,
+  diagBotRightMove: 125
 };
 
 const assets: Record<DuckAnimation, string> = {
@@ -42,7 +52,11 @@ const assets: Record<DuckAnimation, string> = {
   backStatic: '/assets/characters/Duck/backStatic.png',
   leftMove: '/assets/characters/Duck/leftMove.png',
   rightMove: '/assets/characters/Duck/rightMove.png',
-  rightStatic: '/assets/characters/Duck/rightStatic.png'
+  rightStatic: '/assets/characters/Duck/rightStatic.png',
+  diagTopLeftMove: '/assets/characters/Duck/diag-top-left.png',
+  diagTopRightMove: '/assets/characters/Duck/diag-top-right.png',
+  diagBotLeftMove: '/assets/characters/Duck/diag-bot-left.png',
+  diagBotRightMove: '/assets/characters/Duck/diag-bot-right.png'
 };
 
 const images = new Map<DuckAnimation, HTMLImageElement>();
@@ -67,8 +81,10 @@ function normalizedDirection(dx: number, dy: number): [number, number] {
 }
 
 function animationFor(directionX: number, directionY: number, moving: boolean): DuckAnimation {
-  // Les diagonales gardent leur propre secteur de direction et leur boucle de marche.
-  // La vue la plus proche est choisie parmi les quatre vues réellement dessinées.
+  if (moving && directionX < 0 && directionY < 0) return 'diagTopLeftMove';
+  if (moving && directionX > 0 && directionY < 0) return 'diagTopRightMove';
+  if (moving && directionX < 0 && directionY > 0) return 'diagBotLeftMove';
+  if (moving && directionX > 0 && directionY > 0) return 'diagBotRightMove';
   if (directionY < 0 && (directionX === 0 || Math.abs(directionY) >= Math.abs(directionX))) {
     return moving ? 'backMove' : 'backStatic';
   }
