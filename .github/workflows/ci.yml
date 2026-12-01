@@ -29,6 +29,9 @@ jobs:
       - name: Vérification des types TypeScript
         run: pnpm -r exec tsc --noEmit
 
+      - name: Vérification de la synchronisation du catalogue Tiled / SQL et des assets
+        run: pnpm run sync:catalog:check
+
       - name: Linter (ESLint / Prettier)
         run: pnpm run lint --if-present
 

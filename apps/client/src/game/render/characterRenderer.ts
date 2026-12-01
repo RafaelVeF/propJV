@@ -3,6 +3,7 @@ import { networkManager } from '../../network/networkManager';
 import type { HunterSprites } from '../assets';
 import { ABOVE_FADE_SMOOTHING, OBJECT_FADE, OBJECT_FADE_MIN_ALPHA, fadeAlphaForDistance } from '../map/aboveFade';
 import type { GameState } from '../state';
+import { drawPlayerDuck } from './playerCharacterAnimation';
 import {
   drawHunterSprite,
   HUNTER_BODY_HEIGHT,
@@ -13,6 +14,7 @@ import {
 
 /** Tout ce qu'il faut pour dessiner un personnage (joueur local ou distant) */
 export interface RenderableCharacter {
+  characterId?: string;
   x: number;
   y: number;
   prop: PropDefinition;
@@ -23,6 +25,7 @@ export interface RenderableCharacter {
   bodyColor: string;
   glowColor: string;
   label: string;
+  playerCharacter?: boolean;
   hunterAnim?: HunterAnimState;
   /** Identifiant pour la transparence de proximité (absent = jamais estompé, ex : joueur local) */
   fadeKey?: string;
@@ -45,6 +48,7 @@ export function collectCharacters(state: GameState, hunterAnimator?: HunterAnima
       ? hunterAnimator?.get(networkManager.localPlayerId)
       : undefined;
     characters.push({
+      characterId: 'local-player',
       x: player.x,
       y: player.y,
       prop: player.currentProp,
@@ -55,6 +59,7 @@ export function collectCharacters(state: GameState, hunterAnimator?: HunterAnima
       bodyColor: '#ef4444',
       glowColor: '#dc2626',
       label: state.localPlayerRole === PlayerRole.HUNTER ? 'Moi : Chasseur' : `Moi : ${player.currentProp.displayName}`,
+      playerCharacter: state.localPlayerRole !== PlayerRole.HUNTER && player.currentProp.internalName === 'prop_human',
       hunterAnim: localAnim
     });
   }
@@ -65,6 +70,7 @@ export function collectCharacters(state: GameState, hunterAnimator?: HunterAnima
     const propToDraw = op.currentProp || DEFAULT_PROPS[0];
     const remoteAnim = op.role === PlayerRole.HUNTER ? hunterAnimator?.get(id) : undefined;
     characters.push({
+      characterId: `player:${id}`,
       x: op.x,
       y: op.y,
       prop: propToDraw,
@@ -77,6 +83,7 @@ export function collectCharacters(state: GameState, hunterAnimator?: HunterAnima
       // Les joueurs transformés en props s'estompent comme les objets de décor (sinon ils se trahiraient)
       fadeKey: op.role === PlayerRole.PROP ? `player:${id}` : undefined,
       label: `${isSpectated ? '👁 ' : ''}${op.name || 'Joueur'} : ${op.role === PlayerRole.HUNTER ? 'Chasseur' : propToDraw.displayName}`,
+      playerCharacter: op.role === PlayerRole.PROP && propToDraw.internalName === 'prop_human',
       hunterAnim: remoteAnim
     });
   });
@@ -192,7 +199,7 @@ export function drawCharacter(
   emoteImages?: Map<string, HTMLImageElement>
 ): void {
   const {
-    x: posX, y: posY, prop, variantIndex, health, maxHealth,
+    characterId, playerCharacter, x: posX, y: posY, prop, variantIndex, health, maxHealth,
     lastHitTimestamp, bodyColor, glowColor, label, hunterAnim
   } = character;
 
@@ -221,8 +228,14 @@ export function drawCharacter(
 
   // B. Rendu du Chasseur animé ou du Prop (Texture PNG ou forme de repli)
   const propImg = getImage(propImages, assetPath);
-  const drewHunter = Boolean(hunterAnim && hunterSprites && drawHunterSprite(ctx, hunterSprites, hunterAnim, posX, posY, radius, Date.now(), emoteImages));
-  if (drewHunter) {
+  const drewPlayerCharacter = Boolean(
+    playerCharacter && !hunterAnim?.activeEmote && characterId &&
+    drawPlayerDuck(ctx, characterId, posX, posY, radius, Date.now(), spriteAlpha)
+  );
+  const drewHunter = Boolean(!drewPlayerCharacter && hunterAnim && hunterSprites && drawHunterSprite(ctx, hunterSprites, hunterAnim, posX, posY, radius, Date.now(), emoteImages));
+  if (drewPlayerCharacter) {
+    // Joueur humain animé à partir des spritesheets Aseprite du canard.
+  } else if (drewHunter) {
     // Sprite Chasseur animé dessiné
   } else if (propImg && propImg.complete && propImg.naturalWidth > 0) {
     ctx.save();
