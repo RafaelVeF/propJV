@@ -911,6 +911,29 @@ function renderTourWorld(
   ctx.restore();
 }
 
+function drawMinimapDot(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  radius: number,
+  mx: number,
+  my: number,
+  color: string
+): boolean {
+  const dx = mx - cx;
+  const dy = my - cy;
+  if (dx * dx + dy * dy > (radius + 10) ** 2) return false;
+
+  ctx.beginPath();
+  ctx.arc(mx, my, 3.6, 0, Math.PI * 2);
+  ctx.fillStyle = color;
+  ctx.fill();
+  ctx.lineWidth = 1.2;
+  ctx.strokeStyle = '#090e1c';
+  ctx.stroke();
+  return true;
+}
+
 function renderTourMinimap(
   ctx: CanvasRenderingContext2D,
   canvas: HTMLCanvasElement,
@@ -948,30 +971,13 @@ function renderTourMinimap(
     ctx.drawImage(snapshot, ox, oy, drawW, drawH);
   }
 
-  // Marqueurs POI (y compris TP 1–10 et les 2 Sanitaires) sur la minimap
   for (const ip of infoPoints) {
     const mx = cx + (ip.position.x - playerX) * scale;
     const my = cy + (ip.position.y - playerY) * scale;
-    const dx = mx - cx;
-    const dy = my - cy;
-    if (dx * dx + dy * dy > (radius + 10) ** 2) continue;
-
     const visited = progress.visitedIds.has(ip.point.id);
-    const color = visited
-      ? '#4ade80'
-      : ip.point.optional
-      ? '#fbbf24'
-      : '#c084fc';
+    const color = visited ? '#4ade80' : ip.point.optional ? '#fbbf24' : '#c084fc';
+    if (!drawMinimapDot(ctx, cx, cy, radius, mx, my, color)) continue;
 
-    ctx.beginPath();
-    ctx.arc(mx, my, 3.6, 0, Math.PI * 2);
-    ctx.fillStyle = color;
-    ctx.fill();
-    ctx.lineWidth = 1.2;
-    ctx.strokeStyle = '#090e1c';
-    ctx.stroke();
-
-    // Affiche le numéro court (TP 1..TP 10) directement sur la minimap quand à portée
     if (ip.point.id === 'tp_rooms' && ip.displayLabel) {
       ctx.font = '800 8px Outfit, sans-serif';
       ctx.textAlign = 'center';
@@ -981,21 +987,10 @@ function renderTourMinimap(
     }
   }
 
-  // Points photo sur la minimap
   for (const marker of photoSpotMarkers) {
     const mx = cx + (marker.position.x - playerX) * scale;
     const my = cy + (marker.position.y - playerY) * scale;
-    const dx = mx - cx;
-    const dy = my - cy;
-    if (dx * dx + dy * dy > (radius + 10) ** 2) continue;
-
-    ctx.beginPath();
-    ctx.arc(mx, my, 3.6, 0, Math.PI * 2);
-    ctx.fillStyle = '#2dd4bf';
-    ctx.fill();
-    ctx.lineWidth = 1.2;
-    ctx.strokeStyle = '#090e1c';
-    ctx.stroke();
+    drawMinimapDot(ctx, cx, cy, radius, mx, my, '#2dd4bf');
   }
 
   // Joueur au centre
@@ -1063,6 +1058,37 @@ function drawPhotoCornerBadge(
   ctx.lineWidth = 1.4;
   ctx.strokeStyle = '#090e1c';
   ctx.stroke();
+}
+
+function drawNumberedMapPin(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  text: string,
+  color: string,
+  radius: number,
+  highlighted: boolean
+): void {
+  if (highlighted) {
+    ctx.beginPath();
+    ctx.arc(x, y, radius + 4.5, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(56, 189, 248, 0.28)';
+    ctx.fill();
+  }
+
+  ctx.beginPath();
+  ctx.arc(x, y, radius, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(9, 13, 24, 0.94)';
+  ctx.fill();
+  ctx.lineWidth = highlighted ? 2.7 : 2.1;
+  ctx.strokeStyle = color;
+  ctx.stroke();
+
+  ctx.font = '800 10.5px Outfit, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = color;
+  ctx.fillText(text, x, y + 0.5);
 }
 
 function drawOptionalStarMarker(
@@ -1168,25 +1194,15 @@ function renderTourFullMap(
       } else {
         const color = visited ? '#4ade80' : '#c084fc';
         const radius = highlighted ? 12 : 9.5;
-        if (highlighted) {
-          ctx.beginPath();
-          ctx.arc(ex, ey, radius + 4, 0, Math.PI * 2);
-          ctx.fillStyle = 'rgba(56, 189, 248, 0.28)';
-          ctx.fill();
-        }
-        ctx.beginPath();
-        ctx.arc(ex, ey, radius, 0, Math.PI * 2);
-        ctx.fillStyle = 'rgba(9, 13, 24, 0.94)';
-        ctx.fill();
-        ctx.lineWidth = highlighted ? 2.6 : 2;
-        ctx.strokeStyle = color;
-        ctx.stroke();
-
-        ctx.font = '800 10px Outfit, sans-serif';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillStyle = color;
-        ctx.fillText(visited ? '✓' : String(stepNum ?? p.order), ex, ey + 0.5);
+        drawNumberedMapPin(
+          ctx,
+          ex,
+          ey,
+          visited ? '✓' : String(stepNum ?? p.order),
+          color,
+          radius,
+          highlighted
+        );
       }
     });
   }
@@ -1215,27 +1231,7 @@ function renderTourFullMap(
     }
 
     const radius = isHovered ? 12.5 : 10;
-
-    if (isHovered) {
-      ctx.beginPath();
-      ctx.arc(x, y, radius + 4.5, 0, Math.PI * 2);
-      ctx.fillStyle = 'rgba(56, 189, 248, 0.28)';
-      ctx.fill();
-    }
-
-    ctx.beginPath();
-    ctx.arc(x, y, radius, 0, Math.PI * 2);
-    ctx.fillStyle = 'rgba(9, 13, 24, 0.94)';
-    ctx.fill();
-    ctx.lineWidth = isHovered ? 2.8 : 2.2;
-    ctx.strokeStyle = color;
-    ctx.stroke();
-
-    ctx.font = '800 10.5px Outfit, sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillStyle = color;
-    ctx.fillText(visited ? '✓' : String(reqNum), x, y + 0.5);
+    drawNumberedMapPin(ctx, x, y, visited ? '✓' : String(reqNum), color, radius, isHovered);
 
     if (p.imageUrl?.trim()) {
       drawPhotoCornerBadge(ctx, x, y, radius);

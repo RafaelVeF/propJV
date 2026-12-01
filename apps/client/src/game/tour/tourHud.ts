@@ -249,6 +249,16 @@ export class TourHud {
       .getElementById('tour-minimap-frame')
       ?.addEventListener('click', toggleFullMap, { signal });
 
+    const bindBackdropClose = (id: string, onClose: () => void) => {
+      document.getElementById(id)?.addEventListener(
+        'click',
+        (e) => {
+          if (e.target === e.currentTarget) onClose();
+        },
+        { signal }
+      );
+    };
+
     document.getElementById('btn-tour-poi-close')?.addEventListener(
       'click',
       () => this.callbacks.onClosePointModal(),
@@ -261,15 +271,7 @@ export class TourHud {
       { signal }
     );
 
-    document.getElementById('tour-poi-overlay')?.addEventListener(
-      'click',
-      (e) => {
-        if (e.target === e.currentTarget) {
-          this.callbacks.onClosePointModal();
-        }
-      },
-      { signal }
-    );
+    bindBackdropClose('tour-poi-overlay', () => this.callbacks.onClosePointModal());
 
     document.getElementById('btn-tour-open-summary')?.addEventListener(
       'click',
@@ -292,35 +294,16 @@ export class TourHud {
       { signal }
     );
 
-    document.getElementById('tour-summary-overlay')?.addEventListener(
-      'click',
-      (e) => {
-        if (e.target === e.currentTarget) {
-          this.setSummaryOpen(false);
-        }
-      },
-      { signal }
-    );
+    bindBackdropClose('tour-summary-overlay', () => this.setSummaryOpen(false));
 
-    document.getElementById('btn-tour-fullmap-close')?.addEventListener(
-      'click',
-      () => {
-        this.setFullMapOpen(false);
-        this.callbacks.onCloseFullMap();
-      },
-      { signal }
-    );
-
-    document.getElementById('tour-fullmap-overlay')?.addEventListener(
-      'click',
-      (e) => {
-        if (e.target === e.currentTarget) {
-          this.setFullMapOpen(false);
-          this.callbacks.onCloseFullMap();
-        }
-      },
-      { signal }
-    );
+    const closeFullMap = () => {
+      this.setFullMapOpen(false);
+      this.callbacks.onCloseFullMap();
+    };
+    document.getElementById('btn-tour-fullmap-close')?.addEventListener('click', closeFullMap, {
+      signal
+    });
+    bindBackdropClose('tour-fullmap-overlay', closeFullMap);
 
     document.getElementById('tour-poi-img')?.addEventListener(
       'click',
@@ -344,15 +327,7 @@ export class TourHud {
       { signal }
     );
 
-    document.getElementById('tour-lightbox-overlay')?.addEventListener(
-      'click',
-      (e) => {
-        if (e.target === e.currentTarget) {
-          this.closeLightbox();
-        }
-      },
-      { signal }
-    );
+    bindBackdropClose('tour-lightbox-overlay', () => this.closeLightbox());
 
     const legendList = document.getElementById('tour-fullmap-legend-list');
     legendList?.addEventListener(

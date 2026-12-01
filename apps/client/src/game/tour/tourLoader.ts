@@ -56,20 +56,45 @@ function getStringProperty(props: TiledPropertyLike[] | undefined, key: string):
   return typeof found?.value === 'string' && found.value.trim() ? found.value.trim() : undefined;
 }
 
+function appendExtraMarker(
+  extrasByKey: Map<string, TourExtraMarker[]>,
+  key: string,
+  x: number,
+  y: number,
+  props: TiledPropertyLike[] | undefined,
+  label: string | undefined
+): void {
+  const list = extrasByKey.get(key) ?? [];
+  const title = getStringProperty(props, 'title');
+  const description = getStringProperty(props, 'description');
+  list.push({
+    x,
+    y,
+    ...(label !== undefined ? { label } : {}),
+    ...(title !== undefined ? { title } : {}),
+    ...(description !== undefined ? { description } : {})
+  });
+  extrasByKey.set(key, list);
+}
+
 function collectTourObjects(
   layers: TiledLayerLike[] | undefined,
   offsetX = 0,
   offsetY = 0,
-  target: CollectedTourObjects = { primaryByName: new Map(), extrasByKey: new Map() }
+  target?: CollectedTourObjects
 ): CollectedTourObjects {
-  if (!Array.isArray(layers)) return target;
+  const resolvedTarget: CollectedTourObjects = target ?? {
+    primaryByName: new Map(),
+    extrasByKey: new Map()
+  };
+  if (!Array.isArray(layers)) return resolvedTarget;
 
   for (const layer of layers) {
     const ox = offsetX + (layer.offsetx ?? 0);
     const oy = offsetY + (layer.offsety ?? 0);
 
     if (layer.type === 'group' && Array.isArray(layer.layers)) {
-      collectTourObjects(layer.layers, ox, oy, target);
+      collectTourObjects(layer.layers, ox, oy, resolvedTarget);
       continue;
     }
 
@@ -86,38 +111,18 @@ function collectTourObjects(
         if (!key) continue;
 
         if (linkedPoiId) {
-          const list = target.extrasByKey.get(linkedPoiId) ?? [];
-          const title = getStringProperty(obj.properties, 'title');
-          const description = getStringProperty(obj.properties, 'description');
           const extraLabel = label ?? (obj.name?.trim() || undefined);
-          list.push({
-            x: px,
-            y: py,
-            ...(extraLabel !== undefined ? { label: extraLabel } : {}),
-            ...(title !== undefined ? { title } : {}),
-            ...(description !== undefined ? { description } : {})
-          });
-          target.extrasByKey.set(linkedPoiId, list);
+          appendExtraMarker(resolvedTarget.extrasByKey, linkedPoiId, px, py, obj.properties, extraLabel);
           continue;
         }
 
-        if (target.primaryByName.has(key)) {
-          const list = target.extrasByKey.get(key) ?? [];
-          const title = getStringProperty(obj.properties, 'title');
-          const description = getStringProperty(obj.properties, 'description');
-          list.push({
-            x: px,
-            y: py,
-            ...(label !== undefined ? { label } : {}),
-            ...(title !== undefined ? { title } : {}),
-            ...(description !== undefined ? { description } : {})
-          });
-          target.extrasByKey.set(key, list);
+        if (resolvedTarget.primaryByName.has(key)) {
+          appendExtraMarker(resolvedTarget.extrasByKey, key, px, py, obj.properties, label);
           continue;
         }
 
         const radius = getNumericProperty(obj.properties, 'radius');
-        target.primaryByName.set(key, {
+        resolvedTarget.primaryByName.set(key, {
           position: { x: px, y: py },
           radius: radius !== undefined && radius > 0 ? Math.round(radius) : undefined
         });
@@ -125,7 +130,7 @@ function collectTourObjects(
     }
   }
 
-  return target;
+  return resolvedTarget;
 }
 
 export function resolveTourPoints(
