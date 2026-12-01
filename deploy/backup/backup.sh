@@ -51,7 +51,7 @@ if [[ -n "${DB_HOST:-}" && -n "${DB_DATABASE:-}" ]]; then
     if mysqldump --help 2>/dev/null | grep -q -- '--set-gtid-purged'; then extra+=(--set-gtid-purged=OFF); fi
 
     if mysqldump --defaults-extra-file="$MYSQL_CNF" "${extra[@]}" \
-        --single-transaction --no-tablespaces --routines --triggers \
+        --skip-lock-tables --no-tablespaces --skip-triggers \
         "$DB_DATABASE" | gzip > "$TARGET/tidb_${DB_DATABASE}.sql.gz"; then
         echo "[backup] TiDB OK ($(du -h "$TARGET/tidb_${DB_DATABASE}.sql.gz" | cut -f1))"
     else
