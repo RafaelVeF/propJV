@@ -1,10 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { MatchTelemetryTracker } from '../src/systems/telemetryTracker.js';
+import {
+    MatchTelemetryTracker,
+    normalizeMapInternalName,
+    normalizePropInternalName
+} from '../src/systems/telemetryTracker.js';
 
-test('MatchTelemetryTracker : suivi des événements et barème exact des pièces (currencyEarned)', () => {
+test('MatchTelemetryTracker : suivi des événements, internal_name et barème exact des pièces (currencyEarned)', () => {
     const tracker = new MatchTelemetryTracker();
-    tracker.startMatch('map_01_32p', [
+    tracker.startMatch('map_01_32p#Bureaux', [
         {
             playerId: 'p_hider',
             userId: 2,
@@ -31,7 +35,7 @@ test('MatchTelemetryTracker : suivi des événements et barème exact des pièce
     // Simule un début de manche il y a 60 secondes pour tester les tranches de 15s
     (tracker as unknown as { startTimeMs: number }).startTimeMs = Date.now() - 60_000;
 
-    tracker.recordTransform('p_hider', 'prop_chair', 120);
+    tracker.recordTransform('p_hider', 'decor_office_chair', 120);
     // 4 taunts utilisés (plafonné à 3 pour les pièces = +15 max)
     tracker.recordTaunt('p_hider', 'taunt_chicken', 80);
     tracker.recordTaunt('p_hider', 'taunt_whistle', 75);
@@ -44,6 +48,7 @@ test('MatchTelemetryTracker : suivi des événements et barème exact des pièce
 
     const report = tracker.finalizeMatch('HIDER', 'srv-test-01');
     assert.ok(report, 'Le rapport final doit être généré');
+    assert.equal(report.mapInternalName, 'map_01_32p');
     assert.equal(report.winningTeam, 'HIDER');
     assert.equal(report.events.length, 6); // 1 transform + 4 taunts + 1 hit
 
@@ -54,8 +59,8 @@ test('MatchTelemetryTracker : suivi des événements et barème exact des pièce
     // 10 (participation) + 25 (victoire) + 4 (survie) + 15 (taunts) + 10 (survie finale) = 64
     assert.equal(hider.survived, true);
     assert.equal(hider.transformationsCount, 1);
-    assert.equal(hider.finalProp, 'prop_chair');
-    assert.deepEqual(hider.propsUsed, ['prop_can', 'prop_chair']);
+    assert.equal(hider.finalPropInternalName, 'decor_office_chair');
+    assert.deepEqual(hider.propsUsed, ['prop_can', 'decor_office_chair']);
     assert.equal(hider.tauntsUsed, 4);
     assert.equal(hider.currencyEarned, 64);
 
@@ -67,7 +72,13 @@ test('MatchTelemetryTracker : suivi des événements et barème exact des pièce
     assert.equal(seeker.currencyEarned, 12);
 });
 
-test('MatchTelemetryTracker : partie courte de test (< 1s) génère un rapport complet avec récompenses', () => {
+test('MatchTelemetryTracker : prop_human et IDs numériques volatiles sont exclus de finalPropInternalName et propsUsed', () => {
+    assert.equal(normalizePropInternalName('prop_human'), null);
+    assert.equal(normalizePropInternalName('1026'), null);
+    assert.equal(normalizePropInternalName('decor_locker'), 'decor_locker');
+    assert.equal(normalizeMapInternalName('map_01_32p.tmj'), 'map_01_32p');
+    assert.equal(normalizeMapInternalName('1000'), 'map_01_32p');
+
     const tracker = new MatchTelemetryTracker();
     tracker.startMatch('map_01_32p', [
         {
@@ -93,6 +104,8 @@ test('MatchTelemetryTracker : partie courte de test (< 1s) génère un rapport c
     const hider = report.players.find((p) => p.playerId === 'p1')!;
     const seeker = report.players.find((p) => p.playerId === 'p2')!;
 
+    assert.equal(hider.finalPropInternalName, null);
+    assert.deepEqual(hider.propsUsed, []);
     // Hider gagnant + survivant : 10 (participation) + 25 (victoire) + 10 (survie finale) = 45
     assert.equal(hider.currencyEarned, 45);
     // Seeker perdant : 10 (participation)
@@ -101,7 +114,6 @@ test('MatchTelemetryTracker : partie courte de test (< 1s) génère un rapport c
 
 test('MatchTelemetryTracker : session Freeplay suit et finalise correctement les métamorphoses et sifflements', () => {
     const tracker = new MatchTelemetryTracker();
-    // Démarrage de la session Freeplay
     tracker.startMatch('map_01_32p', [
         {
             playerId: 'freeplay_p1',
@@ -114,7 +126,6 @@ test('MatchTelemetryTracker : session Freeplay suit et finalise correctement les
 
     assert.equal(tracker.isActive(), true, 'Le tracker doit être actif en mode Freeplay');
 
-    // Ajout d'un 2e joueur en cours de session (registerPlayer)
     tracker.registerPlayer({
         playerId: 'freeplay_p2',
         userId: 51,
@@ -123,12 +134,10 @@ test('MatchTelemetryTracker : session Freeplay suit et finalise correctement les
         initialProp: 'prop_chair'
     });
 
-    // Enregistrement des métamorphoses et railleries
     tracker.recordTransform('freeplay_p1', 'prop_chair', null);
     tracker.recordTransform('freeplay_p1', 'prop_desk', null);
     tracker.recordTaunt('freeplay_p1', 'taunt_chicken', null);
 
-    // Finalisation de la session Freeplay (DRAW)
     const report = tracker.finalizeMatch('DRAW', 'srv-freeplay');
     assert.ok(report, 'Le rapport Freeplay doit être généré');
     assert.equal(report.winningTeam, 'DRAW');
@@ -137,5 +146,5 @@ test('MatchTelemetryTracker : session Freeplay suit et finalise correctement les
     const p1 = report.players.find((p) => p.playerId === 'freeplay_p1')!;
     assert.equal(p1.transformationsCount, 2);
     assert.equal(p1.tauntsUsed, 1);
-    assert.equal(p1.finalProp, 'prop_desk');
+    assert.equal(p1.finalPropInternalName, 'prop_desk');
 });

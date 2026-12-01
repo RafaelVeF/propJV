@@ -17,6 +17,9 @@ describe('Système d\'amis - Logique métier et validation', () => {
         assert.deepStrictEqual(normalizeUserPair(10, 2), [2, 10]);
         assert.deepStrictEqual(normalizeUserPair(2, 10), [2, 10]);
         assert.throws(() => normalizeUserPair(5, 5), /soi-même/);
+        assert.throws(() => normalizeUserPair(0, 5), /invalides/);
+        assert.throws(() => normalizeUserPair(-3, 5), /invalides/);
+        assert.throws(() => normalizeUserPair(Number.NaN, 5), /invalides/);
     });
 
     it('2. parsePositiveIntId accepte uniquement des entiers positifs stricts', () => {

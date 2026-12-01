@@ -39,6 +39,30 @@ export const SUBMAPS_GROUP = 'Sous-cartes';
 export const MAP_ASSETS_DIR = '/assets/maps/';
 /** Identifiant des props générés depuis le tileset (les props de base vont de 1 à 99) */
 const FAMILY_PROP_FIRST_ID = 1000;
+const DECOR_INTERNAL_PREFIX = 'decor_';
+const MAX_INTERNAL_NAME_LENGTH = 100;
+
+/**
+ * Normalise un nom de famille Tiled en slug SQL sûr : uniquement `[a-z0-9_]`,
+ * sans tirets/espaces/accents en bordure, et tronqué pour que `decor_${slug}` fasse <= 100 caractères.
+ */
+export function slugifyPropFamily(family: string): string {
+  const slug = family
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '');
+  const safe = slug || 'object';
+  const maxSlugLength = MAX_INTERNAL_NAME_LENGTH - DECOR_INTERNAL_PREFIX.length;
+  if (safe.length <= maxSlugLength) return safe;
+  return safe.slice(0, maxSlugLength).replace(/_+$/g, '') || 'object';
+}
+
+/** Retourne l'identifiant interne SQL/télémétrie d'une famille Tiled (`decor_<slug>`, <= 100 caractères). */
+export function toDecorInternalName(family: string): string {
+  return `${DECOR_INTERNAL_PREFIX}${slugifyPropFamily(family)}`;
+}
 
 // =========================================================================
 // Format JSON de Tiled (uniquement ce dont on a besoin)
@@ -271,35 +295,68 @@ export interface PropCatalog {
  */
 export function buildPropCatalog(tiles: Map<number, DecorTile>): PropCatalog {
   const byGid = new Map<number, { prop: PropDefinition; variantIndex: number }>();
-  const families = new Map<string, DecorTile[]>();
+  const familiesBySlug = new Map<string, { labelSource: string; tiles: DecorTile[] }>();
   for (const tile of tiles.values()) {
-    if (!families.has(tile.family)) families.set(tile.family, []);
-    families.get(tile.family)!.push(tile);
+    const slug = slugifyPropFamily(tile.family);
+    let entry = familiesBySlug.get(slug);
+    if (!entry) {
+      entry = { labelSource: tile.family, tiles: [] };
+      familiesBySlug.set(slug, entry);
+    }
+    entry.tiles.push(tile);
   }
 
-  // Props de base : on leur ajoute les collisions dessinées dans Tiled pour leurs images
+  // Props de base clonés (pour ne jamais muter DEFAULT_PROPS) + collisions dessinées dans Tiled
   const tileByImage = new Map([...tiles.values()].map(t => [t.image, t]));
   const baseProps: PropDefinition[] = DEFAULT_PROPS.map(p => {
     const ownTiles = p.variants.map(v => tileByImage.get(v.assetPath)).filter((t): t is DecorTile => t !== undefined);
-    if (ownTiles.length === 0) return p;
     return {
       ...p,
-      tucksUnderTables: ownTiles.some(t => t.tuckable),
-      variants: p.variants.map(v => ({ ...v, collision: collisionBox(tileByImage.get(v.assetPath)) }))
+      tucksUnderTables: ownTiles.length > 0 ? ownTiles.some(t => t.tuckable) : p.tucksUnderTables,
+      variants: p.variants.map(v => ({
+        ...v,
+        collision: collisionBox(tileByImage.get(v.assetPath)) ?? v.collision
+      }))
     };
   });
 
   const props: PropDefinition[] = [...baseProps];
   const transformable: PropDefinition[] = baseProps.filter(p => p.internalName !== 'prop_human');
 
-  const familyNames = [...families.keys()].sort((a, b) => a.localeCompare(b));
-  familyNames.forEach((family, index) => {
-    const members = families.get(family)!.sort((a, b) => variantRank(a.variantKey) - variantRank(b.variantKey) || a.image.localeCompare(b.image));
+  const toOrientationName = (variantKey: string): string =>
+    ORIENTATION_NAMES[variantKey] ??
+    (/^\d+$/.test(variantKey) ? `Variante ${variantKey}` : variantKey ? humanize(variantKey) : 'Face');
 
-    // Images déjà utilisées par un prop de base : on réutilise ce prop
-    const baseProp = baseProps.find(p => members.every(t => p.variants.some(v => v.assetPath === t.image)));
+  const slugs = [...familiesBySlug.keys()].sort((a, b) => a.localeCompare(b));
+  slugs.forEach((slug, index) => {
+    const { labelSource, tiles: rawMembers } = familiesBySlug.get(slug)!;
+    const members = rawMembers.sort((a, b) => variantRank(a.variantKey) - variantRank(b.variantKey) || a.image.localeCompare(b.image));
+
+    // Déduplication avec DEFAULT_PROPS : si au moins une image correspond à un prop de base
+    // ou si le nom interne correspond (`prop_${slug}`), on enrichit ce prop de base avec
+    // d'éventuelles nouvelles orientations Tiled au lieu de créer un doublon `decor_*`.
+    const baseProp = baseProps.find(
+      p => p.internalName !== 'prop_human' &&
+        (members.some(t => p.variants.some(v => v.assetPath === t.image)) || p.internalName === `prop_${slug}`)
+    );
     if (baseProp) {
-      members.forEach(t => byGid.set(t.gid, { prop: baseProp, variantIndex: baseProp.variants.findIndex(v => v.assetPath === t.image) }));
+      for (const t of members) {
+        let variantIndex = baseProp.variants.findIndex(v => v.assetPath === t.image);
+        if (variantIndex === -1) {
+          baseProp.variants.push({
+            assetPath: t.image,
+            width: t.width,
+            height: t.height,
+            collision: collisionBox(t),
+            orientationName: toOrientationName(t.variantKey)
+          });
+          variantIndex = baseProp.variants.length - 1;
+        }
+        byGid.set(t.gid, { prop: baseProp, variantIndex });
+      }
+      if (members.some(t => t.tuckable)) {
+        baseProp.tucksUnderTables = true;
+      }
       return;
     }
 
@@ -311,13 +368,12 @@ export function buildPropCatalog(tiles: Map<number, DecorTile>): PropCatalog {
       width: t.width,
       height: t.height,
       collision: collisionBox(t),
-      orientationName: ORIENTATION_NAMES[t.variantKey] ??
-        (/^\d+$/.test(t.variantKey) ? `Variante ${t.variantKey}` : t.variantKey ? humanize(t.variantKey) : 'Face')
+      orientationName: toOrientationName(t.variantKey)
     }));
     const prop: PropDefinition = {
       id: FAMILY_PROP_FIRST_ID + index,
-      internalName: `decor_${family.toLowerCase()}`,
-      displayName: typeof nameValue === 'string' ? nameValue.trim() : humanize(family),
+      internalName: toDecorInternalName(labelSource),
+      displayName: typeof nameValue === 'string' ? nameValue.trim() : humanize(labelSource),
       health: Number.isFinite(healthValue) && healthValue > 0 ? Math.round(healthValue) : healthFromTile(first),
       hitboxRadius: radiusFromTile(first),
       variants,
@@ -335,7 +391,14 @@ export function buildPropCatalog(tiles: Map<number, DecorTile>): PropCatalog {
 }
 
 export function findCatalogProp(catalog: PropCatalog, propId: number | undefined, internalName?: string): PropDefinition | undefined {
-  return catalog.props.find(p => (propId !== undefined && p.id === propId) || (internalName !== undefined && p.internalName === internalName));
+  if (internalName !== undefined && internalName !== '') {
+    const byName = catalog.props.find(p => p.internalName === internalName);
+    if (byName) return byName;
+  }
+  if (propId !== undefined) {
+    return catalog.props.find(p => p.id === propId);
+  }
+  return undefined;
 }
 
 // =========================================================================

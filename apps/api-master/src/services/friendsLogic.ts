@@ -30,6 +30,9 @@ export const friendUsernameSchema = z.object({
  * CHECK (user_id_1 < user_id_2) de la table users_relationships.
  */
 export function normalizeUserPair(userA: number, userB: number): [number, number] {
+    if (!Number.isSafeInteger(userA) || !Number.isSafeInteger(userB) || userA <= 0 || userB <= 0) {
+        throw new Error('Identifiants utilisateurs invalides pour la relation.');
+    }
     if (userA === userB) {
         throw new Error('Impossible de former une relation avec soi-même.');
     }

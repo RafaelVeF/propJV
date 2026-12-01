@@ -10,6 +10,8 @@ import {
   getDefaultSubMapName,
   findSubMap,
   splitFamilyName,
+  slugifyPropFamily,
+  toDecorInternalName,
   resolveAssetPath,
   isPointInPolygon,
   isPointInRoom,
@@ -434,5 +436,45 @@ describe('Objets de décor, props transformables et sous-cartes', () => {
     const l = [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 40 }, { x: 40, y: 40 }, { x: 40, y: 100 }, { x: 0, y: 100 }];
     assert.ok(isPointInPolygon(20, 80, l));
     assert.ok(!isPointInPolygon(80, 80, l));
+  });
+
+  it('12. Normalisation family -> decor_<slug> : [a-z0-9_] uniquement et <= 100 caractères', () => {
+    assert.strictEqual(toDecorInternalName('Étagère Café #2!'), 'decor_etagere_cafe_2');
+    assert.strictEqual(toDecorInternalName('  ---   '), 'decor_object');
+    assert.strictEqual(slugifyPropFamily('PC-Desk__V2'), 'pc_desk_v2');
+
+    const veryLong = ` Super_Objet_${'ab_cd_'.repeat(30)}Fin `;
+    const internalName = toDecorInternalName(veryLong);
+    assert.ok(internalName.length <= 100, `longueur ${internalName.length} <= 100`);
+    assert.match(internalName, /^decor_[a-z0-9_]+$/);
+    assert.ok(!internalName.endsWith('_'));
+  });
+
+  it('13. Déduplication DEFAULT_PROPS / Tiled : l\'ajout d\'une nouvelle orientation enrichit le prop de base sans créer de doublon ni muter DEFAULT_PROPS', () => {
+    const baseDeskBefore = DEFAULT_PROPS.find(p => p.internalName === 'prop_desk')!;
+    const initialVariantsCount = baseDeskBefore.variants.length;
+
+    const map = makeMap();
+    const tiles = (map.tilesets![1] as { tiles: unknown[] }).tiles;
+    // prop_desk n'a que Desk_F et Desk_R dans DEFAULT_PROPS ; on ajoute Desk_B et Desk_L dans Tiled
+    tiles.push(
+      tile(40, '../props/desk/Desk_F.png', 64, 32, [0, 12, 64, 20], transformable),
+      tile(41, '../props/desk/Desk_B.png', 64, 32, [0, 12, 64, 20], transformable),
+      tile(42, '../props/desk/Desk_L.png', 32, 64, [4, 32, 24, 30], transformable),
+      // Deux variantes de nom de famille qui slugifient vers la même clé
+      tile(43, '../props/decor/Machine1.png', 32, 64, undefined, [{ name: 'famille', type: 'string', value: 'Coffee-Bar' }]),
+      tile(44, '../props/decor/Machine2.png', 32, 64, undefined, [{ name: 'famille', type: 'string', value: 'Coffee Bar' }])
+    );
+
+    const { catalog } = parseDecorLayout(map);
+    assert.ok(!catalog.props.some(p => p.internalName === 'decor_desk'), 'aucun doublon decor_desk');
+    const deskInCatalog = catalog.props.find(p => p.internalName === 'prop_desk')!;
+    assert.strictEqual(deskInCatalog.variants.length, initialVariantsCount + 2, 'Desk_B et Desk_L ont été fusionnés');
+    assert.strictEqual(DEFAULT_PROPS.find(p => p.internalName === 'prop_desk')!.variants.length, initialVariantsCount, 'DEFAULT_PROPS reste immuable');
+    assert.strictEqual(catalog.byGid.get(FIRST_GID + 41)?.prop.internalName, 'prop_desk');
+
+    const coffeeBars = catalog.props.filter(p => p.internalName === 'decor_coffee_bar');
+    assert.strictEqual(coffeeBars.length, 1, 'les familles de même slug sont fusionnées');
+    assert.strictEqual(coffeeBars[0].variants.length, 2);
   });
 });

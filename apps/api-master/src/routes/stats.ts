@@ -242,12 +242,13 @@ router.get('/me', requireAuth, async (req: AuthRequest, res: Response): Promise<
                     COUNT(*) AS matches_count
                  FROM matches_users mu
                  INNER JOIN seeker_classes sc ON mu.seeker_class_id = sc.seeker_class_id
+                 LEFT JOIN languages lfr ON lfr.language_code = 'fr'
                  LEFT JOIN seeker_classes_translations sct
-                    ON sc.seeker_class_id = sct.seeker_class_id AND sct.language_id = 2
+                    ON sc.seeker_class_id = sct.seeker_class_id AND sct.language_id = lfr.language_id
                  LEFT JOIN weapons_translations wt_ranged
-                    ON sc.ranged_weapon_id = wt_ranged.weapon_id AND wt_ranged.language_id = 2
+                    ON sc.ranged_weapon_id = wt_ranged.weapon_id AND wt_ranged.language_id = lfr.language_id
                  LEFT JOIN weapons_translations wt_melee
-                    ON sc.melee_weapon_id = wt_melee.weapon_id AND wt_melee.language_id = 2
+                    ON sc.melee_weapon_id = wt_melee.weapon_id AND wt_melee.language_id = lfr.language_id
                  WHERE mu.user_id = ? AND mu.role = 'SEEKER' AND mu.seeker_class_id IS NOT NULL
                  GROUP BY sc.seeker_class_id, sc.internal_name, sct.display_name, wt_ranged.display_name, wt_melee.display_name
                  ORDER BY matches_count DESC, sc.seeker_class_id ASC
@@ -356,7 +357,7 @@ router.get('/me', requireAuth, async (req: AuthRequest, res: Response): Promise<
                                         preserveNullAndEmptyArrays: false,
                                     },
                                 },
-                                { $match: { 'players.propsUsed': { $nin: [null, ''] } } },
+                                { $match: { 'players.propsUsed': { $nin: [null, '', 'prop_human'] } } },
                                 { $group: { _id: '$players.propsUsed', count: { $sum: 1 } } },
                                 { $sort: { count: -1, _id: 1 } },
                                 { $limit: 1 },
@@ -565,12 +566,13 @@ router.get('/global', requireAuth, async (_req: AuthRequest, res: Response): Pro
                     COUNT(*) AS matches_count
                  FROM matches_users mu
                  INNER JOIN seeker_classes sc ON mu.seeker_class_id = sc.seeker_class_id
+                 LEFT JOIN languages lfr ON lfr.language_code = 'fr'
                  LEFT JOIN seeker_classes_translations sct
-                    ON sc.seeker_class_id = sct.seeker_class_id AND sct.language_id = 2
+                    ON sc.seeker_class_id = sct.seeker_class_id AND sct.language_id = lfr.language_id
                  LEFT JOIN weapons_translations wt_ranged
-                    ON sc.ranged_weapon_id = wt_ranged.weapon_id AND wt_ranged.language_id = 2
+                    ON sc.ranged_weapon_id = wt_ranged.weapon_id AND wt_ranged.language_id = lfr.language_id
                  LEFT JOIN weapons_translations wt_melee
-                    ON sc.melee_weapon_id = wt_melee.weapon_id AND wt_melee.language_id = 2
+                    ON sc.melee_weapon_id = wt_melee.weapon_id AND wt_melee.language_id = lfr.language_id
                  WHERE mu.role = 'SEEKER' AND mu.seeker_class_id IS NOT NULL
                  GROUP BY sc.seeker_class_id, sc.internal_name, sct.display_name, wt_ranged.display_name, wt_melee.display_name
                  ORDER BY matches_count DESC, sc.seeker_class_id ASC
@@ -691,7 +693,8 @@ router.get('/admin', requireAuth, async (req: AuthRequest, res: Response): Promi
                     COALESCE(SUM(CASE WHEN m.winning_team = 'SEEKER' THEN 1 ELSE 0 END), 0) AS seeker_wins
                  FROM matches m
                  INNER JOIN maps mp ON m.map_id = mp.map_id
-                 LEFT JOIN maps_translations mt ON mp.map_id = mt.map_id AND mt.language_id = 2
+                 LEFT JOIN languages lfr ON lfr.language_code = 'fr'
+                 LEFT JOIN maps_translations mt ON mp.map_id = mt.map_id AND mt.language_id = lfr.language_id
                  GROUP BY mp.map_id, mp.internal_name, mt.display_name
                  ORDER BY total_matches DESC, mp.map_id ASC`
             ),

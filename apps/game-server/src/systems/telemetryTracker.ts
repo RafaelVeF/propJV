@@ -1,5 +1,19 @@
-export type TelemetryRole = 'HIDER' | 'SEEKER';
-export type WinningTeam = 'HIDER' | 'SEEKER' | 'DRAW';
+import {
+    DEFAULT_MAP_ID,
+    type MatchReportPayload,
+    type MatchReportPlayerPayload,
+    type TelemetryEvent,
+    type TelemetryRole,
+    type WinningTeam
+} from '@prop-hunt/shared';
+
+export type {
+    MatchReportPayload,
+    MatchReportPlayerPayload,
+    TelemetryEvent,
+    TelemetryRole,
+    WinningTeam
+};
 
 export interface TelemetryInitPlayer {
     playerId: string;
@@ -23,7 +37,7 @@ export interface TrackedPlayerStats {
     eliminations: number;
     transformationsCount: number;
     propsUsed: string[];
-    finalProp: string | null;
+    finalPropInternalName: string | null;
     seekerClass: string | null;
     tauntsUsed: number;
     propsDestroyed: number;
@@ -34,51 +48,31 @@ export interface TrackedPlayerStats {
     hadActivity: boolean;
 }
 
-export interface TelemetryEvent {
-    t: number;
-    type: 'TRANSFORM' | 'TAUNT' | 'HIT' | 'ELIMINATION';
-    userId: number | null;
-    targetId?: number | null;
-    prop?: string;
-    taunt?: string;
-    nearestSeekerDist?: number | null;
+/**
+ * Filtre les identifiants de props pour ne conserver qu'un `internal_name` stable
+ * (exclut `prop_human` et rejette tout ID numérique volatile du type `1000`).
+ */
+export function normalizePropInternalName(raw?: string | null): string | null {
+    const trimmed = typeof raw === 'string' ? raw.trim() : '';
+    if (!trimmed || trimmed === 'prop_human' || /^\d+$/.test(trimmed)) {
+        return null;
+    }
+    return trimmed;
 }
 
-export interface MatchReportPayload {
-    serverId: string;
-    mapName: string;
-    isFreeplay?: boolean;
-    startTime: string;
-    endTime: string;
-    durationSec: number;
-    winningTeam: WinningTeam;
-    players: Array<{
-        playerId: string;
-        userId: number | null;
-        username: string;
-        role: TelemetryRole;
-        survived: boolean;
-        survivalTimeSec: number;
-        scoreEarned: number;
-        currencyEarned: number;
-        eliminations: number;
-        transformationsCount: number;
-        propsUsed: string[];
-        finalProp: string | null;
-        seekerClass: string | null;
-        tauntsUsed: number;
-        propsDestroyed: number;
-        damageDealt: number;
-        damageTaken: number;
-        shotsFired: number;
-        shotsHit: number;
-    }>;
-    events: TelemetryEvent[];
+/** Normalise le nom interne de la carte (retire sous-carte `#...` ou extension `.tmj`). */
+export function normalizeMapInternalName(raw?: string | null): string {
+    const cleaned = (typeof raw === 'string' ? raw : '')
+        .trim()
+        .split('#')[0]
+        .replace(/\.(tmj|json)$/i, '')
+        .trim();
+    return cleaned && !/^\d+$/.test(cleaned) ? cleaned : DEFAULT_MAP_ID;
 }
 
 export class MatchTelemetryTracker {
     private active = false;
-    private mapName = 'map_01_32p';
+    private mapInternalName = DEFAULT_MAP_ID;
     private startTimeMs = 0;
     private players = new Map<string, TrackedPlayerStats>();
     private events: TelemetryEvent[] = [];
@@ -92,15 +86,15 @@ export class MatchTelemetryTracker {
         return Math.max(0, Math.floor((nowMs - this.startTimeMs) / 1000));
     }
 
-    public startMatch(mapName: string, initialPlayers: TelemetryInitPlayer[]): void {
+    public startMatch(mapInternalName: string, initialPlayers: TelemetryInitPlayer[]): void {
         this.active = true;
-        this.mapName = mapName;
+        this.mapInternalName = normalizeMapInternalName(mapInternalName);
         this.startTimeMs = Date.now();
         this.players.clear();
         this.events = [];
 
         for (const p of initialPlayers) {
-            const initialProp = p.role === 'HIDER' ? (p.initialProp ?? null) : null;
+            const initialProp = p.role === 'HIDER' ? normalizePropInternalName(p.initialProp) : null;
             const propsUsed = initialProp ? [initialProp] : [];
 
             this.players.set(p.playerId, {
@@ -116,7 +110,7 @@ export class MatchTelemetryTracker {
                 eliminations: 0,
                 transformationsCount: 0,
                 propsUsed,
-                finalProp: initialProp,
+                finalPropInternalName: initialProp,
                 seekerClass: p.role === 'SEEKER' ? (p.seekerClass ?? 'seeker_recruit') : null,
                 tauntsUsed: 0,
                 propsDestroyed: 0,
@@ -131,7 +125,7 @@ export class MatchTelemetryTracker {
 
     public registerPlayer(p: TelemetryInitPlayer): void {
         if (!this.active || this.players.has(p.playerId)) return;
-        const initialProp = p.role === 'HIDER' ? (p.initialProp ?? null) : null;
+        const initialProp = p.role === 'HIDER' ? normalizePropInternalName(p.initialProp) : null;
         const propsUsed = initialProp ? [initialProp] : [];
 
         this.players.set(p.playerId, {
@@ -147,7 +141,7 @@ export class MatchTelemetryTracker {
             eliminations: 0,
             transformationsCount: 0,
             propsUsed,
-            finalProp: initialProp,
+            finalPropInternalName: initialProp,
             seekerClass: p.role === 'SEEKER' ? (p.seekerClass ?? 'seeker_recruit') : null,
             tauntsUsed: 0,
             propsDestroyed: 0,
@@ -169,25 +163,27 @@ export class MatchTelemetryTracker {
 
     public recordTransform(
         playerId: string,
-        propName: string,
+        propInternalName: string,
         nearestSeekerDist: number | null
     ): void {
         if (!this.active) return;
         const player = this.players.get(playerId);
         if (!player || player.role !== 'HIDER') return;
 
+        const normalizedProp = normalizePropInternalName(propInternalName);
         player.transformationsCount += 1;
-        player.finalProp = propName;
+        player.finalPropInternalName = normalizedProp;
         player.hadActivity = true;
-        if (!player.propsUsed.includes(propName)) {
-            player.propsUsed.push(propName);
+
+        if (normalizedProp && !player.propsUsed.includes(normalizedProp)) {
+            player.propsUsed.push(normalizedProp);
         }
 
         const event: TelemetryEvent = {
             t: this.getElapsedSec(),
             type: 'TRANSFORM',
             userId: player.userId,
-            prop: propName,
+            prop: normalizedProp ?? 'prop_human',
         };
         if (nearestSeekerDist !== null) {
             event.nearestSeekerDist = Math.round(nearestSeekerDist);
@@ -305,7 +301,7 @@ export class MatchTelemetryTracker {
         const durationSec = Math.max(1, Math.floor((endTimeMs - this.startTimeMs) / 1000));
         this.active = false;
 
-        const finalizedPlayers = Array.from(this.players.values()).map((p) => {
+        const finalizedPlayers: MatchReportPlayerPayload[] = Array.from(this.players.values()).map((p) => {
             const survivalTimeSec =
                 p.role === 'HIDER'
                     ? (p.survived ? durationSec : (p.eliminatedAtSec ?? durationSec))
@@ -369,7 +365,7 @@ export class MatchTelemetryTracker {
                 eliminations: p.eliminations,
                 transformationsCount: p.transformationsCount,
                 propsUsed: [...p.propsUsed],
-                finalProp: p.finalProp,
+                finalPropInternalName: p.finalPropInternalName,
                 seekerClass: p.seekerClass,
                 tauntsUsed: p.tauntsUsed,
                 propsDestroyed: p.propsDestroyed,
@@ -382,7 +378,7 @@ export class MatchTelemetryTracker {
 
         return {
             serverId,
-            mapName: this.mapName,
+            mapInternalName: this.mapInternalName,
             startTime: new Date(this.startTimeMs).toISOString(),
             endTime: new Date(endTimeMs).toISOString(),
             durationSec,
