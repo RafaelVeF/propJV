@@ -27,6 +27,7 @@ function getClassIcon(name: string): string {
 interface UserBalanceRow extends RowDataPacket {
   currency_balance: number;
   settings?: unknown;
+  admin_flag?: number | boolean;
 }
 
 interface OwnedTauntRow extends RowDataPacket {
@@ -71,10 +72,13 @@ router.get('/', requireAuth, async (req: AuthRequest, res: Response): Promise<vo
 
     // 1. Solde et réglages du joueur (dont la tenue active)
     const [balanceRows] = await pool.query<UserBalanceRow[]>(
-      `SELECT currency_balance, settings FROM users WHERE user_id = ? LIMIT 1`,
+      `SELECT currency_balance, settings, admin_flag FROM users WHERE user_id = ? LIMIT 1`,
       [userId]
     );
     const balance = Number(balanceRows[0]?.currency_balance ?? 0);
+    const isAdmin = Boolean(
+      Number(balanceRows[0]?.admin_flag) === 1 || balanceRows[0]?.admin_flag === true
+    );
     let parsedSettings: Record<string, unknown> = {};
     const rawSettings = balanceRows[0]?.settings;
     if (typeof rawSettings === 'string') {
@@ -164,9 +168,9 @@ router.get('/', requireAuth, async (req: AuthRequest, res: Response): Promise<vo
          ON sc.seeker_class_id = sct.seeker_class_id AND sct.language_id = 2
        LEFT JOIN users_seeker_classes usc 
          ON sc.seeker_class_id = usc.seeker_class_id AND usc.user_id = ?
-       WHERE usc.user_seeker_class_id IS NOT NULL OR sc.is_default = 1
+       WHERE usc.user_seeker_class_id IS NOT NULL OR sc.is_default = 1 OR ? = 1
        ORDER BY sc.seeker_class_id ASC`,
-      [userId]
+      [userId, isAdmin ? 1 : 0]
     );
 
     const ownedClasses: ShopItem[] = classRows.map((c) => ({
@@ -201,10 +205,27 @@ router.get('/', requireAuth, async (req: AuthRequest, res: Response): Promise<vo
         ? savedClassId
         : (ownedClasses[0]?.numericId ?? 1);
 
+    const validEmoteIds = new Set(DEFAULT_HUNTER_EMOTES.map((e) => e.id));
+    const defaultEmoteSlots: (string | null)[] = Array.from({ length: 6 }, (_, i) =>
+      DEFAULT_HUNTER_EMOTES[i]?.id ?? null
+    );
+    let equippedEmoteSlots: (string | null)[] = defaultEmoteSlots;
+    if (Array.isArray(parsedSettings.equippedEmoteSlots) && parsedSettings.equippedEmoteSlots.length === 6) {
+      const seenEmotes = new Set<string>();
+      equippedEmoteSlots = parsedSettings.equippedEmoteSlots.map((raw) => {
+        if (typeof raw === 'string' && validEmoteIds.has(raw) && !seenEmotes.has(raw)) {
+          seenEmotes.add(raw);
+          return raw;
+        }
+        return null;
+      });
+    }
+
     const response: LockerOverviewResponse = {
       success: true,
       balance,
       equippedTauntSlots: equippedSlots,
+      equippedEmoteSlots,
       ownedTaunts: ownedTauntItems,
       ownedClasses,
       activeClassId: resolvedActiveClassId,
@@ -332,6 +353,70 @@ router.put('/taunts/slots', requireAuth, async (req: AuthRequest, res: Response)
 });
 
 /**
+ * PUT /api/locker/emotes/slots
+ * Sauvegarde la configuration de la roue des émotes (6 emplacements)
+ */
+router.put('/emotes/slots', requireAuth, async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const userId = Number((req.user as any)?.userId);
+    if (!userId || Number.isNaN(userId)) {
+      res.status(401).json({ success: false, message: 'Utilisateur non authentifié.' });
+      return;
+    }
+
+    const { slots } = req.body || {};
+    if (!Array.isArray(slots) || slots.length !== 6) {
+      res.status(400).json({
+        success: false,
+        message: 'Le format des emplacements doit être un tableau de 6 éléments.'
+      });
+      return;
+    }
+
+    const validEmoteIds = new Set(DEFAULT_HUNTER_EMOTES.map((e) => e.id));
+    const seen = new Set<string>();
+    const validatedSlots: (string | null)[] = [];
+
+    for (const raw of slots) {
+      if (raw === null || raw === undefined || raw === '') {
+        validatedSlots.push(null);
+        continue;
+      }
+      if (typeof raw !== 'string' || !validEmoteIds.has(raw)) {
+        res.status(400).json({
+          success: false,
+          message: `Émote invalide : ${String(raw)}.`
+        });
+        return;
+      }
+      if (seen.has(raw)) {
+        res.status(400).json({
+          success: false,
+          message: 'Une même émote ne peut pas être équipée sur plusieurs slots simultanément.'
+        });
+        return;
+      }
+      seen.add(raw);
+      validatedSlots.push(raw);
+    }
+
+    await pool.query(
+      `UPDATE users SET settings = JSON_SET(COALESCE(settings, '{}'), '$.equippedEmoteSlots', CAST(? AS JSON)) WHERE user_id = ?`,
+      [JSON.stringify(validatedSlots), userId]
+    );
+
+    res.json({
+      success: true,
+      message: 'Roue des émotes mise à jour avec succès.',
+      equippedEmoteSlots: validatedSlots
+    });
+  } catch (err) {
+    console.error('[Locker API] Erreur mise à jour slots émotes :', err);
+    res.status(500).json({ success: false, message: 'Erreur lors de la sauvegarde des émotes.' });
+  }
+});
+
+/**
  * PUT /api/locker/classes/active
  * Sélectionne la classe active du chasseur
  */
@@ -350,13 +435,14 @@ router.put('/classes/active', requireAuth, async (req: AuthRequest, res: Respons
       return;
     }
 
-    // Vérifier que le joueur possède la classe
+    // Vérifier que le joueur possède la classe (ou est administrateur)
     const [classRows] = await pool.query<UserClassCheckRow[]>(
       `SELECT sc.seeker_class_id 
        FROM seeker_classes sc
        LEFT JOIN users_seeker_classes usc ON sc.seeker_class_id = usc.seeker_class_id AND usc.user_id = ?
-       WHERE sc.seeker_class_id = ? AND (usc.user_seeker_class_id IS NOT NULL OR sc.is_default = 1) LIMIT 1`,
-      [userId, numericClassId]
+       LEFT JOIN users u ON u.user_id = ?
+       WHERE sc.seeker_class_id = ? AND (usc.user_seeker_class_id IS NOT NULL OR sc.is_default = 1 OR u.admin_flag = 1) LIMIT 1`,
+      [userId, userId, numericClassId]
     );
 
     if (!classRows[0]) {

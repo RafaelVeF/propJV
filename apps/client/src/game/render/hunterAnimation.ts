@@ -1,4 +1,4 @@
-import { DEFAULT_HUNTER_EMOTES, type HunterEmoteDefinition } from '@prop-hunt/shared';
+import { DEFAULT_HUNTER_EMOTES, getHunterEmoteAssetPath, type HunterEmoteDefinition } from '@prop-hunt/shared';
 import { networkManager } from '../../network/networkManager';
 import { isImageReady, type HunterSpriteKey, type HunterSprites } from '../assets';
 import { forEachActiveHunter, type GameState } from '../state';
@@ -178,12 +178,15 @@ export function drawHunterSprite(
   posY: number,
   radius: number,
   now = Date.now(),
-  emoteImages?: Map<string, HTMLImageElement>
+  emoteImages?: Map<string, HTMLImageElement>,
+  skinId?: number
 ): boolean {
   // 1. Emote en cours : une seule boucle, puis retour à l'idle
   if (anim.activeEmote && emoteImages) {
     const { def, startedAt } = anim.activeEmote;
-    const emoteSheet = emoteImages.get(def.assetPath);
+    const skinPath = getHunterEmoteAssetPath(def.assetPath, skinId);
+    const skinSheet = emoteImages.get(skinPath);
+    const emoteSheet = isImageReady(skinSheet) ? skinSheet : emoteImages.get(def.assetPath);
     const frameMs = 1000 / (def.fps ?? HUNTER_RENDER_CONFIG.defaultFps);
     const frameIndex = Math.floor(Math.max(0, now - startedAt) / frameMs);
 

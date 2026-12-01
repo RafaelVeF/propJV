@@ -56,6 +56,16 @@ export async function updateTauntSlots(slots: (number | null)[]): Promise<Locker
 }
 
 /**
+ * Met à jour la configuration des 6 slots d'émotes pour la roue en jeu
+ */
+export async function updateEmoteSlots(slots: (string | null)[]): Promise<LockerActionResponse> {
+  return authFetch<LockerActionResponse>('/api/locker/emotes/slots', {
+    method: 'PUT',
+    body: JSON.stringify({ slots })
+  });
+}
+
+/**
  * Sélectionne la classe de chasseur active
  */
 export async function selectActiveClass(classId: number): Promise<LockerActionResponse> {

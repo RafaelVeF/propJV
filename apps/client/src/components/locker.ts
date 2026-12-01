@@ -2,11 +2,13 @@ import { switchView } from './viewManager';
 import {
   fetchLockerOverview,
   updateTauntSlots,
+  updateEmoteSlots,
   selectActiveClass
 } from '../services/lockerService';
 import { getSession, onAuthChange } from '../services/authService';
 import {
   DEFAULT_HUNTER_EMOTES,
+  getHunterEmoteAssetPath,
   getHunterSkinFolder,
   type EquippedTauntSlot,
   type ShopItem
@@ -31,11 +33,13 @@ interface LockerState {
   balance: number;
   activeTab: 'classes' | 'taunts' | 'emotes';
   equippedSlots: (EquippedTauntSlot | null)[]; // 5 slots
+  equippedEmoteSlots: (string | null)[]; // 6 slots
   ownedTaunts: ShopItem[];
   ownedClasses: ShopItem[];
   activeClassId: number;
   ownedEmotes: ShopItem[];
-  selectedSlotIndex: number | null; // Slot cible pour clic gauche
+  selectedSlotIndex: number | null; // Slot cible pour clic gauche (taunts)
+  selectedEmoteSlotIndex: number | null; // Slot cible pour clic gauche (émotes)
   currentlyPlayingTauntId: string | null;
   activeEmoteName: string | null;
   notificationMessage: string | null;
@@ -46,11 +50,13 @@ const state: LockerState = {
   balance: 0,
   activeTab: 'classes',
   equippedSlots: [null, null, null, null, null],
+  equippedEmoteSlots: [null, null, null, null, null, null],
   ownedTaunts: [],
   ownedClasses: [],
   activeClassId: 1,
   ownedEmotes: [],
   selectedSlotIndex: null,
+  selectedEmoteSlotIndex: null,
   currentlyPlayingTauntId: null,
   activeEmoteName: null,
   notificationMessage: null,
@@ -62,6 +68,8 @@ let currentAudioInstance: HTMLAudioElement | null = null;
 let toastTimeout: number | null = null;
 let draggedTauntId: number | null = null;
 let draggedFromSlotIndex: number | null = null;
+let draggedEmoteId: string | null = null;
+let draggedFromEmoteSlotIndex: number | null = null;
 
 function showToast(message: string, durationMs = 2800): void {
   state.notificationMessage = message;
@@ -167,10 +175,11 @@ function renderEmoteSpritePreview(emoteIdStr: string): string {
   const row = Math.floor(frameIdx / cols);
   const posX = cols > 1 ? (col / (cols - 1)) * 100 : 0;
   const posY = rows > 1 ? (row / (rows - 1)) * 100 : 0;
+  const spriteUrl = getHunterEmoteAssetPath(def.assetPath, state.activeClassId);
 
   return `
     <div class="fn-pure-emote-wrap" aria-hidden="true">
-      <div class="fn-emote-sheet-crop" style="background-image: url('${def.assetPath}'); background-size: ${cols * 100}% ${rows * 100}%; background-position: ${posX}% ${posY}%;"></div>
+      <div class="fn-emote-sheet-crop" style="background-image: url('${spriteUrl}'); background-size: ${cols * 100}% ${rows * 100}%; background-position: ${posX}% ${posY}%;"></div>
     </div>
   `;
 }
@@ -214,6 +223,62 @@ function renderWheelSlotsHtml(): string {
         <div class="fn-slot-tile slot-empty ${isSelected ? 'is-target' : ''}"
              data-slot-index="${index}"
              title="Slot #${slotNum} : Emplacement libre (Clic gauche pour cibler ou glisser une réplique)">
+          <div class="fn-slot-badge">#${slotNum}</div>
+          <div class="fn-slot-icon empty-icon">${iconPlus(24)}</div>
+          <div class="fn-slot-name empty-label">Libre</div>
+          <div class="fn-slot-meta empty-sub">Emplacement vide</div>
+        </div>
+      `;
+    })
+    .join('');
+}
+
+// -------------------------------------------------------------------------
+// RENDU DU HUD DES 6 SLOTS D'ÉMOTES
+// -------------------------------------------------------------------------
+function renderEmoteWheelSlotsHtml(): string {
+  return state.equippedEmoteSlots
+    .map((emoteId, index) => {
+      const slotNum = index + 1;
+      const isSelected = state.selectedEmoteSlotIndex === index;
+      const def = emoteId ? DEFAULT_HUNTER_EMOTES.find((e) => e.id === emoteId) : undefined;
+
+      if (emoteId && def) {
+        const cols = def.cols ?? 3;
+        const rows = def.rows ?? 3;
+        const frameIdx = Math.min(def.previewFrame ?? 0, Math.max(0, def.frameCount - 1));
+        const col = frameIdx % cols;
+        const row = Math.floor(frameIdx / cols);
+        const posX = cols > 1 ? (col / (cols - 1)) * 100 : 0;
+        const posY = rows > 1 ? (row / (rows - 1)) * 100 : 0;
+        const spriteUrl = getHunterEmoteAssetPath(def.assetPath, state.activeClassId);
+
+        return `
+          <div class="fn-slot-tile slot-filled is-draggable ${isSelected ? 'is-target' : ''}"
+               data-emote-slot-index="${index}"
+               data-slot-emote-id="${emoteId}"
+               draggable="true"
+               title="Slot #${slotNum} : ${def.name} (Glisser pour déplacer)">
+            <div class="fn-slot-badge">#${slotNum}</div>
+            <button type="button" class="fn-slot-clear-btn" data-clear-emote-slot="${index}" title="Retirer du slot #${slotNum}">
+              ${iconX(12)}
+            </button>
+            <div class="fn-slot-emote-wrap" aria-hidden="true">
+              <div class="fn-emote-sheet-crop" style="background-image: url('${spriteUrl}'); background-size: ${cols * 100}% ${rows * 100}%; background-position: ${posX}% ${posY}%;"></div>
+            </div>
+            <div class="fn-slot-name">${def.name}</div>
+            <div class="fn-slot-meta">
+              ${iconSparkles(11)}
+              <span>Émote</span>
+            </div>
+          </div>
+        `;
+      }
+
+      return `
+        <div class="fn-slot-tile slot-empty ${isSelected ? 'is-target' : ''}"
+             data-emote-slot-index="${index}"
+             title="Slot #${slotNum} : Emplacement libre (Clic gauche pour cibler ou glisser une émote)">
           <div class="fn-slot-badge">#${slotNum}</div>
           <div class="fn-slot-icon empty-icon">${iconPlus(24)}</div>
           <div class="fn-slot-name empty-label">Libre</div>
@@ -342,7 +407,7 @@ function renderTauntsCollection(): void {
 }
 
 // -------------------------------------------------------------------------
-// RENDU DES ÉMOTES (CARTE ÉPURÉE : UNIQUEMENT L'ÉMOTE VISIBLE)
+// RENDU DES ÉMOTES (COLLECTION + ÉQUIPEMENT DANS LA ROUE À 6 SLOTS)
 // -------------------------------------------------------------------------
 function renderEmotesCollection(): void {
   const container = document.getElementById('locker-emotes-grid');
@@ -362,12 +427,39 @@ function renderEmotesCollection(): void {
     .map((emote) => {
       const emoteKey = emote.id.replace('emote_', '');
       const isSelected = state.activeEmoteName === emote.name;
+      const equippedSlotIndex = state.equippedEmoteSlots.indexOf(emoteKey);
+      const isEquipped = equippedSlotIndex !== -1;
+
+      const actionBtnHtml = isEquipped
+        ? `
+          <button type="button" class="fn-btn-action btn-unequip-taunt" data-unequip-emote-id="${emoteKey}">
+            Retirer (Slot #${equippedSlotIndex + 1})
+          </button>
+        `
+        : `
+          <button type="button" class="fn-btn-action btn-equip-taunt ${state.selectedEmoteSlotIndex !== null ? 'is-targeted' : ''}"
+                  data-equip-emote-id="${emoteKey}">
+            ${state.selectedEmoteSlotIndex !== null ? `Placer sur #${state.selectedEmoteSlotIndex + 1}` : 'Équiper'}
+          </button>
+        `;
+
       return `
-        <div class="fn-card-tile fn-pure-card ${isSelected ? 'is-equipped' : ''}"
-             data-emote-key="${emoteKey}"
-             data-emote-name="${emote.name}"
-             title="${emote.name}">
-          ${renderEmoteSpritePreview(emote.id)}
+        <div class="fn-card-tile ${isEquipped ? 'is-equipped' : ''} ${isSelected ? 'is-previewing-emote' : ''}"
+             data-emote-card-id="${emoteKey}"
+             draggable="true"
+             title="Cliquez sur l'émote pour l'aperçu • Glissez vers un slot pour équiper">
+          <div class="fn-card-top">
+            <span class="fn-slot-tag">${isEquipped ? `SLOT #${equippedSlotIndex + 1}` : 'ÉMOTE'}</span>
+          </div>
+
+          <div class="fn-card-center" data-emote-key="${emoteKey}" data-emote-name="${emote.name}" style="cursor: pointer;">
+            ${renderEmoteSpritePreview(emote.id)}
+            <h4 class="fn-card-title">${emote.name}</h4>
+          </div>
+
+          <div class="fn-card-bottom">
+            ${actionBtnHtml}
+          </div>
         </div>
       `;
     })
@@ -381,11 +473,13 @@ function updateActiveSectionVisibility(): void {
   const secClasses = document.getElementById('sec-locker-classes');
   const secWheel = document.getElementById('sec-locker-wheel');
   const secTaunts = document.getElementById('sec-locker-taunts');
+  const secEmoteWheel = document.getElementById('sec-locker-emote-wheel');
   const secEmotes = document.getElementById('sec-locker-emotes');
 
   if (secClasses) secClasses.style.display = state.activeTab === 'classes' ? 'block' : 'none';
   if (secWheel) secWheel.style.display = state.activeTab === 'taunts' ? 'block' : 'none';
   if (secTaunts) secTaunts.style.display = state.activeTab === 'taunts' ? 'block' : 'none';
+  if (secEmoteWheel) secEmoteWheel.style.display = state.activeTab === 'emotes' ? 'block' : 'none';
   if (secEmotes) secEmotes.style.display = state.activeTab === 'emotes' ? 'block' : 'none';
 }
 
@@ -408,6 +502,28 @@ function updateWheelUI(): void {
   const cancelBtn = document.getElementById('btn-cancel-locker-slot-target');
   if (cancelBtn) {
     cancelBtn.style.display = state.selectedSlotIndex !== null ? 'inline-block' : 'none';
+  }
+}
+
+function updateEmoteWheelUI(): void {
+  const container = document.getElementById('locker-fn-emote-wheel-grid');
+  if (container) {
+    container.innerHTML = renderEmoteWheelSlotsHtml();
+  }
+
+  const helperText = document.getElementById('locker-emote-wheel-helper');
+  if (helperText) {
+    if (state.selectedEmoteSlotIndex !== null) {
+      helperText.innerHTML = `<strong class="gold-highlight">Slot #${state.selectedEmoteSlotIndex + 1} ciblé</strong> — Cliquez sur « Équiper » d'une émote ou glissez-la.`;
+    } else {
+      helperText.textContent =
+        'Cliquez sur un slot puis sur Équiper, ou glissez-déposez pour réorganiser vos 6 émotes.';
+    }
+  }
+
+  const cancelBtn = document.getElementById('btn-cancel-locker-emote-slot-target');
+  if (cancelBtn) {
+    cancelBtn.style.display = state.selectedEmoteSlotIndex !== null ? 'inline-block' : 'none';
   }
 }
 
@@ -488,6 +604,50 @@ async function handleClearSlot(slotIndex: number): Promise<void> {
   await saveTauntSlotsToServer(currentSlotIds);
 }
 
+async function saveEmoteSlotsToServer(slots: (string | null)[]): Promise<void> {
+  try {
+    const res = await updateEmoteSlots(slots);
+    if (res.success && res.equippedEmoteSlots) {
+      state.equippedEmoteSlots = res.equippedEmoteSlots;
+      state.selectedEmoteSlotIndex = null;
+      updateEmoteWheelUI();
+      renderEmotesCollection();
+      showToast('Roue des émotes sauvegardée !');
+    }
+  } catch (err: any) {
+    console.error('[Casier] Erreur sauvegarde slots émotes :', err);
+    showToast(err.message || 'Erreur lors de la sauvegarde de la roue des émotes.');
+  }
+}
+
+async function handleEquipEmote(emoteId: string, targetSlotIndex?: number): Promise<void> {
+  const currentSlotIds: (string | null)[] = [...state.equippedEmoteSlots];
+
+  const existingIndex = currentSlotIds.indexOf(emoteId);
+  if (existingIndex !== -1) {
+    currentSlotIds[existingIndex] = null;
+  }
+
+  let slotIndexToUse: number;
+  if (targetSlotIndex !== undefined && targetSlotIndex >= 0 && targetSlotIndex < 6) {
+    slotIndexToUse = targetSlotIndex;
+  } else if (state.selectedEmoteSlotIndex !== null) {
+    slotIndexToUse = state.selectedEmoteSlotIndex;
+  } else {
+    const firstEmpty = currentSlotIds.indexOf(null);
+    slotIndexToUse = firstEmpty !== -1 ? firstEmpty : 0;
+  }
+
+  currentSlotIds[slotIndexToUse] = emoteId;
+  await saveEmoteSlotsToServer(currentSlotIds);
+}
+
+async function handleClearEmoteSlot(slotIndex: number): Promise<void> {
+  const currentSlotIds: (string | null)[] = [...state.equippedEmoteSlots];
+  currentSlotIds[slotIndex] = null;
+  await saveEmoteSlotsToServer(currentSlotIds);
+}
+
 async function handleSelectClass(classId: number): Promise<void> {
   try {
     const res = await selectActiveClass(classId);
@@ -497,6 +657,7 @@ async function handleSelectClass(classId: number): Promise<void> {
       if (podiumInstance) podiumInstance.setEmote(null);
       updateHeroPodiumInfo();
       renderClassesCollection();
+      updateEmoteWheelUI();
       renderEmotesCollection();
       showToast('Tenue équipée !');
     }
@@ -619,16 +780,34 @@ export function renderLocker(): string {
               </div>
             </section>
 
-            <!-- ONGLET 3 : ÉMOTES EXPRESSIVES -->
+            <!-- ONGLET 3 : ROUE DES ÉMOTES (6 SLOTS) + COLLECTION -->
+            <section class="fn-section-block" id="sec-locker-emote-wheel" style="display: none;">
+              <div class="fn-section-header">
+                <div class="header-titles">
+                  <h3 class="fn-section-title">ROUE DES ÉMOTES EN JEU (6 SLOTS)</h3>
+                  <span class="fn-section-sub" id="locker-emote-wheel-helper">
+                    Cliquez sur un slot puis sur Équiper, ou glissez-déposez pour réorganiser vos 6 émotes.
+                  </span>
+                </div>
+                <button type="button" class="btn-cancel-slot-target" id="btn-cancel-locker-emote-slot-target" style="display: none;">
+                  Annuler sélection
+                </button>
+              </div>
+
+              <div class="fn-wheel-grid fn-wheel-grid-6" id="locker-fn-emote-wheel-grid">
+                ${renderEmoteWheelSlotsHtml()}
+              </div>
+            </section>
+
             <section class="fn-section-block" id="sec-locker-emotes" style="display: none;">
               <div class="fn-section-header">
                 <div class="header-titles">
                   <h3 class="fn-section-title">ÉMOTES EXPRESSIVES</h3>
-                  <span class="fn-section-sub">Cliquez sur une émote pour la jouer sur le podium.</span>
+                  <span class="fn-section-sub">Cliquez sur une émote pour la jouer sur le podium, ou glissez-la vers un slot ci-dessus.</span>
                 </div>
               </div>
 
-              <div class="fn-cards-grid fn-pure-grid" id="locker-emotes-grid">
+              <div class="fn-cards-grid" id="locker-emotes-grid">
                 <!-- Rempli dynamiquement -->
               </div>
             </section>
@@ -648,11 +827,13 @@ export async function loadLockerData(): Promise<void> {
   if (!session) {
     state.balance = 0;
     state.equippedSlots = [null, null, null, null, null];
+    state.equippedEmoteSlots = [null, null, null, null, null, null];
     state.ownedTaunts = [];
     state.ownedClasses = [];
     state.ownedEmotes = [];
     updateBalanceDisplay();
     updateWheelUI();
+    updateEmoteWheelUI();
     renderClassesCollection();
     renderTauntsCollection();
     renderEmotesCollection();
@@ -666,6 +847,10 @@ export async function loadLockerData(): Promise<void> {
     if (data.success) {
       state.balance = data.balance;
       state.equippedSlots = data.equippedTauntSlots;
+      state.equippedEmoteSlots =
+        data.equippedEmoteSlots && data.equippedEmoteSlots.length === 6
+          ? data.equippedEmoteSlots
+          : DEFAULT_HUNTER_EMOTES.slice(0, 6).map((e) => e.id);
       state.ownedTaunts = data.ownedTaunts;
       state.ownedClasses = data.ownedClasses;
       state.activeClassId = data.activeClassId;
@@ -673,6 +858,7 @@ export async function loadLockerData(): Promise<void> {
 
       updateBalanceDisplay();
       updateWheelUI();
+      updateEmoteWheelUI();
       renderClassesCollection();
       renderTauntsCollection();
       renderEmotesCollection();
@@ -740,6 +926,15 @@ export function initLocker(): void {
     });
   }
 
+  const btnCancelEmoteTarget = document.getElementById('btn-cancel-locker-emote-slot-target');
+  if (btnCancelEmoteTarget) {
+    btnCancelEmoteTarget.addEventListener('click', () => {
+      state.selectedEmoteSlotIndex = null;
+      updateEmoteWheelUI();
+      renderEmotesCollection();
+    });
+  }
+
   if (viewLocker) {
     // Clic droit sur la roue des taunts ou collection : écouter l'audio
     viewLocker.addEventListener('contextmenu', (event: MouseEvent) => {
@@ -780,6 +975,16 @@ export function initLocker(): void {
         return;
       }
 
+      const clearEmoteBtn = target.closest<HTMLElement>('[data-clear-emote-slot]');
+      if (clearEmoteBtn) {
+        event.stopPropagation();
+        const slotIdx = Number(clearEmoteBtn.getAttribute('data-clear-emote-slot'));
+        if (!Number.isNaN(slotIdx)) {
+          void handleClearEmoteSlot(slotIdx);
+        }
+        return;
+      }
+
       const clearBtn = target.closest<HTMLElement>('[data-clear-slot]');
       if (clearBtn) {
         event.stopPropagation();
@@ -816,6 +1021,38 @@ export function initLocker(): void {
         const tauntId = Number(equipBtn.getAttribute('data-equip-taunt-id'));
         if (!Number.isNaN(tauntId)) {
           void handleEquipTaunt(tauntId);
+        }
+        return;
+      }
+
+      const unequipEmoteBtn = target.closest<HTMLElement>('[data-unequip-emote-id]');
+      if (unequipEmoteBtn) {
+        event.stopPropagation();
+        const emoteId = unequipEmoteBtn.getAttribute('data-unequip-emote-id') || '';
+        const slotIdx = state.equippedEmoteSlots.indexOf(emoteId);
+        if (slotIdx !== -1) {
+          void handleClearEmoteSlot(slotIdx);
+        }
+        return;
+      }
+
+      const equipEmoteBtn = target.closest<HTMLElement>('[data-equip-emote-id]');
+      if (equipEmoteBtn) {
+        event.stopPropagation();
+        const emoteId = equipEmoteBtn.getAttribute('data-equip-emote-id');
+        if (emoteId) {
+          void handleEquipEmote(emoteId);
+        }
+        return;
+      }
+
+      const emoteCapsule = target.closest<HTMLElement>('.fn-slot-tile[data-emote-slot-index]');
+      if (emoteCapsule) {
+        const slotIdx = Number(emoteCapsule.getAttribute('data-emote-slot-index'));
+        if (!Number.isNaN(slotIdx)) {
+          state.selectedEmoteSlotIndex = state.selectedEmoteSlotIndex === slotIdx ? null : slotIdx;
+          updateEmoteWheelUI();
+          renderEmotesCollection();
         }
         return;
       }
@@ -861,12 +1098,45 @@ export function initLocker(): void {
       const target = event.target as HTMLElement | null;
       if (!target) return;
 
-      const capsule = target.closest<HTMLElement>('.fn-slot-tile.slot-filled');
+      const emoteCapsule = target.closest<HTMLElement>('.fn-slot-tile.slot-filled[data-emote-slot-index]');
+      if (emoteCapsule) {
+        const slotIdx = Number(emoteCapsule.getAttribute('data-emote-slot-index'));
+        const emoteId = emoteCapsule.getAttribute('data-slot-emote-id');
+        draggedFromEmoteSlotIndex = slotIdx;
+        draggedEmoteId = emoteId;
+        draggedTauntId = null;
+        draggedFromSlotIndex = null;
+        if (event.dataTransfer && emoteId) {
+          event.dataTransfer.setData('text/plain', emoteId);
+          event.dataTransfer.effectAllowed = 'move';
+        }
+        emoteCapsule.classList.add('is-dragging');
+        return;
+      }
+
+      const emoteTile = target.closest<HTMLElement>('.fn-card-tile[data-emote-card-id]');
+      if (emoteTile) {
+        const emoteId = emoteTile.getAttribute('data-emote-card-id');
+        draggedFromEmoteSlotIndex = null;
+        draggedEmoteId = emoteId;
+        draggedTauntId = null;
+        draggedFromSlotIndex = null;
+        if (event.dataTransfer && emoteId) {
+          event.dataTransfer.setData('text/plain', emoteId);
+          event.dataTransfer.effectAllowed = 'copyMove';
+        }
+        emoteTile.classList.add('is-dragging');
+        return;
+      }
+
+      const capsule = target.closest<HTMLElement>('.fn-slot-tile.slot-filled[data-slot-index]');
       if (capsule) {
         const slotIdx = Number(capsule.getAttribute('data-slot-index'));
         const tauntId = Number(capsule.getAttribute('data-taunt-id'));
         draggedFromSlotIndex = slotIdx;
         draggedTauntId = tauntId;
+        draggedEmoteId = null;
+        draggedFromEmoteSlotIndex = null;
         if (event.dataTransfer) {
           event.dataTransfer.setData('text/plain', String(tauntId));
           event.dataTransfer.effectAllowed = 'move';
@@ -880,6 +1150,8 @@ export function initLocker(): void {
         const tauntId = Number(tile.getAttribute('data-taunt-id'));
         draggedFromSlotIndex = null;
         draggedTauntId = tauntId;
+        draggedEmoteId = null;
+        draggedFromEmoteSlotIndex = null;
         if (event.dataTransfer) {
           event.dataTransfer.setData('text/plain', String(tauntId));
           event.dataTransfer.effectAllowed = 'copyMove';
@@ -891,14 +1163,26 @@ export function initLocker(): void {
     viewLocker.addEventListener('dragend', () => {
       draggedTauntId = null;
       draggedFromSlotIndex = null;
+      draggedEmoteId = null;
+      draggedFromEmoteSlotIndex = null;
       document.querySelectorAll('.is-dragging').forEach((el) => el.classList.remove('is-dragging'));
       document.querySelectorAll('.drag-over-target').forEach((el) => el.classList.remove('drag-over-target'));
     });
 
     viewLocker.addEventListener('dragover', (event: DragEvent) => {
       const target = event.target as HTMLElement | null;
-      const capsule = target?.closest<HTMLElement>('.fn-slot-tile');
-      if (capsule) {
+      const emoteCapsule = target?.closest<HTMLElement>('.fn-slot-tile[data-emote-slot-index]');
+      if (emoteCapsule && draggedEmoteId !== null) {
+        event.preventDefault();
+        if (event.dataTransfer) {
+          event.dataTransfer.dropEffect = 'move';
+        }
+        emoteCapsule.classList.add('drag-over-target');
+        return;
+      }
+
+      const capsule = target?.closest<HTMLElement>('.fn-slot-tile[data-slot-index]');
+      if (capsule && draggedTauntId !== null) {
         event.preventDefault();
         if (event.dataTransfer) {
           event.dataTransfer.dropEffect = 'move';
@@ -917,7 +1201,33 @@ export function initLocker(): void {
 
     viewLocker.addEventListener('drop', (event: DragEvent) => {
       const target = event.target as HTMLElement | null;
-      const capsule = target?.closest<HTMLElement>('.fn-slot-tile');
+
+      const emoteCapsule = target?.closest<HTMLElement>('.fn-slot-tile[data-emote-slot-index]');
+      if (emoteCapsule && draggedEmoteId !== null) {
+        event.preventDefault();
+        emoteCapsule.classList.remove('drag-over-target');
+
+        const targetSlotIndex = Number(emoteCapsule.getAttribute('data-emote-slot-index'));
+        if (Number.isNaN(targetSlotIndex)) return;
+
+        const currentSlotIds: (string | null)[] = [...state.equippedEmoteSlots];
+        if (draggedFromEmoteSlotIndex !== null) {
+          const temp = currentSlotIds[targetSlotIndex];
+          currentSlotIds[targetSlotIndex] = draggedEmoteId;
+          currentSlotIds[draggedFromEmoteSlotIndex] = temp;
+        } else {
+          const oldIndex = currentSlotIds.indexOf(draggedEmoteId);
+          if (oldIndex !== -1) {
+            currentSlotIds[oldIndex] = null;
+          }
+          currentSlotIds[targetSlotIndex] = draggedEmoteId;
+        }
+
+        void saveEmoteSlotsToServer(currentSlotIds);
+        return;
+      }
+
+      const capsule = target?.closest<HTMLElement>('.fn-slot-tile[data-slot-index]');
       if (!capsule) return;
 
       event.preventDefault();

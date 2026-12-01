@@ -136,7 +136,7 @@ export function drawCharacter(
   const resolvedHunterSprites = hunterSprites instanceof Map
     ? (hunterSprites.get(getHunterSkinFolder(skinId)) ?? hunterSprites.get('Hunter'))
     : hunterSprites;
-  const drewHunter = Boolean(hunterAnim && resolvedHunterSprites && drawHunterSprite(ctx, resolvedHunterSprites, hunterAnim, posX, posY, radius, Date.now(), emoteImages));
+  const drewHunter = Boolean(hunterAnim && resolvedHunterSprites && drawHunterSprite(ctx, resolvedHunterSprites, hunterAnim, posX, posY, radius, Date.now(), emoteImages, skinId));
   if (drewHunter) {
     // Sprite Chasseur animé dessiné
   } else if (propImg && propImg.complete && propImg.naturalWidth > 0) {

@@ -2,7 +2,9 @@ import { switchView } from './viewManager';
 import { networkManager } from '../network/networkManager';
 import { EmoteWheel } from '../game/ui/EmoteWheel';
 import { TransformationWheel } from '../game/ui/TransformationWheel';
-import { DEFAULT_HUNTER_EMOTES, DEFAULT_PROPS, MessageType, type PropDefinition } from '@prop-hunt/shared';
+import { DEFAULT_HUNTER_EMOTES, DEFAULT_PROPS, MessageType, type HunterEmoteDefinition, type PropDefinition } from '@prop-hunt/shared';
+import { getSession } from '../services/authService';
+import { fetchLockerOverview } from '../services/lockerService';
 import { createGameState, VISION_RADIUS, type GameState } from '../game/state';
 import { loadAllHunterSkinSprites, loadDroneImages, loadEmoteImages, loadPropImages, loadWeaponImages } from '../game/assets';
 import { musicManager } from '../audio/MusicManager';
@@ -93,6 +95,7 @@ export function initGame(): void {
   const emoteWheel = new EmoteWheel({
     emotesList: DEFAULT_HUNTER_EMOTES,
     emoteImages,
+    getSkinId: () => state.player.skinId,
     onSelectEmote: (emote) => {
       if (!networkManager.localPlayerId) return;
       hunterAnimator.playEmote(networkManager.localPlayerId, emote.id);
@@ -102,6 +105,27 @@ export function initGame(): void {
       });
     }
   });
+
+  if (getSession()) {
+    void fetchLockerOverview()
+      .then((overview) => {
+        if (!overview?.success) return;
+        if (state.player.skinId === undefined && overview.activeClassId) {
+          state.player.skinId = overview.activeClassId;
+        }
+        if (Array.isArray(overview.equippedEmoteSlots)) {
+          const equipped = overview.equippedEmoteSlots
+            .map((id) => DEFAULT_HUNTER_EMOTES.find((e) => e.id === id))
+            .filter((e): e is HunterEmoteDefinition => Boolean(e));
+          if (equipped.length > 0) {
+            emoteWheel.setItems(equipped);
+          }
+        }
+      })
+      .catch(() => {
+        // Repli silencieux sur les 6 emotes par défaut
+      });
+  }
   const weapons = new WeaponController(state, canvas, document.getElementById('weapon-hud'), weaponImages, droneImages);
   const roundHud = new RoundHud();
   const minimap = new MinimapController(state, map);

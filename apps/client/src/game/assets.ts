@@ -1,4 +1,4 @@
-import { DEFAULT_HUNTER_EMOTES, DEFAULT_PROPS, WEAPON_ORDER, WEAPONS, type WeaponType } from '@prop-hunt/shared';
+import { DEFAULT_HUNTER_EMOTES, DEFAULT_PROPS, getHunterEmoteAssetPath, WEAPON_ORDER, WEAPONS, type WeaponType } from '@prop-hunt/shared';
 import { HUNTER_SPRITE_SPECS } from './render/hunterSpriteSpecs';
 
 function loadImage(src: string): HTMLImageElement {
@@ -67,13 +67,18 @@ export function loadAllHunterSkinSprites(): Map<string, HunterSprites> {
   return skins;
 }
 
-/** Précharge les sprite sheets d'emotes des Chasseurs, indexées par assetPath */
+/** Précharge les sprite sheets d'emotes des Chasseurs (base + skins), indexées par assetPath */
 export function loadEmoteImages(): Map<string, HTMLImageElement> {
   const emoteImages = new Map<string, HTMLImageElement>();
+  const skinIds = [1, 3, 4];
   DEFAULT_HUNTER_EMOTES.forEach(e => {
-    if (e.assetPath && !emoteImages.has(e.assetPath)) {
-      emoteImages.set(e.assetPath, loadImage(e.assetPath));
-    }
+    if (!e.assetPath) return;
+    skinIds.forEach(skinId => {
+      const path = getHunterEmoteAssetPath(e.assetPath, skinId);
+      if (!emoteImages.has(path)) {
+        emoteImages.set(path, loadImage(path));
+      }
+    });
   });
   return emoteImages;
 }

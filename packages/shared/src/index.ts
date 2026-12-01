@@ -85,7 +85,7 @@ export interface BasePlayer {
   health: number;
   maxHealth?: number;
   lastHitTimestamp?: number; // Timestamp du dernier hit reçu
-  skinId?: number; // ID de la tenue sélectionnée dans le Casier (1 = Hunter, 3 = Black_Hunter)
+  skinId?: number; // ID de la tenue sélectionnée dans le Casier (1 = Hunter, 3 = Black_Hunter, 4 = Cowboy_Hunter)
 }
 
 /** Retourne le dossier d'assets du Chasseur correspondant à l'ID de tenue */
@@ -93,6 +93,13 @@ export function getHunterSkinFolder(skinId?: number): string {
   if (skinId === 3) return 'Black_Hunter';
   if (skinId === 4) return 'Cowboy_Hunter';
   return 'Hunter';
+}
+
+/** Retourne le chemin d'assets d'une émote adapté au skin donné (avec repli sur le dossier de base /assets/emotes/) */
+export function getHunterEmoteAssetPath(baseAssetPath: string, skinId?: number): string {
+  const folder = getHunterSkinFolder(skinId);
+  if (folder === 'Hunter') return baseAssetPath;
+  return baseAssetPath.replace('/assets/emotes/', `/assets/characters/${folder}/emotes/`);
 }
 
 export interface PropVariant {
@@ -797,6 +804,7 @@ export interface LockerOverviewResponse {
   success: boolean;
   balance: number;
   equippedTauntSlots: (EquippedTauntSlot | null)[]; // 5 emplacements
+  equippedEmoteSlots?: (string | null)[]; // 6 emplacements (IDs d'émotes)
   ownedTaunts: ShopItem[];
   ownedClasses: ShopItem[];
   activeClassId: number;
@@ -807,6 +815,10 @@ export interface UpdateTauntSlotsPayload {
   slots: (number | null)[]; // Tableau de 5 éléments (ID de taunt ou null)
 }
 
+export interface UpdateEmoteSlotsPayload {
+  slots: (string | null)[]; // Tableau de 6 éléments (ID d'émote ou null)
+}
+
 export interface SelectSeekerClassPayload {
   classId: number;
 }
@@ -815,6 +827,7 @@ export interface LockerActionResponse {
   success: boolean;
   message: string;
   equippedTauntSlots?: (EquippedTauntSlot | null)[];
+  equippedEmoteSlots?: (string | null)[];
   activeClassId?: number;
   errors?: unknown[];
 }

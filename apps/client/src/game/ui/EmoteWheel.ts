@@ -1,9 +1,11 @@
-import { type HunterEmoteDefinition } from '@prop-hunt/shared';
+import { getHunterEmoteAssetPath, type HunterEmoteDefinition } from '@prop-hunt/shared';
+import { isImageReady } from '../assets';
 import { RadialMenu } from './RadialMenu';
 
 export interface EmoteWheelConfig {
   emotesList: HunterEmoteDefinition[];
   emoteImages: Map<string, HTMLImageElement>;
+  getSkinId?: () => number | undefined;
   onSelectEmote: (emote: HunterEmoteDefinition) => void;
 }
 
@@ -21,10 +23,12 @@ export class EmoteWheel extends RadialMenu<HunterEmoteDefinition> {
       getItemDisplay: (emote) => {
         const col = emote.previewFrame % emote.cols;
         const row = Math.floor(emote.previewFrame / emote.cols);
+        const skinPath = getHunterEmoteAssetPath(emote.assetPath, config.getSkinId?.());
+        const iconPath = isImageReady(config.emoteImages.get(skinPath)) ? skinPath : emote.assetPath;
         return {
           id: emote.id,
           name: emote.name,
-          iconPath: emote.assetPath,
+          iconPath,
           sourceRect: {
             sx: col * emote.frameWidth,
             sy: row * emote.frameHeight,

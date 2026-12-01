@@ -220,10 +220,35 @@
   gap: 0.8rem;
 }
 
+.fn-wheel-grid-6 {
+  grid-template-columns: repeat(6, 1fr);
+}
+
+@media (max-width: 720px) {
+  .fn-wheel-grid-6 {
+    grid-template-columns: repeat(3, 1fr);
+  }
+}
+
 @media (max-width: 600px) {
   .fn-wheel-grid {
     grid-template-columns: repeat(3, 1fr);
   }
+}
+
+.fn-slot-emote-wrap {
+  width: 44px;
+  height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.fn-slot-emote-wrap .fn-emote-sheet-crop {
+  width: 44px;
+  height: 44px;
+  background-repeat: no-repeat;
+  image-rendering: pixelated;
 }
 
 .fn-slot-tile {

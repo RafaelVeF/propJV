@@ -1,5 +1,6 @@
 import {
   DEFAULT_HUNTER_EMOTES,
+  getHunterEmoteAssetPath,
   getHunterSkinFolder,
   type HunterEmoteDefinition
 } from '@prop-hunt/shared';
@@ -69,9 +70,15 @@ export class CharacterPodium {
       });
     });
 
-    // Pré-chargement des émotes
+    // Pré-chargement des émotes pour chaque skin disponible (base + Black_Hunter + Cowboy_Hunter)
+    const skinIds = [1, 3, 4];
     DEFAULT_HUNTER_EMOTES.forEach((emote) => {
-      this.emoteSheets.set(emote.id, loadSprite(emote.assetPath));
+      skinIds.forEach((skinId) => {
+        const path = getHunterEmoteAssetPath(emote.assetPath, skinId);
+        if (!this.emoteSheets.has(path)) {
+          this.emoteSheets.set(path, loadSprite(path));
+        }
+      });
     });
 
     this.resizeCanvas();
@@ -319,7 +326,11 @@ export class CharacterPodium {
 
     // 1. CAS A : Le personnage joue une émote (ex: Danse, Aura, Démon...)
     if (this.activeEmoteDef) {
-      const emoteImg = this.emoteSheets.get(this.activeEmoteDef.id);
+      const skinEmotePath = getHunterEmoteAssetPath(this.activeEmoteDef.assetPath, this.classId);
+      const skinEmoteImg = this.emoteSheets.get(skinEmotePath);
+      const emoteImg = isImageReady(skinEmoteImg)
+        ? skinEmoteImg
+        : this.emoteSheets.get(this.activeEmoteDef.assetPath);
       if (isImageReady(emoteImg)) {
         const emoteElapsed = performance.now() - this.emoteStartTime;
         const fps = this.activeEmoteDef.fps ?? 10;

@@ -50,6 +50,7 @@ interface ClassRow extends RowDataPacket {
 
 interface UserBalanceRow extends RowDataPacket {
   currency_balance: number;
+  admin_flag?: number | boolean;
 }
 
 interface OwnedItemCheckRow extends RowDataPacket {
@@ -73,12 +74,15 @@ router.get('/', requireAuth, async (req: AuthRequest, res: Response): Promise<vo
       return;
     }
 
-    // 1. Solde du joueur
+    // 1. Solde et statut admin du joueur
     const [balanceRows] = await pool.query<UserBalanceRow[]>(
-      `SELECT currency_balance FROM users WHERE user_id = ? LIMIT 1`,
+      `SELECT currency_balance, admin_flag FROM users WHERE user_id = ? LIMIT 1`,
       [userId]
     );
     const balance = Number(balanceRows[0]?.currency_balance ?? 0);
+    const isAdmin = Boolean(
+      Number(balanceRows[0]?.admin_flag) === 1 || balanceRows[0]?.admin_flag === true
+    );
 
     // 2. Catalogue des Taunts avec statut d'acquisition
     const [tauntRows] = await pool.query<TauntRow[]>(
@@ -125,14 +129,14 @@ router.get('/', requireAuth, async (req: AuthRequest, res: Response): Promise<vo
         sc.asset_path,
         COALESCE(sct.display_name, sc.internal_name) AS display_name,
         sct.description,
-        CASE WHEN usc.user_seeker_class_id IS NOT NULL OR sc.is_default = 1 THEN 1 ELSE 0 END AS is_owned
+        CASE WHEN usc.user_seeker_class_id IS NOT NULL OR sc.is_default = 1 OR ? = 1 THEN 1 ELSE 0 END AS is_owned
        FROM seeker_classes sc
        LEFT JOIN seeker_classes_translations sct 
          ON sc.seeker_class_id = sct.seeker_class_id AND sct.language_id = 2
        LEFT JOIN users_seeker_classes usc 
          ON sc.seeker_class_id = usc.seeker_class_id AND usc.user_id = ?
        ORDER BY sc.price ASC, sc.seeker_class_id ASC`,
-      [userId]
+      [isAdmin ? 1 : 0, userId]
     );
 
     const classItems: ShopItem[] = classRows.map((c) => ({
@@ -215,7 +219,7 @@ router.post('/buy', requireAuth, async (req: AuthRequest, res: Response): Promis
 
     // 1. Verrouillage et lecture du solde joueur
     const [userRows] = await connection.query<UserBalanceRow[]>(
-      `SELECT currency_balance FROM users WHERE user_id = ? FOR UPDATE`,
+      `SELECT currency_balance, admin_flag FROM users WHERE user_id = ? FOR UPDATE`,
       [userId]
     );
 
@@ -226,6 +230,9 @@ router.post('/buy', requireAuth, async (req: AuthRequest, res: Response): Promis
     }
 
     const currentBalance = Number(userRows[0].currency_balance);
+    const isAdmin = Boolean(
+      Number(userRows[0].admin_flag) === 1 || userRows[0].admin_flag === true
+    );
 
     // 2. Vérification que l'article n'est pas déjà possédé
     if (category === 'TAUNT') {
@@ -293,6 +300,12 @@ router.post('/buy', requireAuth, async (req: AuthRequest, res: Response): Promis
     }
 
     if (category === 'SEEKER_CLASS') {
+      if (isAdmin) {
+        await connection.rollback();
+        res.status(400).json({ success: false, message: 'Vous possédez déjà cette classe de chasseur.' });
+        return;
+      }
+
       const [ownedRows] = await connection.query<OwnedItemCheckRow[]>(
         `SELECT user_seeker_class_id AS id FROM users_seeker_classes WHERE user_id = ? AND seeker_class_id = ? LIMIT 1`,
         [userId, itemId]
