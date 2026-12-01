@@ -35,3 +35,8 @@ Thumbs.db
 *.db
 
 .vs/
+# Rapports de partie en attente (serveur de jeu, API indisponible)
+apps/game-server/data/
+
+# Sauvegardes locales
+backups/

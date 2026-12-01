@@ -1,11 +1,10 @@
 import { WebSocketServer, WebSocket } from 'ws';
-import type { IncomingMessage } from 'http';
+import http from 'node:http';
 import { randomBytes, randomInt, randomUUID } from 'node:crypto';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'node:url';
 import dotenv from 'dotenv';
-import jwt from 'jsonwebtoken';
 import {
     MessageType,
     PlayerRole,
@@ -70,7 +69,7 @@ import { handleChatMessage } from './systems/chat.js';
 import { updatePlayerPosition } from './systems/movement.js';
 import { findFittingVariant } from './systems/propFit.js';
 import { parseTiledCollisions } from './utils/mapLoader.js';
-import { resolvePlayerName } from './utils/playerIdentity.js';
+import { makeGuestNameUnique, resolvePlayerName, sanitizeGuestName } from './utils/playerIdentity.js';
 import { fetchAuthenticatedPlayerIdentity } from './services/playerIdentityService.js';
 import { GAME_CONFIG } from './config/game.js';
 import { RoundManager } from './RoundManager.js';
@@ -93,24 +92,27 @@ import {
 import {
     sendServerHeartbeat,
     sendServerLog,
-    sendMatchReport
+    sendMatchReport,
+    flushPendingReports,
+    isRegisteredUsername
 } from './services/internalApiClient.js';
+import { isOriginAllowed, parseAllowedOrigins } from './utils/wsSecurity.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 dotenv.config({ path: path.resolve(__dirname, '../.env') });
 dotenv.config();
 
-// Chargement de secours des variables d'environnement depuis apps/api-master/.env si absent
-if (!process.env.JWT_SECRET?.trim() || !process.env.INTERNAL_API_SECRET?.trim()) {
+// Chargement de secours des variables d'environnement depuis apps/api-master/.env si absent (développement local)
+if (!process.env.INTERNAL_API_SECRET?.trim()) {
     dotenv.config({ path: path.resolve(__dirname, '../../api-master/.env') });
 }
 
-if (!process.env.JWT_SECRET?.trim()) {
-    console.warn('[GameServer] ATTENTION : JWT_SECRET manquant — utilisation de la clé de développement.');
-}
-if (!process.env.INTERNAL_API_SECRET?.trim()) {
-    console.warn('[GameServer] ATTENTION : INTERNAL_API_SECRET manquant — utilisation du secret de développement.');
+// Le serveur de jeu n'a plus besoin de JWT_SECRET : il ne vérifie plus les jetons lui-même,
+// il demande à l'API qui lit la session en base. Seul le secret interne reste obligatoire.
+if ((process.env.INTERNAL_API_SECRET?.trim().length ?? 0) < 32) {
+    console.error('[GameServer] INTERNAL_API_SECRET manquant ou trop court (32 caractères minimum). Arrêt.');
+    process.exit(1);
 }
 
 const SERVER_PORT = Number(process.env.PORT) || 8080;
@@ -121,8 +123,46 @@ const SERVER_HOST = process.env.SERVER_HOST?.trim() || 'localhost';
 const CURRENT_MAP = DEFAULT_MAP_ID;
 const MAX_PLAYERS = 32;
 
-const wss = new WebSocketServer({ port: SERVER_PORT });
-console.log(`[GameServer] Serveur WebSocket (${SERVER_ID}) démarré sur le port ${SERVER_PORT}`);
+/** Taille maximale d'un message WebSocket (le plus gros message client fait quelques centaines d'octets) */
+const WS_MAX_PAYLOAD_BYTES = 64 * 1024;
+/** Origines web autorisées à ouvrir une connexion (ex. https://propjv.exemple.fr). Vide = toutes, avec un avertissement. */
+const WS_ALLOWED_ORIGINS = parseAllowedOrigins(process.env.WS_ALLOWED_ORIGINS);
+if (WS_ALLOWED_ORIGINS.length === 0) {
+    console.warn('[GameServer] WS_ALLOWED_ORIGINS non défini : toutes les origines sont acceptées (à définir en production).');
+}
+
+// Serveur HTTP partagé : /health pour la supervision, et le WebSocket du jeu sur le même port
+const httpServer = http.createServer((req, res) => {
+    if (req.method === 'GET' && req.url?.split('?')[0] === '/health') {
+        let activeMatches = 0;
+        rooms.forEach((room) => {
+            const phase = room.roundManager.getPhase();
+            if (phase === GamePhase.HIDING || phase === GamePhase.HUNTING) activeMatches += 1;
+        });
+        res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+        res.end(JSON.stringify({
+            status: 'ok',
+            service: 'game-server',
+            serverId: SERVER_ID,
+            players: clients.size,
+            rooms: rooms.size,
+            activeMatches,
+            uptimeSec: Math.round(process.uptime())
+        }));
+        return;
+    }
+    res.writeHead(426, { 'Content-Type': 'text/plain' });
+    res.end('Connexion WebSocket attendue.');
+});
+
+const wss = new WebSocketServer({
+    server: httpServer,
+    maxPayload: WS_MAX_PAYLOAD_BYTES,
+    verifyClient: (info: { origin?: string }) => isOriginAllowed(info.origin, WS_ALLOWED_ORIGINS)
+});
+httpServer.listen(SERVER_PORT, () => {
+    console.log(`[GameServer] Serveur WebSocket (${SERVER_ID}) démarré sur le port ${SERVER_PORT} (supervision : /health)`);
+});
 
 // Suivi des clients connectés (ID attribué dès la connexion, mais sans salon par défaut)
 const clients = new Map<WebSocket, string>();            // ws -> playerId
@@ -131,41 +171,20 @@ const clientNames = new Map<string, string>();           // playerId -> name
 const clientUserIds = new Map<string, number | null>();  // playerId -> userId SQL (null si invité)
 const lastSpeedAnomalyLog = new Map<string, number>();   // playerId -> timestamp dernier log WARN
 
-function verifyJwtToken(token?: string | null): { userId: number | null; username?: string } {
-    const cleanToken = token?.trim();
-    if (!cleanToken) {
-        return { userId: null };
-    }
-    const secret = process.env.JWT_SECRET?.trim() || 'eb87932377e0db151189a28bdf5284890d49de40afe8bbd87f1a2337e0390c320cbe92f272552ad41892181b7ded78f59ccda4b00c6ffb7edc3b11a421d6dd02';
-    try {
-        const decoded = jwt.verify(cleanToken, secret) as { userId?: unknown; username?: unknown };
-        const parsedId = Number(decoded?.userId);
-        const userId = Number.isInteger(parsedId) && parsedId > 0 ? parsedId : null;
-        const username = typeof decoded?.username === 'string' && decoded.username.trim()
-            ? decoded.username.trim()
-            : undefined;
-        return { userId, username };
-    } catch (error) {
-        console.warn(
-            '[GameServer] Échec vérification JWT :',
-            error instanceof Error ? error.message : String(error)
-        );
-        return { userId: null };
-    }
-}
-
+/**
+ * Identité d'un joueur : demandée à l'API, qui retrouve la session en base.
+ * Le serveur de jeu ne lit jamais le contenu du jeton lui-même. Si l'API ne
+ * répond pas, le joueur est traité en invité (pas de stats, pas de pièces) :
+ * on ne fait jamais confiance à un jeton non vérifié par la base.
+ */
 async function resolvePlayerAuth(token?: string | null): Promise<{ userId: number | null; username?: string }> {
-    const signedIdentity = verifyJwtToken(token);
-    if (!token?.trim()) return signedIdentity;
+    if (typeof token !== 'string' || !token.trim()) return { userId: null };
 
     const apiOrigin = process.env.API_ORIGIN?.trim()
         || process.env.API_MASTER_URL?.trim()
         || 'http://localhost:3000';
     const databaseIdentity = await fetchAuthenticatedPlayerIdentity(token, apiOrigin);
-    if (databaseIdentity) return databaseIdentity;
-
-    // Keep valid local JWT support when api-master is temporarily unavailable.
-    return signedIdentity;
+    return databaseIdentity ?? { userId: null };
 }
 
 async function refreshClientIdentity(playerId: string, token?: string | null): Promise<void> {
@@ -1195,6 +1214,21 @@ function endRoomMatch(room: GameRoom): boolean {
     return false;
 }
 
+/**
+ * Nom d'un invité : caractères autorisés uniquement, et jamais le nom d'un compte
+ * inscrit ni celui d'un autre joueur du salon (usurpation).
+ * Renvoie undefined pour un joueur connecté (son nom vient de la base).
+ */
+async function resolveGuestName(playerId: string, room: GameRoom, requested: unknown): Promise<string | undefined> {
+    if (clientUserIds.get(playerId) != null) return undefined;
+    const clean = sanitizeGuestName(requested);
+    if (!clean) return undefined;
+    const namesInRoom = Array.from(room.players.values())
+        .filter(p => p.id !== playerId)
+        .map(p => p.name);
+    return makeGuestNameUnique(clean, namesInRoom, await isRegisteredUsername(clean));
+}
+
 function joinRoom(ws: WebSocket, playerId: string, room: GameRoom, customName?: string): void {
     leaveCurrentRoom(ws, playerId);
 
@@ -1318,27 +1352,24 @@ for (const { id, name } of PLAYABLE_MAPS) {
     }
 }
 
-wss.on('connection', (ws, req: IncomingMessage) => {
+wss.on('connection', (ws) => {
     const playerId = randomUUID();
-    let initialToken: string | null = null;
-    if (req.url) {
-        try {
-            const parsedUrl = new URL(req.url, 'http://localhost');
-            initialToken = parsedUrl.searchParams.get('token');
-        } catch {
-            initialToken = null;
-        }
-    }
-
-    const authInfo = verifyJwtToken(initialToken);
-    const defaultName = authInfo.username || `Player_${playerId.substring(0, 4)}`;
+    // Le jeton n'est plus passé dans l'URL (il finissait dans les journaux nginx) :
+    // il arrive dans CREATE_ROOM / JOIN_ROOM et l'API le vérifie en base.
+    const defaultName = `Player_${playerId.substring(0, 4)}`;
     console.log(
-        `[GameServer] Nouveau client connecté (ID: ${playerId}, userId: ${authInfo.userId ?? 'invité'}, en attente de salon)`
+        `[GameServer] Nouveau client connecté (ID: ${playerId}, en attente de salon)`
     );
 
     clients.set(ws, playerId);
     clientNames.set(playerId, defaultName);
-    clientUserIds.set(playerId, authInfo.userId);
+    clientUserIds.set(playerId, null);
+
+    // Sans ce gestionnaire, une trame invalide ou trop grosse (maxPayload) ferait planter
+    // tout le serveur : la bibliothèque ws émet alors un événement 'error' non intercepté.
+    ws.on('error', (error) => {
+        console.warn(`[GameServer] Connexion ${playerId} fermée sur erreur : ${error.message}`);
+    });
 
     const defaultProp = DEFAULT_PROPS[0];
     const welcomePlayer: Player = {
@@ -1370,7 +1401,7 @@ wss.on('connection', (ws, req: IncomingMessage) => {
                 const payload = (message.payload || {}) as CreateRoomPayload & { token?: string | null };
                 await refreshClientIdentity(playerId, payload.token);
                 const room = createRoom(Boolean(payload.isFreeplay));
-                joinRoom(ws, playerId, room, payload.playerName);
+                joinRoom(ws, playerId, room, await resolveGuestName(playerId, room, payload.playerName));
                 return;
             }
 
@@ -1400,7 +1431,7 @@ wss.on('connection', (ws, req: IncomingMessage) => {
                     } satisfies NetworkMessage));
                     return;
                 }
-                joinRoom(ws, playerId, targetRoom, payload.playerName);
+                joinRoom(ws, playerId, targetRoom, await resolveGuestName(playerId, targetRoom, payload.playerName));
                 return;
             }
 
@@ -1681,7 +1712,22 @@ wss.on('connection', (ws, req: IncomingMessage) => {
                         kickTarget: (targetId, kickerName) =>
                             kickPlayerFromRoom(room, targetId, `Vous avez été expulsé par ${kickerName}.`),
                         adjustTime: (deltaSeconds) => room.roundManager.adjustTime(deltaSeconds),
-                        endMatch: () => endRoomMatch(room)
+                        endMatch: () => endRoomMatch(room),
+                        onCheatCommand: (commandName) => {
+                            if (room.isFreeplay || !room.telemetryTracker.isActive() || room.telemetryTracker.isUnranked()) return;
+                            room.telemetryTracker.markUnranked();
+                            broadcastToRoom(room.key, {
+                                type: MessageType.CHAT_MESSAGE,
+                                payload: {
+                                    id: `${Date.now()}-unranked`,
+                                    senderId: 'system',
+                                    senderName: 'Système',
+                                    text: `Commande /${commandName} utilisée par l'hôte : cette partie ne compte pas pour les statistiques ni les pièces.`,
+                                    timestamp: Date.now(),
+                                    isSystem: true
+                                }
+                            });
+                        }
                     });
                     break;
                 }
@@ -1828,3 +1874,13 @@ void sendServerLog({
 });
 emitHeartbeat();
 setInterval(emitHeartbeat, 8000);
+
+// Renvoi des rapports de partie restés en attente (API indisponible au moment de la fin de partie)
+async function retryPendingReports(): Promise<void> {
+    const remaining = await flushPendingReports();
+    if (remaining > 0) {
+        console.warn(`[GameServer] ${remaining} rapport(s) de partie toujours en attente de l'API.`);
+    }
+}
+void retryPendingReports();
+setInterval(() => void retryPendingReports(), 60_000);

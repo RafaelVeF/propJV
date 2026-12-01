@@ -6,6 +6,7 @@ import {
 } from '../services/achievementsService';
 import { getSession, onAuthChange, fetchCurrentUser } from '../services/authService';
 import type { AchievementItem, AchievementCategory } from '@prop-hunt/shared';
+import { escapeHtml } from '../utils/html';
 
 export interface AchievementCategoryTab {
   id: AchievementCategory;
@@ -439,7 +440,7 @@ function updateAchievementsView(): void {
       grid.innerHTML = `
         <div class="achievements-error-box">
           <span class="error-icon">⚠️</span>
-          <p>${errorMessage}</p>
+          <p>${escapeHtml(errorMessage)}</p>
           <button class="btn retry-btn" id="btn-ach-retry">RÉESSAYER</button>
         </div>
       `;
