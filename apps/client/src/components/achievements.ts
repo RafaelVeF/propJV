@@ -644,7 +644,17 @@ export function initAchievements(): void {
 
   // Navigation retour au menu principal
   if (btnBackTop) {
-    btnBackTop.addEventListener('click', () => switchView(viewAchievements, viewMain));
+    btnBackTop.addEventListener('click', () => {
+      if (viewAchievements?.classList.contains('lobby-achievements-overlay')) {
+        viewAchievements.classList.remove('active');
+        setTimeout(() => {
+          viewAchievements.classList.add('hidden');
+          viewAchievements.classList.remove('lobby-achievements-overlay');
+        }, 250);
+        return;
+      }
+      switchView(viewAchievements, viewMain);
+    });
   }
 
   // Clic sur l'icône succès dans le menu principal

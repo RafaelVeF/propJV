@@ -383,6 +383,7 @@ export class ChatManager {
   private updateUnreadBadge(): void {
     if (!this.unreadBadge) return;
     this.unreadBadge.style.display = this.unreadCount > 0 ? 'block' : 'none';
+    this.unreadBadge.textContent = this.unreadCount > 9 ? '9+' : String(this.unreadCount);
   }
 
   private renderMessages(): void {
