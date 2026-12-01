@@ -757,7 +757,7 @@ export function initLobby(): void {
           ${statusIcon}
           ${kickHtml}
         </div>
-        <canvas class="lobby-avatar-canvas" width="192" height="192" data-facing="${facing}"></canvas>
+        <canvas class="lobby-avatar-canvas" width="256" height="256" data-facing="${facing}"></canvas>
         <div class="lobby-pedestal"></div>
       </div>
     `;
