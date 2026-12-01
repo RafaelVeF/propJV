@@ -185,6 +185,9 @@ function computeSunBeamParams(elapsedSec: number, nightFactor: number): {
     lengthPx: number;
     spreadFactor: number;
     color: RgbColor;
+    /** Direction des rayons du soleil au sol (vers où partent les ombres), vecteur unitaire */
+    lightX: number;
+    lightY: number;
 } {
     const visibility = Math.max(0, 1 - nightFactor * 1.15);
     const t = ((elapsedSec % CYCLE_DURATION_SEC) + CYCLE_DURATION_SEC) % CYCLE_DURATION_SEC;
@@ -205,7 +208,26 @@ function computeSunBeamParams(elapsedSec: number, nightFactor: number): {
         lowSun
     );
 
-    return { visibility, lengthPx, spreadFactor, color };
+    // Le soleil tourne : à l'est le matin (rayons vers l'ouest), au nord à midi (rayons vers le sud),
+    // à l'ouest le soir (rayons vers l'est). Temps signé depuis midi, continu au passage aube -> jour.
+    const half = CYCLE_DURATION_SEC / 2;
+    const fromNoon = ((t - midday + half) % CYCLE_DURATION_SEC + CYCLE_DURATION_SEC) % CYCLE_DURATION_SEC - half;
+    // Plein est (-80°) au lever, plein ouest (+80°) au coucher ; le jour visible dure ~45 s de part et d'autre de midi
+    const azimuth = Math.max(-1, Math.min(1, fromNoon / 45)) * (Math.PI * 0.44);
+    return { visibility, lengthPx, spreadFactor, color, lightX: Math.sin(azimuth), lightY: Math.cos(azimuth) };
+}
+
+/**
+ * Soleil direct par une fenêtre : 1 si le soleil est en face, 0 s'il est de côté ou derrière (la fenêtre
+ * ne reçoit alors que la lumière du ciel, sans faisceau). `skew` : décalage latéral du faisceau par
+ * pixel parcouru (le faisceau penche avec le soleil).
+ */
+function windowSun(beam: WindowBeam, sun: ReturnType<typeof computeSunBeamParams>): { direct: number; skew: number } {
+    const facing = beam.dx * sun.lightX + beam.dy * sun.lightY;
+    const lateral = beam.px * sun.lightX + beam.py * sun.lightY;
+    const direct = Math.min(1, Math.max(0, facing) * 1.5);
+    const skew = facing > 0.05 ? Math.max(-0.9, Math.min(0.9, lateral / facing)) : 0;
+    return { direct, skew };
 }
 
 /**
@@ -624,6 +646,106 @@ function softenLightMap(px: LightPixels): void {
     }
 }
 
+/** Fenêtres de façade générées : largeur, espacement (en cases) et réglages de lumière */
+const FACADE_WINDOW_TILES = 2;
+const FACADE_WINDOW_SPACING = 4;
+const FACADE_WINDOW_COLOR = { r: 215, g: 236, b: 255 };
+// Plus faible que les fenêtres dessinées : elles sont proches les unes des autres et leurs lumières se cumulent
+const FACADE_WINDOW_INTENSITY = 0.45;
+const FACADE_WINDOW_RADIUS = 165;
+
+/**
+ * Fenêtres des façades est, ouest et sud du bâtiment. La vue de dessus ne montre que les fenêtres des
+ * murs nord ; on considère que les murs extérieurs des 3 autres côtés en ont aussi. Un mur est
+ * extérieur quand, de la pièce jusqu'au bord de la carte, il n'y a que du mur. Une fenêtre de
+ * FACADE_WINDOW_TILES cases est placée toutes les FACADE_WINDOW_SPACING cases le long de ces murs.
+ */
+function generateFacadeWindows(grid: LightWallGrid, existing: LightSource[]): LightSource[] {
+    const solid = (c: number, r: number) =>
+        c < 0 || r < 0 || c >= grid.width || r >= grid.height || grid.solid[r * grid.width + c] === 1;
+    const exterior = (c: number, r: number, dc: number, dr: number): boolean => {
+        let cc = c + dc;
+        let rr = r + dr;
+        if (!solid(cc, rr)) return false;
+        while (cc >= 0 && rr >= 0 && cc < grid.width && rr < grid.height) {
+            if (!solid(cc, rr)) return false;
+            cc += dc;
+            rr += dr;
+        }
+        return true;
+    };
+    const tw = grid.tileW;
+    const th = grid.tileH;
+    const thickness = 8;
+    const out: LightSource[] = [];
+    const nearExisting = (x: number, y: number) =>
+        existing.some(s => s.kind === 'window' && Math.abs(s.x - x) < tw * 1.5 && Math.abs(s.y - y) < th * 1.5);
+
+    // Parcourt les rangées de cases libres collées à un mur extérieur dans la direction (dc, dr),
+    // puis place une fenêtre toutes les FACADE_WINDOW_SPACING cases sur chaque rangée.
+    const sides: Array<{ dc: number; dr: number; dir: WindowDir }> = [
+        { dc: 1, dr: 0, dir: 'west' },  // mur est : la lumière entre vers l'ouest
+        { dc: -1, dr: 0, dir: 'east' }, // mur ouest : la lumière entre vers l'est
+        { dc: 0, dr: 1, dir: 'north' }  // mur sud : la lumière entre vers le nord
+    ];
+    for (const { dc, dr, dir } of sides) {
+        const vertical = dc !== 0; // mur est / ouest : rangée verticale
+        const outerCount = vertical ? grid.width : grid.height;
+        const innerCount = vertical ? grid.height : grid.width;
+        for (let a = 0; a < outerCount; a++) {
+            let runStart = -1;
+            for (let b = 0; b <= innerCount; b++) {
+                const c = vertical ? a : b;
+                const r = vertical ? b : a;
+                const ok = b < innerCount && !solid(c, r) && exterior(c, r, dc, dr);
+                if (ok && runStart === -1) runStart = b;
+                if (ok || runStart === -1) continue;
+                const length = b - runStart;
+                const count = Math.floor((length + FACADE_WINDOW_SPACING - FACADE_WINDOW_TILES) / FACADE_WINDOW_SPACING);
+                const used = count > 0 ? (count - 1) * FACADE_WINDOW_SPACING + FACADE_WINDOW_TILES : 0;
+                const first = runStart + Math.floor((length - used) / 2);
+                for (let k = 0; k < count; k++) {
+                    const center = (first + k * FACADE_WINDOW_SPACING + FACADE_WINDOW_TILES / 2);
+                    let x: number;
+                    let y: number;
+                    let width: number;
+                    let height: number;
+                    if (vertical) {
+                        // Bord intérieur du mur, côté pièce ; le faisceau part de ox = x + width * 0.35
+                        const edge = dc > 0 ? (a + 1) * tw : a * tw;
+                        width = thickness;
+                        height = FACADE_WINDOW_TILES * th;
+                        x = dc > 0 ? edge - 2 - width * 0.35 : edge + 2 + width * 0.35;
+                        x = dc > 0 ? Math.min(x, edge - 2) : Math.max(x, edge + 2);
+                        y = center * th;
+                    } else {
+                        const edge = (a + 1) * th;
+                        width = FACADE_WINDOW_TILES * tw;
+                        height = thickness;
+                        x = center * tw;
+                        y = edge - 2;
+                    }
+                    if (nearExisting(x, y)) continue;
+                    out.push({
+                        id: `facade_${dir}_${out.length}`,
+                        kind: 'window',
+                        x,
+                        y,
+                        width,
+                        height,
+                        radius: FACADE_WINDOW_RADIUS,
+                        color: FACADE_WINDOW_COLOR,
+                        intensity: FACADE_WINDOW_INTENSITY,
+                        dir
+                    });
+                }
+                runStart = -1;
+            }
+        }
+    }
+    return out;
+}
+
 export class LightingSystem {
     private readonly offscreen: HTMLCanvasElement;
     private readonly offCtx: CanvasRenderingContext2D;
@@ -647,6 +769,11 @@ export class LightingSystem {
     private elapsedSec = 0;
     /** Moment figé par l'hôte (/daytime), en secondes dans le cycle ; null = cycle normal */
     private frozenAt: number | null = null;
+    /** Vitesse du cycle (/timespeed) et décalage qui garde le cycle continu quand elle change */
+    private timeSpeed = 1;
+    private timeOffset = 0;
+    /** Dernier temps de manche reçu du serveur (secondes), null hors manche */
+    private lastServerElapsed: number | null = null;
     private hidingDuration = 30;
     private huntingDuration = 210;
     private enabled = true;
@@ -713,7 +840,10 @@ export class LightingSystem {
         wallGrid: LightWallGrid | null,
         blockers: LightBlocker[] = []
     ): void {
-        this.sources = sources;
+        // Façades est, ouest et sud : fenêtres non dessinées (vue de dessus) mais présentes. On les
+        // ajoute le long des murs extérieurs pour que le soleil y entre le matin et le soir.
+        this.sources = wallGrid ? [...sources, ...generateFacadeWindows(wallGrid, sources)] : sources;
+        sources = this.sources;
         this.wallGrid = wallGrid;
         this.windowBeams = [];
         this.beamDust = [];
@@ -793,6 +923,22 @@ export class LightingSystem {
         this.hidingDuration = hidingDuration > 0 ? hidingDuration : 30;
         this.huntingDuration = huntingDuration > 0 ? huntingDuration : 210;
         this.elapsedSec = this.frozenAt ?? 0;
+        this.timeOffset = 0;
+        this.lastServerElapsed = 0;
+    }
+
+    /**
+     * Vitesse du cycle jour/nuit (commande /timespeed de l'hôte). Le cycle reste calé sur le chrono
+     * de la manche (temps de manche x vitesse + décalage) : tous les joueurs voient la même heure.
+     * Le décalage est recalculé à chaque changement pour que l'heure continue sans sauter.
+     */
+    public setTimeSpeed(speed: number): void {
+        const next = Number.isFinite(speed) && speed > 0 ? speed : 1;
+        if (next === this.timeSpeed) return;
+        if (this.lastServerElapsed !== null) {
+            this.timeOffset = this.elapsedSec - this.lastServerElapsed * next;
+        }
+        this.timeSpeed = next;
     }
 
     /**
@@ -815,11 +961,15 @@ export class LightingSystem {
             serverElapsed = this.hidingDuration + Math.max(0, this.huntingDuration - timeRemaining);
         } else if (phase === GamePhase.LOBBY || phase === GamePhase.COUNTDOWN) {
             this.elapsedSec = 0;
+            this.timeOffset = 0;
+            this.lastServerElapsed = null;
             return;
         }
 
         if (serverElapsed === null) return;
-        const target = serverElapsed % CYCLE_DURATION_SEC;
+        this.lastServerElapsed = serverElapsed;
+        const scaled = serverElapsed * this.timeSpeed + this.timeOffset;
+        const target = ((scaled % CYCLE_DURATION_SEC) + CYCLE_DURATION_SEC) % CYCLE_DURATION_SEC;
         const diff = Math.abs(target - this.elapsedSec);
         if (diff > 0.6 && diff < CYCLE_DURATION_SEC - 0.6) {
             this.elapsedSec = target;
@@ -827,25 +977,42 @@ export class LightingSystem {
     }
 
     /**
-     * Ombre du jour (lumière du ciel par les fenêtres) : direction et longueur selon l'heure.
-     * Les fenêtres sont sur les murs nord : les ombres partent vers le sud, penchent vers l'ouest le
-     * matin et vers l'est le soir, et s'allongent quand le soleil est bas. null la nuit.
+     * Soleil du moment : direction des rayons au sol (vers où partent les ombres du soleil direct),
+     * longueur relative (0 à midi, 1 soleil bas) et force (0 la nuit). null la nuit.
      */
     public getSunShadow(): { ux: number; uy: number; length: number; strength: number } | null {
         const nightFactor = this.getNightFactor();
-        const strength = Math.max(0, 1 - nightFactor * 1.15);
-        if (strength <= 0.02) return null;
-        const t = ((this.elapsedSec % CYCLE_DURATION_SEC) + CYCLE_DURATION_SEC) % CYCLE_DURATION_SEC;
-        // Temps signé depuis midi, en tournant : négatif le matin (aube comprise), positif le soir,
-        // continu au passage aube -> jour (avant : l'ombre changeait de direction d'un coup)
-        const midday = (DAY_DURATION_SEC - TRANSITION_SEC) * 0.5;
-        const half = CYCLE_DURATION_SEC / 2;
-        const fromNoon = ((t - midday + half) % CYCLE_DURATION_SEC + CYCLE_DURATION_SEC) % CYCLE_DURATION_SEC - half;
-        const sideways = Math.max(-0.6, Math.min(0.6, (fromNoon / 60) * 0.6)); // -0.6 le matin -> +0.6 le soir
-        const norm = Math.hypot(sideways, 1);
-        const { lengthPx } = computeSunBeamParams(this.elapsedSec, nightFactor);
-        const lowSun = (lengthPx - 48) / 72; // 0 à midi, 1 au lever / coucher
-        return { ux: sideways / norm, uy: 1 / norm, length: lowSun, strength };
+        const sun = computeSunBeamParams(this.elapsedSec, nightFactor);
+        if (sun.visibility <= 0.02) return null;
+        return { ux: sun.lightX, uy: sun.lightY, length: (sun.lengthPx - 48) / 72, strength: sun.visibility };
+    }
+
+    /**
+     * Soleil direct au point (x, y) : 0 si le point n'est dans aucun faisceau de fenêtre, jusqu'à 1 au
+     * pied d'une fenêtre face au soleil. Sert aux ombres marquées du soleil direct.
+     */
+    public getDirectSunAt(x: number, y: number): number {
+        const nightFactor = this.getNightFactor();
+        const sun = computeSunBeamParams(this.elapsedSec, nightFactor);
+        if (sun.visibility <= 0.02) return 0;
+        let best = 0;
+        for (let i = 0; i < this.windowBeams.length; i++) {
+            const beam = this.windowBeams[i];
+            const rx = x - beam.ox;
+            const ry = y - beam.oy;
+            if (Math.abs(rx) > BEAM_REACH || Math.abs(ry) > BEAM_REACH) continue;
+            const { direct, skew } = windowSun(beam, sun);
+            if (direct <= 0.01) continue;
+            const along = rx * beam.dx + ry * beam.dy;
+            if (along < 0 || along > sun.lengthPx) continue;
+            const u = along / sun.lengthPx;
+            const lateral = rx * beam.px + ry * beam.py - skew * along;
+            if (Math.abs(lateral) > beam.baseWidth * 0.5 * (1 + (sun.spreadFactor - 1) * u)) continue;
+            const clip = this.beamClips[i];
+            if (clip && !isPointInPolygon(clip, x, y)) continue;
+            best = Math.max(best, direct * (1 - 0.5 * u));
+        }
+        return best;
     }
 
     public getNightFactor(): number {
@@ -864,7 +1031,7 @@ export class LightingSystem {
     public update(dtSec: number): void {
         if (!this.enabled) return;
         // Moment figé (/daytime) : le cycle n'avance plus, la poussière continue de flotter
-        this.elapsedSec = this.frozenAt ?? (this.elapsedSec + dtSec) % CYCLE_DURATION_SEC;
+        this.elapsedSec = this.frozenAt ?? (this.elapsedSec + dtSec * this.timeSpeed) % CYCLE_DURATION_SEC;
         this.dustTime += dtSec;
         for (const m of this.beamDust) {
             m.u += m.speedU * dtSec;
@@ -991,11 +1158,16 @@ export class LightingSystem {
                     continue;
                 }
 
+                // Faisceau seulement si le soleil est en face de la fenêtre ; il penche avec le soleil
+                const { direct, skew } = windowSun(beam, sun);
+                if (direct <= 0.01) continue;
+                const alpha = beamAlpha * direct;
+
                 const halfBase = (beam.baseWidth * 0.5) * view.zoom;
                 const halfFar = halfBase * sun.spreadFactor;
 
-                const ex = sx0 + beam.dx * lenScreen;
-                const ey = sy0 + beam.dy * lenScreen;
+                const ex = sx0 + (beam.dx + beam.px * skew) * lenScreen;
+                const ey = sy0 + (beam.dy + beam.py * skew) * lenScreen;
 
                 const p1x = sx0 - beam.px * halfBase;
                 const p1y = sy0 - beam.py * halfBase;
@@ -1007,8 +1179,8 @@ export class LightingSystem {
                 const p4y = ey - beam.py * halfFar;
 
                 const grad = ctx.createLinearGradient(sx0, sy0, ex, ey);
-                grad.addColorStop(0, `rgba(${r}, ${g}, ${b}, ${beamAlpha.toFixed(3)})`);
-                grad.addColorStop(0.65, `rgba(${r}, ${g}, ${b}, ${(beamAlpha * 0.45).toFixed(3)})`);
+                grad.addColorStop(0, `rgba(${r}, ${g}, ${b}, ${alpha.toFixed(3)})`);
+                grad.addColorStop(0.65, `rgba(${r}, ${g}, ${b}, ${(alpha * 0.45).toFixed(3)})`);
                 grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
 
                 // Le faisceau s'arrête sur les murs et les anti_light (il ne traverse plus les cloisons)
@@ -1059,7 +1231,8 @@ export class LightingSystem {
 
             const edgeFade = Math.sin(m.u * Math.PI); // Fondu doux aux extrémités du faisceau
             const twinkle = 0.5 + 0.5 * Math.sin(this.dustTime * 2.6 + m.phase);
-            const alpha = sun.visibility * edgeFade * twinkle * 0.55;
+            const { direct, skew } = windowSun(beam, sun);
+            const alpha = sun.visibility * edgeFade * twinkle * 0.55 * direct;
             if (alpha <= 0.02) continue;
 
             if (clipped !== m.beamIndex) {
@@ -1079,8 +1252,9 @@ export class LightingSystem {
             }
 
             const halfWAtU = beam.baseWidth * 0.5 * (1 + (sun.spreadFactor - 1) * m.u);
-            const worldX = beam.ox + beam.dx * (sun.lengthPx * m.u) + beam.px * (m.v * 2 * halfWAtU);
-            const worldY = beam.oy + beam.dy * (sun.lengthPx * m.u) + beam.py * (m.v * 2 * halfWAtU);
+            const shift = m.v * 2 * halfWAtU + skew * sun.lengthPx * m.u;
+            const worldX = beam.ox + beam.dx * (sun.lengthPx * m.u) + beam.px * shift;
+            const worldY = beam.oy + beam.dy * (sun.lengthPx * m.u) + beam.py * shift;
 
             ctx.fillStyle = `rgba(${r}, ${g}, ${b}, ${alpha.toFixed(3)})`;
             ctx.beginPath();

@@ -17,6 +17,33 @@ export interface HitboxTogglePayload {
 /** Moment de la journée figé par l'hôte. frozenAt = position dans le cycle (secondes), null = cycle normal */
 export interface DayTimePayload {
   frozenAt: number | null;
+  /** Vitesse du cycle jour/nuit (1 = normale, 4 = quatre fois plus vite) ; absente = 1 */
+  speed?: number;
+}
+
+/** Bornes de /timespeed */
+export const TIME_SPEED_MIN = 0.25;
+export const TIME_SPEED_MAX = 20;
+
+/**
+ * Lit l'argument de /timespeed : un multiplicateur ("4", "x4", "4x", "0.5", "0,5") entre
+ * TIME_SPEED_MIN et TIME_SPEED_MAX, ou normal / reset / auto / off → 1. Sinon 'invalid'.
+ */
+export function parseTimeSpeedArg(raw: string | undefined): number | 'invalid' {
+  const arg = (raw ?? '').trim().toLowerCase();
+  if (['normal', 'reset', 'auto', 'off'].includes(arg)) return 1;
+  const match = /^x?(\d+(?:[.,]\d+)?)x?$/.exec(arg);
+  if (!match) return 'invalid';
+  const value = Number(match[1].replace(',', '.'));
+  if (!Number.isFinite(value) || value < TIME_SPEED_MIN || value > TIME_SPEED_MAX) return 'invalid';
+  return Math.round(value * 100) / 100;
+}
+
+/** Libellé lisible d'une vitesse du cycle (pour les messages du chat) */
+export function describeTimeSpeed(speed: number): string {
+  if (speed === 1) return 'vitesse normale';
+  const label = String(speed).replace('.', ',');
+  return speed > 1 ? `${label} fois plus vite` : `x${label} (ralenti)`;
 }
 
 /** Durée du cycle jour/nuit côté client (90 s de jour + 90 s de nuit) */
@@ -178,6 +205,14 @@ export const CHAT_COMMANDS: ChatCommandDefinition[] = [
     description: 'Change et fige le moment de la journée pour tout le salon, ou relance le cycle',
     syntax: '/daytime <jour|crepuscule|nuit|aube|0-179|auto>',
     example: '/daytime nuit',
+    adminOnly: true
+  },
+  {
+    name: 'timespeed',
+    aliases: ['accelerer', 'timescale'],
+    description: 'Accélère (ou ralentit) le cycle jour/nuit pour tout le salon',
+    syntax: '/timespeed <0.25-20|normal>',
+    example: '/timespeed 6',
     adminOnly: true
   },
   {

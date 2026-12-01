@@ -10,7 +10,7 @@ const MAX_SHADOWS_PER_ENTITY = 2;
 const SHADOW_FADE_WEIGHT = 0.12;
 /** Écart relatif de force sur lequel deux ombres qui échangent leur place se fondent (0.35 = 35 %) */
 const SHADOW_SWAP_BAND = 0.35;
-/** Poids de l'ombre du jour, comparé à celui d'une lampe proche (~0.5 à 1) */
+/** Poids de l'ombre du soleil direct (faisceau d'une fenêtre), comparé à une lampe proche (~0.5 à 1) */
 const SUN_SHADOW_WEIGHT = 3;
 
 /** Flou des bords de l'ombre, en pixels de l'image d'origine (par passe ; 3 passes ~ flou gaussien) */
@@ -104,6 +104,26 @@ function getSoftSilhouette(
     return soft;
 }
 
+/** Opacité de l'ombre de contact sous chaque objet */
+const CONTACT_SHADOW_ALPHA = 0.38;
+
+function drawContactShadow(ctx: CanvasRenderingContext2D, x: number, y: number, rx: number, alpha: number): void {
+    if (alpha <= 0.01) return;
+    const ry = Math.max(3, rx * 0.3);
+    ctx.save();
+    ctx.translate(x, y - ry * 0.3);
+    ctx.scale(rx, ry);
+    const grad = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
+    grad.addColorStop(0, `rgba(6, 9, 22, ${alpha.toFixed(3)})`);
+    grad.addColorStop(0.55, `rgba(6, 9, 22, ${(alpha * 0.6).toFixed(3)})`);
+    grad.addColorStop(1, 'rgba(6, 9, 22, 0)');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(0, 0, 1, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+}
+
 /** Restreint le dessin des ombres uniquement aux tuiles de sol libre (jamais sur les murs) */
 function clipToFloorTiles(ctx: CanvasRenderingContext2D, grid: LightWallGrid, viewport?: Rectangle): void {
     const minCol = viewport ? Math.max(0, Math.floor(viewport.x / grid.tileW)) : 0;
@@ -179,6 +199,11 @@ export function drawProjectedShadows(
         const footX = c.x;
         const footY = c.y + radius;
 
+        // 0. Ombre de contact : petite ombre douce sous l'objet, de jour comme de nuit (seule ombre
+        //    loin des fenêtres et des lampes)
+        const baseW = c.hunterAnim ? radius * 2 : (c.prop.variants?.[c.variantIndex]?.width || c.prop.width || 32);
+        drawContactShadow(ctx, footX, footY, Math.max(radius, baseW * 0.42), CONTACT_SHADOW_ALPHA * spriteAlpha);
+
         // 1. Collecte des lumières actives qui éclairent réellement cette entité
         const contributors: ShadowContributor[] = [];
         for (const src of sources) {
@@ -207,11 +232,16 @@ export function drawProjectedShadows(
             contributors.push({ dx, dy, dist, radius: src.radius, weight, fade: 1 });
         }
 
-        // Le jour : ombre douce de la lumière du ciel, pour tous les objets (avant : aucune ombre en
-        // plein jour hors des faisceaux des fenêtres, les lampes étant presque éteintes)
+        // Soleil direct : seulement dans le faisceau d'une fenêtre face au soleil. Ombre marquée, dans
+        // le sens des rayons (qui tournent avec l'heure), plus longue quand le soleil est bas.
+        // Les autres fenêtres donnent la lumière du ciel : ombre légère à l'opposé de la fenêtre
+        // (boucle sur les sources ci-dessus). Loin des fenêtres : ombre de contact seule.
         if (sun) {
-            const dist = 0.25 + 0.75 * sun.length; // lengthFactor = 0.35 + 0.5 x dist : jamais une ombre écrasée à midi
-            contributors.push({ dx: sun.ux * dist, dy: sun.uy * dist, dist, radius: 1, weight: SUN_SHADOW_WEIGHT * sun.strength, fade: 1 });
+            const direct = lighting.getDirectSunAt(footX, footY);
+            if (direct > 0.01) {
+                const dist = 0.4 + 0.6 * sun.length; // lengthFactor = 0.35 + 0.5 x dist
+                contributors.push({ dx: sun.ux * dist, dy: sun.uy * dist, dist, radius: 1, weight: SUN_SHADOW_WEIGHT * sun.strength * direct, fade: 1 });
+            }
         }
 
         if (contributors.length === 0) continue;

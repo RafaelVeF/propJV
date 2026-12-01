@@ -103,6 +103,7 @@ export function initGame(): void {
   // Moment de la journée figé ou relancé par l'hôte (/daytime), et réglage du salon à l'arrivée
   networkManager.on<DayTimePayload>(MessageType.DAY_TIME_SET, (payload) => {
     lighting.setFrozenTime(typeof payload?.frozenAt === 'number' ? payload.frozenAt : null);
+    lighting.setTimeSpeed(typeof payload?.speed === 'number' ? payload.speed : 1);
   });
   const transformationWheel = createTransformationWheel(state, propImages, vfx);
   const emoteWheel = new EmoteWheel({

@@ -199,6 +199,8 @@ interface GameRoom {
     godPlayers: Set<string>;
     /** Moment de la journée figé par l'hôte (/daytime), null = cycle normal */
     frozenDayTime: number | null;
+    /** Vitesse du cycle jour/nuit choisie par l'hôte (/timespeed), 1 = normale */
+    dayTimeSpeed: number;
     /** Multiplicateurs de vitesse personnalisés (/speed) */
     playerSpeeds: Map<string, number>;
     /** Armes de chaque chasseur (munitions, délais), recréées à chaque manche */
@@ -1073,6 +1075,7 @@ function createRoom(isFreeplay: boolean = false): GameRoom {
         playerRegenTimers: roomRegenTimers,
         godPlayers: new Set<string>(),
         frozenDayTime: null,
+        dayTimeSpeed: 1,
         playerSpeeds: new Map<string, number>(),
         arsenals: roomArsenals,
         pendingGrenades: [],
@@ -1237,7 +1240,7 @@ function joinRoom(ws: WebSocket, playerId: string, room: GameRoom, customName?: 
         // pour qu'un joueur venant d'un autre salon ne garde pas l'ancien réglage
         ws.send(JSON.stringify({
             type: MessageType.DAY_TIME_SET,
-            payload: { frozenAt: room.frozenDayTime }
+            payload: { frozenAt: room.frozenDayTime, speed: room.dayTimeSpeed }
         } satisfies NetworkMessage));
     }
 
@@ -1696,7 +1699,15 @@ wss.on('connection', (ws, req: IncomingMessage) => {
                             room.frozenDayTime = frozenAt;
                             broadcastToRoom(room.key, {
                                 type: MessageType.DAY_TIME_SET,
-                                payload: { frozenAt }
+                                payload: { frozenAt, speed: room.dayTimeSpeed }
+                            });
+                        },
+                        getDayTimeSpeed: () => room.dayTimeSpeed,
+                        setDayTimeSpeed: (speed) => {
+                            room.dayTimeSpeed = speed;
+                            broadcastToRoom(room.key, {
+                                type: MessageType.DAY_TIME_SET,
+                                payload: { frozenAt: room.frozenDayTime, speed }
                             });
                         }
                     });

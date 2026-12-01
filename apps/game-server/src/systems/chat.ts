@@ -5,6 +5,8 @@ import {
   CHAT_COMMANDS,
   parseDayTimeArg,
   describeDayTime,
+  parseTimeSpeedArg,
+  describeTimeSpeed,
   isAlive,
   type Player,
   type NetworkMessage,
@@ -32,6 +34,9 @@ export interface ChatContext {
   /** Moment de la journée figé pour le salon (secondes dans le cycle), null = cycle normal */
   getDayTime: () => number | null;
   setDayTime: (frozenAt: number | null) => void;
+  /** Vitesse du cycle jour/nuit pour le salon (1 = normale) */
+  getDayTimeSpeed: () => number;
+  setDayTimeSpeed: (speed: number) => void;
 }
 
 function buildSystemPayload(text: string): ChatMessagePayload {
@@ -352,6 +357,22 @@ export function handleChatMessage(payload: unknown, ctx: ChatContext): void {
             ? `${senderName} a relancé le cycle jour/nuit.`
             : `${senderName} a figé le moment de la journée : ${describeDayTime(value)}.`
         );
+        return;
+      }
+
+      case 'timespeed': {
+        if (!parts[1]) {
+          sendSystemMessage(`Cycle jour/nuit : ${describeTimeSpeed(ctx.getDayTimeSpeed())}. Utilisation : ${def.syntax}`);
+          return;
+        }
+        const speed = parseTimeSpeedArg(parts[1]);
+        if (speed === 'invalid') {
+          sendSystemMessage(`Vitesse invalide. Utilisation : ${def.syntax}`);
+          return;
+        }
+        ctx.setDayTimeSpeed(speed);
+        const frozen = ctx.getDayTime() !== null ? ' (le moment est figé : tapez /daytime auto pour relancer le cycle)' : '';
+        broadcastSystemMessage(`${senderName} a réglé le cycle jour/nuit : ${describeTimeSpeed(speed)}.${frozen}`);
         return;
       }
 
