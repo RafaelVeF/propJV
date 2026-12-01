@@ -89,7 +89,7 @@
       "categoryAccent": "vie-etudiante",
       "description": "Espace dédié aux étudiants pour se poser et travailler entre les cours, seul ou en groupe.",
       "hours": null,
-      "imageUrl": null,
+      "imageUrl": "/assets/iut/coin_travail.jpg",
       "optional": false,
       "tiledObjectName": "poi_workspace",
       "fallbackPosition": { "x": 2640, "y": 2064 },
@@ -104,7 +104,7 @@
       "categoryAccent": "pedagogie",
       "description": "Bureaux de l'équipe enseignante du département.",
       "hours": null,
-      "imageUrl": null,
+      "imageUrl": "/assets/iut/couloir_prof.jpg",
       "optional": false,
       "tiledObjectName": "poi_teachers_offices",
       "fallbackPosition": { "x": 400, "y": 1296 },
@@ -113,14 +113,16 @@
         {
           "x": 2703,
           "y": 1058,
-          "label": "Bureaux des professeurs"
+          "label": "Bureaux des professeurs",
+          "imageUrl": null
         },
         {
           "x": 3345,
           "y": 1939,
           "label": "Bureaux des professeurs — Resp. BUT2 / BUT3",
           "title": "Bureau des professeurs (Responsables BUT2 & BUT3)",
-          "description": "Bureau de M. Loge, responsable des BUT3, et de M. Brassart, responsable des BUT2."
+          "description": "Bureau de M. Loge, responsable des BUT3, et de M. Brassart, responsable des BUT2.",
+          "imageUrl": null
         }
       ]
     },
@@ -133,7 +135,7 @@
       "categoryAccent": "pedagogie",
       "description": "Grande salle dédiée uniquement aux examens et contrôles sur papier.",
       "hours": null,
-      "imageUrl": null,
+      "imageUrl": "/assets/iut/salle_examen.jpg",
       "optional": false,
       "tiledObjectName": "poi_exam_room",
       "fallbackPosition": { "x": 1760, "y": 680 },
@@ -169,8 +171,26 @@
       "fallbackPosition": { "x": 2704, "y": 752 },
       "interactionRadius": 88,
       "extraMarkers": [
-        { "x": 654, "y": 1859, "label": "Sanitaires" }
+        { "x": 654, "y": 1859, "label": "Sanitaires", "imageUrl": "/assets/iut/toilette.jpg" }
       ]
+    }
+  ],
+  "photoSpots": [
+    {
+      "id": "photo_couloir_tp",
+      "title": "Couloir des salles de TP",
+      "caption": "Couloir desservant les salles de TP.",
+      "imageUrl": "/assets/iut/couloir_tp.jpg",
+      "position": { "x": 3056, "y": 1440 },
+      "interactionRadius": 92
+    },
+    {
+      "id": "photo_escalier_bc",
+      "title": "Escalier B/C",
+      "caption": "Escalier d'accès du bâtiment.",
+      "imageUrl": "/assets/iut/escalier_bc.jpg",
+      "position": { "x": 2368, "y": 1120 },
+      "interactionRadius": 92
     }
   ]
 }

@@ -168,6 +168,7 @@ export function renderGuidedTourTemplate(meta: TourMetadata): string {
               <span class="tour-legend-item"><i class="dot-you"></i> Vous</span>
               <span class="tour-legend-item"><i class="dot-todo"></i> À découvrir</span>
               <span class="tour-legend-item"><i class="dot-optional"></i> Sanitaires</span>
+              <span class="tour-legend-item"><i class="dot-photo"></i> Points photo</span>
               <span class="tour-legend-item"><i class="dot-done"></i> Visité</span>
             </div>
             <button type="button" id="btn-tour-fullmap-close" class="tour-btn-secondary">
@@ -187,6 +188,20 @@ export function renderGuidedTourTemplate(meta: TourMetadata): string {
         </div>
       </div>
 
+      <!-- Lightbox plein écran (photos des POI + points photo) -->
+      <div id="tour-lightbox-overlay" class="tour-lightbox-backdrop" hidden role="dialog" aria-modal="true" aria-labelledby="tour-lightbox-title">
+        <div class="tour-lightbox-frame">
+          <button type="button" id="btn-tour-lightbox-close" class="tour-lightbox-close" aria-label="Fermer la photo">
+            ×
+          </button>
+          <img id="tour-lightbox-img" class="tour-lightbox-img" alt="" loading="lazy" />
+          <div class="tour-lightbox-meta">
+            <strong id="tour-lightbox-title" class="tour-lightbox-title"></strong>
+            <p id="tour-lightbox-caption" class="tour-lightbox-caption" hidden></p>
+          </div>
+        </div>
+      </div>
+
       <!-- Badge Debug coordonnées (dev uniquement : F9 ou ?debugTour=1) -->
       <div id="tour-debug-badge" class="tour-debug-badge" hidden></div>
     </div>
@@ -197,9 +212,12 @@ export class TourHud {
   private abortController: AbortController | null = null;
   private summaryOpen = false;
   private fullMapOpen = false;
+  private lightboxOpen = false;
   private welcomeDismissed = false;
   private toastTimer: number | null = null;
   private latestSnapshot: TourProgressSnapshot | null = null;
+  private currentPoiImageUrl: string | null = null;
+  private currentPoiTitle = '';
 
   constructor(private readonly callbacks: TourHudCallbacks) {}
 
@@ -304,6 +322,38 @@ export class TourHud {
       { signal }
     );
 
+    document.getElementById('tour-poi-img')?.addEventListener(
+      'click',
+      () => {
+        if (this.currentPoiImageUrl) {
+          this.openLightbox(this.currentPoiImageUrl, this.currentPoiTitle);
+        }
+      },
+      { signal }
+    );
+
+    document.getElementById('btn-tour-lightbox-close')?.addEventListener(
+      'click',
+      () => this.closeLightbox(),
+      { signal }
+    );
+
+    document.getElementById('tour-lightbox-img')?.addEventListener(
+      'click',
+      () => this.closeLightbox(),
+      { signal }
+    );
+
+    document.getElementById('tour-lightbox-overlay')?.addEventListener(
+      'click',
+      (e) => {
+        if (e.target === e.currentTarget) {
+          this.closeLightbox();
+        }
+      },
+      { signal }
+    );
+
     const legendList = document.getElementById('tour-fullmap-legend-list');
     legendList?.addEventListener(
       'mouseover',
@@ -323,7 +373,12 @@ export class TourHud {
   }
 
   public isBlockingMovement(): boolean {
-    return Boolean(this.latestSnapshot?.activePoint) || this.summaryOpen || this.fullMapOpen;
+    return (
+      Boolean(this.latestSnapshot?.activePoint) ||
+      this.summaryOpen ||
+      this.fullMapOpen ||
+      this.lightboxOpen
+    );
   }
 
   public isSummaryOpen(): boolean {
@@ -332,6 +387,41 @@ export class TourHud {
 
   public isFullMapOpen(): boolean {
     return this.fullMapOpen;
+  }
+
+  public isLightboxOpen(): boolean {
+    return this.lightboxOpen;
+  }
+
+  public openLightbox(imageUrl: string, title: string, caption?: string): void {
+    const overlay = document.getElementById('tour-lightbox-overlay');
+    const imgEl = document.getElementById('tour-lightbox-img') as HTMLImageElement | null;
+    const titleEl = document.getElementById('tour-lightbox-title');
+    const captionEl = document.getElementById('tour-lightbox-caption');
+    if (!overlay || !imgEl) return;
+
+    imgEl.alt = title;
+    imgEl.src = imageUrl;
+    if (titleEl) titleEl.textContent = title;
+    if (captionEl) {
+      const cleanCaption = caption?.trim() ?? '';
+      captionEl.textContent = cleanCaption;
+      captionEl.hidden = !cleanCaption;
+    }
+
+    this.lightboxOpen = true;
+    overlay.hidden = false;
+    overlay.classList.add('is-open');
+  }
+
+  public closeLightbox(): void {
+    if (!this.lightboxOpen) return;
+    this.lightboxOpen = false;
+    const overlay = document.getElementById('tour-lightbox-overlay');
+    if (overlay) {
+      overlay.classList.remove('is-open');
+      overlay.hidden = true;
+    }
   }
 
   public dismissWelcomeHint(): void {
@@ -469,6 +559,11 @@ export class TourHud {
 
     const effectiveTitle = markerOverride?.title?.trim() || point.title;
     const effectiveDescription = markerOverride?.description?.trim() || point.description;
+    const effectiveImageUrl =
+      markerOverride?.imageUrl !== undefined ? markerOverride.imageUrl : point.imageUrl;
+
+    this.currentPoiTitle = effectiveTitle;
+    this.currentPoiImageUrl = effectiveImageUrl?.trim() || null;
 
     if (card) {
       card.dataset.accent = point.categoryAccent || 'pedagogie';
@@ -494,10 +589,12 @@ export class TourHud {
     if (titleEl) titleEl.textContent = effectiveTitle;
 
     if (mediaEl && imgEl) {
-      const cleanUrl = point.imageUrl?.trim();
+      const cleanUrl = this.currentPoiImageUrl;
       if (cleanUrl) {
         imgEl.alt = effectiveTitle;
+        imgEl.title = 'Cliquer pour agrandir';
         imgEl.onerror = () => {
+          this.currentPoiImageUrl = null;
           mediaEl.hidden = true;
         };
         imgEl.src = cleanUrl;
@@ -576,6 +673,11 @@ export class TourHud {
             ? ` (${p.extraMarkers.length + 1} emplacements)`
             : '';
 
+        const hasPhoto =
+          Boolean(p.imageUrl?.trim()) ||
+          p.extraMarkers.some((m) => Boolean(m.imageUrl?.trim()));
+        const photoTag = hasPhoto ? '<span class="tour-legend-photo-tag">Photo</span>' : '';
+
         return `
           <div class="tour-legend-row ${stateClass}" data-poi-id="${escapeHtml(p.id)}">
             <span class="tour-legend-pin">${badge}</span>
@@ -583,6 +685,7 @@ export class TourHud {
               <strong>${escapeHtml(p.title)}</strong>
               <small>${escapeHtml(p.category)}${escapeHtml(extraHint)}</small>
             </span>
+            ${photoTag}
           </div>
         `;
       })
@@ -601,6 +704,8 @@ export class TourHud {
       toast.classList.remove('is-visible');
       toast.hidden = true;
     }
+    this.closeLightbox();
+    this.currentPoiImageUrl = null;
     this.summaryOpen = false;
     this.fullMapOpen = false;
   }

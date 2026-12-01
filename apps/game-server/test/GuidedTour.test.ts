@@ -79,6 +79,17 @@ describe('Visite Guidée JPO (tourPoints.json, tourLoader, TourManager, localPhy
     const restroomsPoi = dataset.points.find((p) => p.id === 'restrooms')!;
     assert.equal(restroomsPoi.extraMarkers?.length, 1);
     assert.equal(restroomsPoi.extraMarkers?.[0].label, 'Sanitaires');
+    assert.equal(restroomsPoi.extraMarkers?.[0].imageUrl, '/assets/iut/toilette.jpg');
+
+    // Photos réelles associées aux POI demandés + 2 photoSpots hors progression
+    assert.equal(dataset.points.find((p) => p.id === 'exam_room')?.imageUrl, '/assets/iut/salle_examen.jpg');
+    assert.equal(dataset.points.find((p) => p.id === 'workspace')?.imageUrl, '/assets/iut/coin_travail.jpg');
+    assert.equal(teachersPoi.imageUrl, '/assets/iut/couloir_prof.jpg');
+    assert.equal(dataset.photoSpots?.length, 2);
+    assert.deepEqual(
+      dataset.photoSpots?.map((s) => s.imageUrl),
+      ['/assets/iut/couloir_tp.jpg', '/assets/iut/escalier_bc.jpg']
+    );
 
     // Espace de travail placé dans la zone ouverte juste au-dessus du point 3 (TP 1)
     const workspacePoi = dataset.points.find((p) => p.id === 'workspace')!;
@@ -236,6 +247,22 @@ describe('Visite Guidée JPO (tourPoints.json, tourLoader, TourManager, localPhy
           `extraMarker accessible et hors mur pour ${p.id} (${extra.label ?? '?'})`
         );
       }
+    }
+
+    for (const spot of dataset.photoSpots ?? []) {
+      const safeSpot = findSafeArrivalPosition(
+        spot.position.x,
+        spot.position.y,
+        mapW,
+        mapH,
+        walls,
+        []
+      );
+      assert.deepEqual(
+        safeSpot,
+        spot.position,
+        `photoSpot accessible et hors mur pour ${spot.id}`
+      );
     }
 
     // Déplacement contre un mur artificiel

@@ -24,7 +24,7 @@ import {
 import { HunterAnimator } from '../game/render/hunterAnimation';
 import { VISION_RADIUS } from '../game/state';
 import { buildMapSnapshot } from '../game/ui/Minimap';
-import { InfoPoint } from '../game/tour/InfoPoint';
+import { InfoPoint, PhotoSpotMarker, drawCameraGlyph } from '../game/tour/InfoPoint';
 import { TourManager } from '../game/tour/TourManager';
 import {
   extractWallColliders,
@@ -36,6 +36,7 @@ import { resolveTourPoints } from '../game/tour/tourLoader';
 import type {
   ResolvedTourPoint,
   TourDataset,
+  TourPhotoSpot,
   TourProgressSnapshot
 } from '../game/tour/tourTypes';
 import { switchView } from './viewManager';
@@ -116,6 +117,7 @@ function mountTourSession(
     new URLSearchParams(window.location.search).get('debugTour') === '1';
   let fullMapHoveredPointId: string | null = null;
   let fullMapHoveredExtra: { pointId: string; index: number } | null = null;
+  let fullMapHoveredPhotoId: string | null = null;
   let appliedMapRef: unknown = null;
   let appliedLayoutRef: DecorLayout | null = null;
   let wallColliders: Rectangle[] = [];
@@ -134,6 +136,10 @@ function mountTourSession(
 
   let infoPoints: InfoPoint[] = [];
   let nearestPointInRange: InfoPoint | null = null;
+  const photoSpotMarkers: PhotoSpotMarker[] = (TOUR_DATA.photoSpots ?? []).map(
+    (spot, idx) => new PhotoSpotMarker(spot, idx)
+  );
+  let nearestPhotoSpotInRange: PhotoSpotMarker | null = null;
 
   /**
    * Instancie un InfoPoint interactif pour le marqueur principal ET chaque extraMarker
@@ -154,7 +160,8 @@ function mountTourSession(
             true,
             idx + 1,
             extra.title,
-            extra.description
+            extra.description,
+            extra.imageUrl
           )
         );
       });
@@ -181,10 +188,12 @@ function mountTourSession(
     onCloseFullMap: () => {
       fullMapHoveredPointId = null;
       fullMapHoveredExtra = null;
+      fullMapHoveredPhotoId = null;
     },
     onFullMapLegendHover: (pointId) => {
       fullMapHoveredPointId = pointId;
       fullMapHoveredExtra = null;
+      fullMapHoveredPhotoId = null;
     }
   });
 
@@ -312,6 +321,11 @@ function mountTourSession(
     label: string;
     cssX: number;
     cssY: number;
+  } | {
+    kind: 'photo';
+    spot: TourPhotoSpot;
+    cssX: number;
+    cssY: number;
   } | null {
     if (!fullMapCanvas) return null;
     const rect = fullMapCanvas.getBoundingClientRect();
@@ -325,6 +339,14 @@ function mountTourSession(
     const { width: mapW, height: mapH } = map.getMapDimensions();
     const mapScaleX = fullMapCanvas.width / Math.max(1, mapW);
     const mapScaleY = fullMapCanvas.height / Math.max(1, mapH);
+
+    for (const marker of photoSpotMarkers) {
+      const px = marker.position.x * mapScaleX;
+      const py = marker.position.y * mapScaleY;
+      if ((cx - px) ** 2 + (cy - py) ** 2 <= 14 ** 2) {
+        return { kind: 'photo', spot: marker.spot, cssX, cssY };
+      }
+    }
 
     for (const p of manager.getPoints()) {
       const px = p.position.x * mapScaleX;
@@ -372,6 +394,7 @@ function mountTourSession(
       if (!hit) {
         fullMapHoveredPointId = null;
         fullMapHoveredExtra = null;
+        fullMapHoveredPhotoId = null;
         fullMapCanvas.style.cursor = debugCoordsEnabled ? 'crosshair' : 'default';
         hud.hideFullMapTooltip();
         return;
@@ -382,31 +405,41 @@ function mountTourSession(
       const clampedX = Math.max(12, Math.min(rect.width - 210, hit.cssX + 14));
       const clampedY = Math.max(12, Math.min(rect.height - 62, hit.cssY - 12));
 
-      if (hit.kind === 'primary') {
+      if (hit.kind === 'photo') {
+        fullMapHoveredPointId = null;
+        fullMapHoveredExtra = null;
+        fullMapHoveredPhotoId = hit.spot.id;
+        hud.showFullMapTooltip(hit.spot.title, 'Point photo', clampedX, clampedY);
+      } else if (hit.kind === 'primary') {
         fullMapHoveredPointId = hit.point.id;
         fullMapHoveredExtra = null;
+        fullMapHoveredPhotoId = null;
         const visited = manager.isVisited(hit.point.id);
         const heading =
           hit.point.markerLabel && hit.point.markerLabel !== hit.point.title
             ? `${hit.point.markerLabel} — ${hit.point.title}`
             : hit.point.title;
+        const hasPhoto = Boolean(hit.point.imageUrl?.trim());
         hud.showFullMapTooltip(
           heading,
-          `${hit.point.category} · ${visited ? 'Découvert ✓' : 'À découvrir'}`,
+          `${hit.point.category} · ${visited ? 'Découvert ✓' : 'À découvrir'}${hasPhoto ? ' · Photo' : ''}`,
           clampedX,
           clampedY
         );
       } else {
         fullMapHoveredPointId = hit.point.id;
         fullMapHoveredExtra = { pointId: hit.point.id, index: hit.index };
+        fullMapHoveredPhotoId = null;
         const visited = manager.isVisited(hit.point.id);
+        const extra = hit.point.extraMarkers[hit.index];
+        const hasPhoto = Boolean(extra?.imageUrl?.trim());
         const heading =
           hit.point.id === 'tp_rooms' && hit.label !== hit.point.title
             ? `${hit.label} — ${hit.point.title}`
             : hit.label;
         hud.showFullMapTooltip(
           heading,
-          `${hit.point.category} · ${visited ? 'Découvert ✓' : 'À découvrir'}`,
+          `${hit.point.category} · ${visited ? 'Découvert ✓' : 'À découvrir'}${hasPhoto ? ' · Photo' : ''}`,
           clampedX,
           clampedY
         );
@@ -446,6 +479,10 @@ function mountTourSession(
 
       if (e.key === 'Escape') {
         e.preventDefault();
+        if (hud.isLightboxOpen()) {
+          hud.closeLightbox();
+          return;
+        }
         if (manager.getActivePoint()) {
           manager.closeActivePoint();
           return;
@@ -458,6 +495,7 @@ function mountTourSession(
           hud.setFullMapOpen(false);
           fullMapHoveredPointId = null;
           fullMapHoveredExtra = null;
+          fullMapHoveredPhotoId = null;
           return;
         }
         onExitToMainMenu();
@@ -467,7 +505,7 @@ function mountTourSession(
       const lower = e.key.toLowerCase();
 
       if (lower === 'm' && !e.repeat) {
-        if (!manager.getActivePoint() && !hud.isSummaryOpen()) {
+        if (!manager.getActivePoint() && !hud.isSummaryOpen() && !hud.isLightboxOpen()) {
           e.preventDefault();
           const nextOpen = !hud.isFullMapOpen();
           hud.setFullMapOpen(nextOpen);
@@ -477,9 +515,21 @@ function mountTourSession(
       }
 
       if ((lower === 'e' || e.key === 'Enter') && !e.repeat) {
+        if (hud.isLightboxOpen()) {
+          e.preventDefault();
+          hud.closeLightbox();
+          return;
+        }
         if (manager.getActivePoint()) {
           e.preventDefault();
           manager.closeActivePoint();
+          return;
+        }
+        if (!hud.isBlockingMovement() && nearestPhotoSpotInRange) {
+          e.preventDefault();
+          clearMovementKeys();
+          const { spot } = nearestPhotoSpotInRange;
+          hud.openLightbox(spot.imageUrl, spot.title, spot.caption);
           return;
         }
         if (!hud.isBlockingMovement() && nearestPointInRange) {
@@ -557,6 +607,15 @@ function mountTourSession(
         logDebugCoordinates('Monde (clic)', world.x, world.y);
       }
 
+      for (const marker of photoSpotMarkers) {
+        if (marker.containsWorldPoint(world.x, world.y, elapsedSec)) {
+          e.preventDefault();
+          clearMovementKeys();
+          hud.openLightbox(marker.spot.imageUrl, marker.spot.title, marker.spot.caption);
+          return;
+        }
+      }
+
       for (const ip of infoPoints) {
         if (ip.containsWorldPoint(world.x, world.y, elapsedSec)) {
           e.preventDefault();
@@ -606,6 +665,7 @@ function mountTourSession(
     hunterAnimator.syncLocalActor(LOCAL_VISITOR_ID, vx, vy);
 
     nearestPointInRange = null;
+    nearestPhotoSpotInRange = null;
     let bestDistSq = Number.POSITIVE_INFINITY;
     const mouseWorld = mouse.inside ? screenToWorldCoords(mouse.x, mouse.y) : null;
     let anyHovered = false;
@@ -615,6 +675,7 @@ function mountTourSession(
       if (distSq !== null && distSq < bestDistSq) {
         bestDistSq = distSq;
         nearestPointInRange = ip;
+        nearestPhotoSpotInRange = null;
       }
 
       const hovered =
@@ -625,8 +686,27 @@ function mountTourSession(
       if (hovered) anyHovered = true;
     }
 
+    for (const marker of photoSpotMarkers) {
+      const distSq = marker.checkProximity(playerPos.x, playerPos.y);
+      if (distSq !== null && distSq < bestDistSq) {
+        bestDistSq = distSq;
+        nearestPhotoSpotInRange = marker;
+        nearestPointInRange = null;
+      }
+
+      const hovered =
+        !hud.isBlockingMovement() &&
+        mouseWorld !== null &&
+        marker.containsWorldPoint(mouseWorld.x, mouseWorld.y, elapsedSec);
+      marker.setHovered(hovered);
+      if (hovered) anyHovered = true;
+    }
+
     for (const ip of infoPoints) {
       ip.updatePromptFade(dtSec, ip === nearestPointInRange);
+    }
+    for (const marker of photoSpotMarkers) {
+      marker.updatePromptFade(dtSec, marker === nearestPhotoSpotInRange);
     }
 
     if (canvas) {
@@ -663,6 +743,8 @@ function mountTourSession(
         decorObjects,
         infoPoints,
         nearestPointInRange,
+        photoSpotMarkers,
+        nearestPhotoSpotInRange,
         playerPos,
         viewTransform,
         elapsedSec
@@ -679,6 +761,7 @@ function mountTourSession(
         playerPos.x,
         playerPos.y,
         infoPoints,
+        photoSpotMarkers,
         snapshot
       );
     }
@@ -693,9 +776,11 @@ function mountTourSession(
         playerPos.x,
         playerPos.y,
         manager.getPoints(),
+        photoSpotMarkers,
         snapshot,
         fullMapHoveredPointId,
-        fullMapHoveredExtra
+        fullMapHoveredExtra,
+        fullMapHoveredPhotoId
       );
     }
 
@@ -713,6 +798,7 @@ function mountTourSession(
       abortController.abort();
       infoPoints.forEach((ip) => ip.destroy());
       infoPoints = [];
+      photoSpotMarkers.forEach((m) => m.destroy());
       manager.destroy();
       hud.destroy();
       hunterAnimator.clear();
@@ -731,6 +817,8 @@ function renderTourWorld(
   decorObjects: DecorObject[],
   infoPoints: readonly InfoPoint[],
   nearestPointInRange: InfoPoint | null,
+  photoSpotMarkers: readonly PhotoSpotMarker[],
+  nearestPhotoSpotInRange: PhotoSpotMarker | null,
   playerPos: { x: number; y: number },
   viewTransform: { camX: number; camY: number; zoom: number },
   elapsedSec: number
@@ -752,6 +840,9 @@ function renderTourWorld(
 
   for (const ip of infoPoints) {
     ip.drawGroundZone(ctx, elapsedSec);
+  }
+  for (const marker of photoSpotMarkers) {
+    marker.drawGroundZone(ctx, elapsedSec);
   }
 
   const halfW = canvas.width / 2 / zoom + 128;
@@ -813,6 +904,9 @@ function renderTourWorld(
   for (const ip of infoPoints) {
     ip.drawFloatingMarker(ctx, elapsedSec, ip === nearestPointInRange);
   }
+  for (const marker of photoSpotMarkers) {
+    marker.drawFloatingMarker(ctx, elapsedSec, marker === nearestPhotoSpotInRange);
+  }
 
   ctx.restore();
 }
@@ -826,6 +920,7 @@ function renderTourMinimap(
   playerX: number,
   playerY: number,
   infoPoints: readonly InfoPoint[],
+  photoSpotMarkers: readonly PhotoSpotMarker[],
   progress: TourProgressSnapshot
 ): void {
   const w = canvas.width;
@@ -886,6 +981,23 @@ function renderTourMinimap(
     }
   }
 
+  // Points photo sur la minimap
+  for (const marker of photoSpotMarkers) {
+    const mx = cx + (marker.position.x - playerX) * scale;
+    const my = cy + (marker.position.y - playerY) * scale;
+    const dx = mx - cx;
+    const dy = my - cy;
+    if (dx * dx + dy * dy > (radius + 10) ** 2) continue;
+
+    ctx.beginPath();
+    ctx.arc(mx, my, 3.6, 0, Math.PI * 2);
+    ctx.fillStyle = '#2dd4bf';
+    ctx.fill();
+    ctx.lineWidth = 1.2;
+    ctx.strokeStyle = '#090e1c';
+    ctx.stroke();
+  }
+
   // Joueur au centre
   ctx.beginPath();
   ctx.arc(cx, cy, 5.2, 0, Math.PI * 2);
@@ -936,6 +1048,23 @@ function drawTpPillMarker(
   ctx.restore();
 }
 
+function drawPhotoCornerBadge(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  parentRadius: number
+): void {
+  const bx = x + parentRadius * 0.78;
+  const by = y - parentRadius * 0.78;
+  ctx.beginPath();
+  ctx.arc(bx, by, 4.2, 0, Math.PI * 2);
+  ctx.fillStyle = '#2dd4bf';
+  ctx.fill();
+  ctx.lineWidth = 1.4;
+  ctx.strokeStyle = '#090e1c';
+  ctx.stroke();
+}
+
 function drawOptionalStarMarker(
   ctx: CanvasRenderingContext2D,
   x: number,
@@ -977,9 +1106,11 @@ function renderTourFullMap(
   playerX: number,
   playerY: number,
   points: readonly ResolvedTourPoint[],
+  photoSpotMarkers: readonly PhotoSpotMarker[],
   progress: TourProgressSnapshot,
   hoveredPointId: string | null,
-  hoveredExtra: { pointId: string; index: number } | null
+  hoveredExtra: { pointId: string; index: number } | null,
+  hoveredPhotoId: string | null
 ): void {
   const w = canvas.width;
   const h = canvas.height;
@@ -1021,6 +1152,9 @@ function renderTourFullMap(
 
       if (p.optional) {
         drawOptionalStarMarker(ctx, ex, ey, visited, highlighted);
+        if (extra.imageUrl?.trim()) {
+          drawPhotoCornerBadge(ctx, ex, ey, highlighted ? 11.5 : 9.5);
+        }
       } else if (p.id === 'tp_rooms') {
         const color = visited ? '#4ade80' : '#c084fc';
         drawTpPillMarker(
@@ -1074,6 +1208,9 @@ function renderTourFullMap(
 
     if (p.optional) {
       drawOptionalStarMarker(ctx, x, y, visited, isHovered);
+      if (p.imageUrl?.trim()) {
+        drawPhotoCornerBadge(ctx, x, y, isHovered ? 11.5 : 9.5);
+      }
       continue;
     }
 
@@ -1099,6 +1236,38 @@ function renderTourFullMap(
     ctx.textBaseline = 'middle';
     ctx.fillStyle = color;
     ctx.fillText(visited ? '✓' : String(reqNum), x, y + 0.5);
+
+    if (p.imageUrl?.trim()) {
+      drawPhotoCornerBadge(ctx, x, y, radius);
+    }
+  }
+
+  // 2b. Points photo (icône appareil photo distincte)
+  for (const marker of photoSpotMarkers) {
+    const px = marker.position.x * scaleX;
+    const py = marker.position.y * scaleY;
+    const isHovered = hoveredPhotoId === marker.spot.id;
+    const radius = isHovered ? 12 : 10;
+
+    if (isHovered) {
+      ctx.beginPath();
+      ctx.arc(px, py, radius + 4, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(45, 212, 191, 0.26)';
+      ctx.fill();
+    }
+
+    ctx.beginPath();
+    ctx.arc(px, py, radius, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(9, 13, 24, 0.94)';
+    ctx.fill();
+    ctx.lineWidth = isHovered ? 2.6 : 2;
+    ctx.strokeStyle = '#2dd4bf';
+    ctx.stroke();
+
+    ctx.save();
+    ctx.translate(px, py);
+    drawCameraGlyph(ctx, '#2dd4bf', isHovered ? 0.86 : 0.74);
+    ctx.restore();
   }
 
   // 3. Position actuelle du visiteur

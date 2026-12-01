@@ -154,7 +154,8 @@ export function resolveTourPoints(
       y: Math.round(m.y),
       ...(m.label !== undefined ? { label: m.label } : {}),
       ...(m.title !== undefined ? { title: m.title } : {}),
-      ...(m.description !== undefined ? { description: m.description } : {})
+      ...(m.description !== undefined ? { description: m.description } : {}),
+      ...(m.imageUrl !== undefined ? { imageUrl: m.imageUrl } : {})
     }));
     const extraMarkers = tiledExtras.length > 0 ? tiledExtras : jsonExtras;
 

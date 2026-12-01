@@ -18,12 +18,23 @@ export interface TourExtraMarker {
   label?: string;
   title?: string;
   description?: string;
+  imageUrl?: string | null;
 }
 
 export interface TourMarkerOverride {
   roomLabel?: string;
   title?: string;
   description?: string;
+  imageUrl?: string | null;
+}
+
+export interface TourPhotoSpot {
+  id: string;
+  title: string;
+  caption: string;
+  imageUrl: string;
+  position: TourCoordinates;
+  interactionRadius?: number;
 }
 
 export interface TourPointDefinition {
@@ -65,6 +76,7 @@ export interface TourMetadata {
 export interface TourDataset {
   meta: TourMetadata;
   points: TourPointDefinition[];
+  photoSpots?: TourPhotoSpot[];
 }
 
 export interface ResolvedTourPoint extends TourPointDefinition {
