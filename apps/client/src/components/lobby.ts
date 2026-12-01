@@ -12,7 +12,10 @@ import {
   type MapVoteResultPayload,
   type MapVoteStartPayload,
   type MapVoteUpdatePayload,
-  type ChatMessagePayload
+  type ChatMessagePayload,
+  type RoomSettingsPayload,
+  type RoomSettingsUpdatedPayload,
+  type RoomVisibility
 } from '@prop-hunt/shared';
 import { getMapPreview } from '../game/map/mapPreview';
 import { preloadMap } from '../game/map/mapLoader';
@@ -246,7 +249,6 @@ export function renderLobby(): string {
               <path d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58c.18-.14.23-.41.12-.61l-1.92-3.32c-.12-.22-.37-.29-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54c-.04-.24-.24-.41-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58c-.18.14-.23.41-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z" />
             </svg>
             <span class="lobby-room-settings-label">PARAMÉTRER LE SALON</span>
-            <span class="lobby-room-settings-tag">BIENTÔT</span>
           </button>
         </div>
 
@@ -264,19 +266,26 @@ export function renderLobby(): string {
       <!-- 3. Barre de commande inférieure -->
       <footer class="lobby-footer">
         <div class="lobby-footer-inner">
-          <!-- Code d'invitation + copier carré -->
-          <div class="lobby-room-key">
-            <div class="lobby-room-key-meta">
-              <span class="lobby-room-key-label">CODE DU SALON</span>
-              <strong id="lobby-room-key">LOCAL-XXXX</strong>
+          <div class="lobby-room-info-group">
+            <div class="lobby-room-name-card">
+              <span class="lobby-room-key-label">NOM DU SALON</span>
+              <strong id="lobby-room-name" class="lobby-room-name-display" title="Salon de PropJV">Salon de PropJV</strong>
             </div>
-            <button id="btn-copy-key" class="copy-key-btn" type="button" title="Copier la clé" aria-label="Copier la clé du salon">
-              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" stroke-linejoin="miter">
-                <rect x="9" y="9" width="13" height="13"></rect>
-                <path d="M5 15H4V4h11v1"></path>
-              </svg>
-              <span id="copy-tooltip" class="copy-tooltip">COPIÉ !</span>
-            </button>
+
+            <!-- Seul ce bloc contient le bouton qui copie le code -->
+            <div class="lobby-room-key">
+              <div class="lobby-room-key-meta">
+                <span class="lobby-room-key-label">CODE DU SALON</span>
+                <strong id="lobby-room-key">LOCAL-XXXX</strong>
+              </div>
+              <button id="btn-copy-key" class="copy-key-btn" type="button" title="Copier le code du salon" aria-label="Copier le code du salon">
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" stroke-linejoin="miter">
+                  <rect x="9" y="9" width="13" height="13"></rect>
+                  <path d="M5 15H4V4h11v1"></path>
+                </svg>
+                <span id="copy-tooltip" class="copy-tooltip">COPIÉ !</span>
+              </button>
+            </div>
           </div>
 
           <!-- Progression préparation de l'escouade -->
@@ -302,6 +311,36 @@ export function renderLobby(): string {
         </div>
       </footer>
 
+      <div id="lobby-room-settings-modal" class="lobby-room-settings-modal" hidden>
+        <form id="lobby-room-settings-form" class="lobby-room-settings-card" role="dialog" aria-modal="true" aria-labelledby="lobby-room-settings-title">
+          <div class="lobby-room-settings-heading">
+            <span class="local-kicker">CONFIGURATION</span>
+            <h2 id="lobby-room-settings-title">PARAMÉTRER LE SALON</h2>
+          </div>
+          <label class="lobby-room-settings-field">
+            <span>Nom du salon</span>
+            <input id="lobby-room-name-input" type="text" maxlength="32" required autocomplete="off" />
+          </label>
+          <label class="lobby-room-settings-field">
+            <span>Nombre maximum de joueurs</span>
+            <input id="lobby-room-max-players" type="number" min="2" max="12" step="1" required />
+            <small>Entre 2 et 12 joueurs</small>
+          </label>
+          <label class="lobby-room-settings-field">
+            <span>Accès au salon</span>
+            <select id="lobby-room-visibility">
+              <option value="PUBLIC">Public · code ou liste des salons</option>
+              <option value="PRIVATE">Privé · code obligatoire</option>
+            </select>
+          </label>
+          <p id="lobby-room-settings-error" class="lobby-room-settings-error" role="alert" aria-live="polite"></p>
+          <div class="lobby-room-settings-actions">
+            <button id="btn-cancel-room-settings" class="lobby-room-settings-cancel" type="button">ANNULER</button>
+            <button id="btn-save-room-settings" class="lobby-room-settings-save" type="submit">ENREGISTRER</button>
+          </div>
+        </form>
+      </div>
+
       <!-- Modal : Liste complète des joueurs (1 à 12) -->
       <div id="lobby-players-modal" class="lobby-players-modal" style="display: none;">
         <div class="lobby-players-modal-card">
@@ -326,6 +365,59 @@ export function renderLobby(): string {
         <div id="map-vote-grid" class="map-vote-grid"></div>
       </div>
       ${MAP_VOTE_STYLE}
+      <style>
+        .lobby-room-settings-modal[hidden] { display: none; }
+        .lobby-room-settings-btn[hidden] { display: none; }
+        .lobby-room-settings-btn { cursor: pointer; }
+        .lobby-room-settings-btn:hover:not(:disabled) {
+          border-color: rgba(170, 91, 240, 0.55); color: #ffffff; opacity: 1;
+        }
+        .lobby-room-settings-btn:disabled { cursor: not-allowed; opacity: 0.55; }
+        .lobby-room-settings-modal {
+          position: absolute; inset: 0; z-index: 90; display: grid; place-items: center;
+          padding: 1rem; background: rgba(5, 6, 12, 0.72); backdrop-filter: blur(7px);
+        }
+        .lobby-room-settings-card {
+          width: min(100%, 430px); display: flex; flex-direction: column; gap: 1rem;
+          padding: clamp(1.2rem, 3vw, 1.8rem); background: #14151d;
+          border: 1px solid rgba(56, 189, 248, 0.35); border-top: 3px solid var(--color-cyan);
+          box-shadow: 0 18px 70px rgba(0, 0, 0, 0.55); color: #fff;
+        }
+        .lobby-room-settings-heading h2 {
+          margin: 0.25rem 0 0; font-family: var(--font-display); font-size: 1.5rem;
+          letter-spacing: 1.5px; color: var(--color-cyan);
+        }
+        .lobby-room-settings-field { display: flex; flex-direction: column; gap: 0.4rem; font-weight: 700; }
+        .lobby-room-settings-field input, .lobby-room-settings-field select {
+          width: 100%; padding: 0.7rem 0.8rem; color: #fff; background: #0c0d12;
+          border: 1px solid rgba(255, 255, 255, 0.18); border-radius: 0; font: inherit;
+        }
+        .lobby-room-settings-field small { color: var(--color-text-muted); font-weight: 500; }
+        .lobby-room-settings-error { min-height: 1.2em; margin: 0; color: #fb7185; font-size: 0.9rem; }
+        .lobby-room-settings-actions { display: flex; justify-content: flex-end; gap: 0.7rem; }
+        .lobby-room-settings-actions button {
+          padding: 0.65rem 0.9rem; font-family: var(--font-display); letter-spacing: 1px; cursor: pointer;
+        }
+        .lobby-room-settings-cancel { color: #ddd; background: transparent; border: 1px solid rgba(255,255,255,0.2); }
+        .lobby-room-settings-save { color: #071116; background: var(--color-cyan); border: 1px solid var(--color-cyan); }
+        .lobby-room-settings-save:disabled { opacity: 0.55; cursor: wait; }
+        .lobby-room-info-group { display: flex; align-items: center; gap: 0.65rem; min-width: 0; }
+        .lobby-room-name-card {
+          display: flex; flex-direction: column; gap: 0.1rem; min-width: 0;
+          max-width: min(24vw, 320px); padding: 0.38rem 0.8rem 0.38rem 0.95rem;
+          background: rgba(255, 255, 255, 0.025); border: 1px solid rgba(255,255,255,0.12);
+          border-left: 3px solid var(--color-purple);
+        }
+        .lobby-room-name-display {
+          display: block; width: 100%; max-width: min(24vw, 320px); overflow: hidden;
+          text-overflow: ellipsis; white-space: nowrap;
+        }
+        @media (max-width: 600px) {
+          .lobby-room-info-group { gap: 0.35rem; }
+          .lobby-room-name-card, .lobby-room-name-display { max-width: min(32vw, 180px); }
+          .lobby-room-settings-card { max-height: 92vh; overflow-y: auto; }
+        }
+      </style>
     </div>
   `;
 }
@@ -338,6 +430,7 @@ export function initLobby(): void {
   const btnBackMainFromOnline = document.getElementById('btn-back-main-from-online');
   const btnCopyKey = document.getElementById('btn-copy-key');
   const lobbyRoomKey = document.getElementById('lobby-room-key');
+  const lobbyRoomName = document.getElementById('lobby-room-name');
   const copyTooltip = document.getElementById('copy-tooltip');
   const btnToggleReady = document.getElementById('btn-toggle-ready');
   const btnOpenPlayersList = document.getElementById('btn-open-players-list');
@@ -351,6 +444,15 @@ export function initLobby(): void {
   const lobbyAchievementsButton = document.getElementById('btn-lobby-achievements');
   const countdownBanner = document.getElementById('lobby-countdown-banner');
   const countdownSec = document.getElementById('lobby-countdown-sec');
+  const roomSettingsButton = document.getElementById('btn-lobby-room-settings') as HTMLButtonElement | null;
+  const roomSettingsModal = document.getElementById('lobby-room-settings-modal');
+  const roomSettingsForm = document.getElementById('lobby-room-settings-form') as HTMLFormElement | null;
+  const roomNameInput = document.getElementById('lobby-room-name-input') as HTMLInputElement | null;
+  const roomMaxPlayersInput = document.getElementById('lobby-room-max-players') as HTMLInputElement | null;
+  const roomVisibilitySelect = document.getElementById('lobby-room-visibility') as HTMLSelectElement | null;
+  const roomSettingsError = document.getElementById('lobby-room-settings-error');
+  const saveRoomSettingsButton = document.getElementById('btn-save-room-settings') as HTMLButtonElement | null;
+  const cancelRoomSettingsButton = document.getElementById('btn-cancel-room-settings');
 
   let countdownInterval: ReturnType<typeof setInterval> | null = null;
 
@@ -524,6 +626,9 @@ export function initLobby(): void {
   });
   let currentPlayers: LobbyPlayerInfo[] = [];
   let currentRoomKey = '';
+  let currentRoomName = 'Salon de PropJV';
+  let currentRoomMaxPlayers = 12;
+  let currentRoomVisibility: RoomVisibility = 'PUBLIC';
   const lobbyChat = new ChatManager({
     onSendMessage: (text) => networkManager.send(MessageType.CHAT_MESSAGE, { text }),
     getLocalPlayerId: () => networkManager.localPlayerId,
@@ -563,6 +668,51 @@ export function initLobby(): void {
     achievements.classList.remove('hidden');
     requestAnimationFrame(() => achievements.classList.add('active'));
     document.getElementById('btn-achievements')?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+  });
+  roomSettingsButton?.addEventListener('click', () => {
+    if (!roomSettingsModal || roomSettingsButton.hidden || roomSettingsButton.disabled) return;
+    if (roomNameInput) roomNameInput.value = currentRoomName;
+    if (roomMaxPlayersInput) {
+      roomMaxPlayersInput.min = String(Math.max(2, currentPlayers.length));
+      roomMaxPlayersInput.value = String(currentRoomMaxPlayers);
+    }
+    if (roomVisibilitySelect) roomVisibilitySelect.value = currentRoomVisibility;
+    if (roomSettingsError) roomSettingsError.textContent = '';
+    roomSettingsModal.hidden = false;
+    roomNameInput?.focus();
+  });
+  cancelRoomSettingsButton?.addEventListener('click', () => {
+    if (roomSettingsModal) roomSettingsModal.hidden = true;
+  });
+  roomSettingsModal?.addEventListener('click', (event) => {
+    if (event.target === roomSettingsModal) roomSettingsModal.hidden = true;
+  });
+  roomSettingsForm?.addEventListener('submit', (event) => {
+    event.preventDefault();
+    if (!roomNameInput || !roomMaxPlayersInput || !roomVisibilitySelect || !saveRoomSettingsButton) return;
+    if (!roomSettingsForm.reportValidity()) return;
+
+    const payload: RoomSettingsPayload = {
+      roomName: roomNameInput.value.trim(),
+      maxPlayers: Number(roomMaxPlayersInput.value),
+      visibility: roomVisibilitySelect.value as RoomVisibility
+    };
+    if (roomSettingsError) roomSettingsError.textContent = '';
+    saveRoomSettingsButton.disabled = true;
+    networkManager.send(MessageType.UPDATE_ROOM_SETTINGS, payload);
+  });
+  networkManager.on<RoomSettingsUpdatedPayload>(MessageType.ROOM_SETTINGS_UPDATED, (payload) => {
+    if (saveRoomSettingsButton) saveRoomSettingsButton.disabled = false;
+    if (payload.success) {
+      if (roomSettingsModal) roomSettingsModal.hidden = true;
+      return;
+    }
+    if (roomSettingsError) roomSettingsError.textContent = payload.message || 'Impossible de modifier les paramètres du salon.';
+  });
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && roomSettingsModal && !roomSettingsModal.hidden) {
+      roomSettingsModal.hidden = true;
+    }
   });
   let animFrame = 0;
 
@@ -772,7 +922,7 @@ export function initLobby(): void {
     const amIHost = me?.isHost ?? false;
 
     if (lobbyModalTitle) {
-      lobbyModalTitle.textContent = `LISTE DES JOUEURS (${players.length}/12)`;
+      lobbyModalTitle.textContent = `LISTE DES JOUEURS (${players.length}/${currentRoomMaxPlayers})`;
     }
 
     lobbyPlayersList.innerHTML = players.map(p => {
@@ -806,6 +956,13 @@ export function initLobby(): void {
   // Synchronisation de la liste des joueurs du salon via WebSocket
   networkManager.on<LobbyStatePayload>(MessageType.LOBBY_STATE, (payload) => {
     currentPlayers = payload.players;
+    currentRoomMaxPlayers = payload.maxPlayers ?? currentRoomMaxPlayers;
+    currentRoomVisibility = payload.visibility ?? currentRoomVisibility;
+    currentRoomName = payload.roomName || `Salon de ${currentPlayers.find(player => player.isHost)?.name ?? 'PropJV'}`;
+    if (lobbyRoomName) {
+      lobbyRoomName.textContent = currentRoomName;
+      lobbyRoomName.title = currentRoomName;
+    }
     if (payload.roomKey && lobbyRoomKey) {
       lobbyRoomKey.textContent = payload.roomKey;
     }
@@ -814,7 +971,7 @@ export function initLobby(): void {
       lobbyChat.clearMessages();
     }
     if (lobbyPlayersCount) {
-      lobbyPlayersCount.textContent = `${currentPlayers.length} / 12`;
+      lobbyPlayersCount.textContent = `${currentPlayers.length} / ${currentRoomMaxPlayers}`;
     }
     const readyCount = currentPlayers.filter(player => player.isReady).length;
     const totalCount = currentPlayers.length;
@@ -831,6 +988,13 @@ export function initLobby(): void {
     renderPlayersModalList(currentPlayers);
 
     const me = currentPlayers.find(p => p.id === networkManager.localPlayerId);
+    if (roomSettingsButton) {
+      roomSettingsButton.hidden = !me?.isHost;
+      roomSettingsButton.disabled = Boolean(payload.canStart);
+      roomSettingsButton.title = payload.canStart
+        ? 'Annule la préparation avant de modifier le salon'
+        : 'Paramétrer le salon';
+    }
     if (btnToggleReady && me) {
       const readyTitle = btnToggleReady.querySelector('.lobby-ready-title');
       const readySub = document.getElementById('lobby-ready-sub');

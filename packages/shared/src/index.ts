@@ -13,6 +13,8 @@ export enum MessageType {
   LIST_ROOMS = 'LIST_ROOMS',
   ROOMS_LIST = 'ROOMS_LIST',
   ROOM_ERROR = 'ROOM_ERROR',
+  UPDATE_ROOM_SETTINGS = 'UPDATE_ROOM_SETTINGS',
+  ROOM_SETTINGS_UPDATED = 'ROOM_SETTINGS_UPDATED',
   KICK_PLAYER = 'KICK_PLAYER',
   MAP_VOTE_START = 'MAP_VOTE_START',
   MAP_VOTE_CAST = 'MAP_VOTE_CAST',
@@ -635,6 +637,19 @@ export interface CreateRoomPayload {
   isFreeplay?: boolean;
 }
 
+export type RoomVisibility = 'PUBLIC' | 'PRIVATE';
+
+export interface RoomSettingsPayload {
+  roomName: string;
+  maxPlayers: number;
+  visibility: RoomVisibility;
+}
+
+export interface RoomSettingsUpdatedPayload {
+  success: boolean;
+  message?: string;
+}
+
 export interface JoinRoomPayload {
   roomKey: string;
   playerName?: string;
@@ -645,12 +660,14 @@ export interface RoomErrorPayload {
 }
 
 export interface PublicRoomInfo {
-  roomKey: string;
+  roomKey?: string;
+  roomName: string;
   hostName: string;
   map: string;
   status: 'WAITING' | 'IN_GAME';
   playersCount: number;
   maxPlayers: number;
+  visibility: RoomVisibility;
 }
 
 export interface RoomsListPayload {
@@ -667,6 +684,9 @@ export interface KickedPayload {
 
 export interface LobbyStatePayload {
   roomKey?: string;
+  roomName?: string;
+  maxPlayers?: number;
+  visibility?: RoomVisibility;
   players: LobbyPlayerInfo[];
   canStart?: boolean;
 }
