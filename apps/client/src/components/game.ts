@@ -4,7 +4,7 @@ import { EmoteWheel } from '../game/ui/EmoteWheel';
 import { LightingSystem } from '../game/render/lightingSystem';
 import { drawProjectedShadows } from '../game/render/spriteShadows';
 import { TransformationWheel } from '../game/ui/TransformationWheel';
-import { DEFAULT_HUNTER_EMOTES, DEFAULT_PROPS, MessageType, type PropDefinition } from '@prop-hunt/shared';
+import { DEFAULT_HUNTER_EMOTES, DEFAULT_PROPS, MessageType, type DayTimePayload, type PropDefinition } from '@prop-hunt/shared';
 import { createGameState, VISION_RADIUS, type GameState } from '../game/state';
 import { loadDroneImages, loadMineGroundImage, loadEmoteImages, loadHunterSprites, loadPropImages, loadWeaponImages, preloadPropImages } from '../game/assets';
 import { syncDecor } from '../game/map/decorSync';
@@ -99,6 +99,10 @@ export function initGame(): void {
   });
   networkManager.on(MessageType.ROUND_TIMER_TICK, (payload) => {
     lighting.syncWithRoundTimer(payload.phase, payload.timeRemaining);
+  });
+  // Moment de la journée figé ou relancé par l'hôte (/daytime), et réglage du salon à l'arrivée
+  networkManager.on<DayTimePayload>(MessageType.DAY_TIME_SET, (payload) => {
+    lighting.setFrozenTime(typeof payload?.frozenAt === 'number' ? payload.frozenAt : null);
   });
   const transformationWheel = createTransformationWheel(state, propImages, vfx);
   const emoteWheel = new EmoteWheel({

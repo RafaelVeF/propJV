@@ -43,6 +43,8 @@ export enum MessageType {
   HUNTER_EMOTE = 'HUNTER_EMOTE',
   CHAT_MESSAGE = 'CHAT_MESSAGE',
   HITBOX_TOGGLE = 'HITBOX_TOGGLE',
+  /** Moment de la journée figé par l'hôte (/daytime), ou cycle normal rétabli */
+  DAY_TIME_SET = 'DAY_TIME_SET',
 
   // État général
   GAME_START = 'GAME_START',

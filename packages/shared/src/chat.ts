@@ -14,6 +14,56 @@ export interface HitboxTogglePayload {
   enabled?: boolean;
 }
 
+/** Moment de la journée figé par l'hôte. frozenAt = position dans le cycle (secondes), null = cycle normal */
+export interface DayTimePayload {
+  frozenAt: number | null;
+}
+
+/** Durée du cycle jour/nuit côté client (90 s de jour + 90 s de nuit) */
+export const DAY_CYCLE_SECONDS = 180;
+
+/** Moments prédéfinis de /daytime, en secondes dans le cycle */
+export const DAY_TIME_PRESETS: Record<string, { at: number; label: string }> = {
+  jour: { at: 37, label: 'plein jour' },
+  day: { at: 37, label: 'plein jour' },
+  midi: { at: 37, label: 'plein jour' },
+  crepuscule: { at: 82, label: 'crépuscule' },
+  'crépuscule': { at: 82, label: 'crépuscule' },
+  soir: { at: 82, label: 'crépuscule' },
+  dusk: { at: 82, label: 'crépuscule' },
+  nuit: { at: 135, label: 'nuit' },
+  night: { at: 135, label: 'nuit' },
+  aube: { at: 172, label: 'aube' },
+  matin: { at: 172, label: 'aube' },
+  dawn: { at: 172, label: 'aube' }
+};
+
+/**
+ * Lit l'argument de /daytime :
+ *  - un moment prédéfini (jour, crepuscule, nuit, aube) ou un nombre de secondes 0-179 → valeur figée ;
+ *  - auto / cycle / off / reset → null (cycle normal) ;
+ *  - sinon 'invalid'.
+ */
+export function parseDayTimeArg(raw: string | undefined): number | null | 'invalid' {
+  const arg = (raw ?? '').trim().toLowerCase();
+  if (['auto', 'cycle', 'off', 'reset', 'normal'].includes(arg)) return null;
+  const preset = DAY_TIME_PRESETS[arg];
+  if (preset) return preset.at;
+  if (/^\d{1,3}$/.test(arg)) {
+    const sec = Number(arg);
+    if (sec >= 0 && sec < DAY_CYCLE_SECONDS) return sec;
+  }
+  return 'invalid';
+}
+
+/** Libellé lisible d'un moment du cycle (pour les messages du chat) */
+export function describeDayTime(frozenAt: number | null): string {
+  if (frozenAt === null) return 'cycle jour/nuit normal';
+  const preset = Object.values(DAY_TIME_PRESETS).find(p => p.at === frozenAt);
+  if (preset) return `${preset.label} (figé)`;
+  return `${frozenAt}s du cycle (figé)`;
+}
+
 export interface ChatCommandDefinition {
   name: string;
   aliases?: string[];
@@ -120,6 +170,14 @@ export const CHAT_COMMANDS: ChatCommandDefinition[] = [
     description: 'Active ou désactive l\'affichage des hitboxes',
     syntax: '/hitbox [on|off]',
     example: '/hitbox',
+    adminOnly: true
+  },
+  {
+    name: 'daytime',
+    aliases: ['heure', 'cycle'],
+    description: 'Change et fige le moment de la journée pour tout le salon, ou relance le cycle',
+    syntax: '/daytime <jour|crepuscule|nuit|aube|0-179|auto>',
+    example: '/daytime nuit',
     adminOnly: true
   },
   {

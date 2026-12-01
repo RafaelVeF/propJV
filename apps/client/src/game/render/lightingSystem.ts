@@ -313,6 +313,8 @@ export class LightingSystem {
     private beamDust: BeamDustMote[] = [];
     private dustTime = 0;
     private elapsedSec = 0;
+    /** Moment figé par l'hôte (/daytime), en secondes dans le cycle ; null = cycle normal */
+    private frozenAt: number | null = null;
     private hidingDuration = 30;
     private huntingDuration = 210;
     private enabled = true;
@@ -380,10 +382,22 @@ export class LightingSystem {
     public onRoundStart(hidingDuration: number, huntingDuration: number): void {
         this.hidingDuration = hidingDuration > 0 ? hidingDuration : 30;
         this.huntingDuration = huntingDuration > 0 ? huntingDuration : 210;
-        this.elapsedSec = 0;
+        this.elapsedSec = this.frozenAt ?? 0;
+    }
+
+    /**
+     * Fige le moment de la journée (secondes dans le cycle, 0..179), ou relance le cycle (null).
+     * Commande /daytime de l'hôte, reçue du serveur pour tout le salon.
+     */
+    public setFrozenTime(frozenAt: number | null): void {
+        this.frozenAt = frozenAt === null
+            ? null
+            : ((frozenAt % CYCLE_DURATION_SEC) + CYCLE_DURATION_SEC) % CYCLE_DURATION_SEC;
+        if (this.frozenAt !== null) this.elapsedSec = this.frozenAt;
     }
 
     public syncWithRoundTimer(phase: GamePhase, timeRemaining: number): void {
+        if (this.frozenAt !== null) return; // Moment figé : le chrono de la manche ne fait plus avancer le cycle
         let serverElapsed: number | null = null;
         if (phase === GamePhase.HIDING) {
             serverElapsed = Math.max(0, this.hidingDuration - timeRemaining);
@@ -417,7 +431,8 @@ export class LightingSystem {
 
     public update(dtSec: number): void {
         if (!this.enabled) return;
-        this.elapsedSec = (this.elapsedSec + dtSec) % CYCLE_DURATION_SEC;
+        // Moment figé (/daytime) : le cycle n'avance plus, la poussière continue de flotter
+        this.elapsedSec = this.frozenAt ?? (this.elapsedSec + dtSec) % CYCLE_DURATION_SEC;
         this.dustTime += dtSec;
         for (const m of this.beamDust) {
             m.u += m.speedU * dtSec;
