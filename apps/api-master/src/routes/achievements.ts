@@ -57,6 +57,14 @@ interface CountRow extends RowDataPacket {
   count: number;
 }
 
+async function userExists(userId: number): Promise<boolean> {
+  const [rows] = await pool.query<UserRow[]>(
+    'SELECT user_id FROM users WHERE user_id = ? LIMIT 1',
+    [userId]
+  );
+  return rows.length > 0;
+}
+
 async function fetchPlayerStatsContext(userId: number): Promise<PlayerStatsContext> {
   const [userRows] = await pool.query<UserRow[]>(
     'SELECT currency_balance FROM users WHERE user_id = ? LIMIT 1',
@@ -118,6 +126,11 @@ router.get('/', requireAuth, async (req: AuthRequest, res: Response): Promise<vo
     const userId = Number((req.user as any)?.userId);
     if (!userId || Number.isNaN(userId)) {
       res.status(401).json({ success: false, message: 'Utilisateur non authentifié.' });
+      return;
+    }
+
+    if (!(await userExists(userId))) {
+      res.status(401).json({ success: false, message: 'Session invalide ou compte introuvable.' });
       return;
     }
 
@@ -218,6 +231,11 @@ router.post('/:id/claim', requireAuth, async (req: AuthRequest, res: Response): 
 
     if (!userId || Number.isNaN(userId)) {
       res.status(401).json({ success: false, message: 'Utilisateur non authentifié.' });
+      return;
+    }
+
+    if (!(await userExists(userId))) {
+      res.status(401).json({ success: false, message: 'Session invalide ou compte introuvable.' });
       return;
     }
 

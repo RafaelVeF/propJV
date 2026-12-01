@@ -4,7 +4,7 @@ import {
   claimAchievementReward,
   AchievementsServiceError
 } from '../services/achievementsService';
-import { getSession, onAuthChange, fetchCurrentUser } from '../services/authService';
+import { getSession, onAuthChange, fetchCurrentUser, logout } from '../services/authService';
 import type { AchievementItem, AchievementCategory } from '@prop-hunt/shared';
 
 export interface AchievementCategoryTab {
@@ -542,8 +542,10 @@ export async function loadAchievements(): Promise<void> {
     updateAchievementsView();
   } catch (err) {
     isLoading = false;
-    if (err instanceof AchievementsServiceError && err.status === 401) {
+    if (err instanceof AchievementsServiceError && (err.status === 401 || err.status === 403)) {
       errorMessage = null;
+      logout();
+      return;
     } else {
       errorMessage = (err as Error).message || 'Impossible de récupérer les succès.';
     }
