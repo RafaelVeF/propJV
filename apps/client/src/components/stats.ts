@@ -171,7 +171,7 @@ function getPropMeta(propInternalName: string | null | undefined): PropMeta | nu
     return PROP_CATALOG[propInternalName];
   }
   const fallbackLabel = propInternalName
-    .replace(/^prop_/, '')
+    .replace(/^(prop|decor)_/, '')
     .replace(/_/g, ' ')
     .replace(/\b\w/g, (l) => l.toUpperCase());
   return {

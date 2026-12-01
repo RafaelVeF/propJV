@@ -892,3 +892,77 @@ export interface ClaimAchievementResponse {
   rewardClaimed: number;
   newCurrencyBalance: number;
 }
+
+// =========================================================================
+// TÉLÉMÉTRIE & API INTERNE (game-server -> api-master)
+// =========================================================================
+
+export type TelemetryRole = 'HIDER' | 'SEEKER';
+export type WinningTeam = 'HIDER' | 'SEEKER' | 'DRAW';
+
+export interface TelemetryEvent {
+  t: number;
+  type: 'TRANSFORM' | 'TAUNT' | 'HIT' | 'ELIMINATION';
+  userId: number | null;
+  targetId?: number | null;
+  prop?: string;
+  taunt?: string;
+  nearestSeekerDist?: number | null;
+}
+
+export interface MatchReportPlayerPayload {
+  playerId: string;
+  userId: number | null;
+  username: string;
+  role: TelemetryRole;
+  survived: boolean;
+  survivalTimeSec: number;
+  scoreEarned: number;
+  currencyEarned: number;
+  eliminations: number;
+  transformationsCount: number;
+  propsUsed: string[];
+  /** Identifiant interne stable du prop final (`prop_*` ou `decor_*`), jamais d'ID numérique volatile */
+  finalPropInternalName: string | null;
+  /** Identifiant interne stable de la classe de chasseur (`seeker_*`) */
+  seekerClass: string | null;
+  tauntsUsed: number;
+  propsDestroyed: number;
+  damageDealt: number;
+  damageTaken: number;
+  shotsFired: number;
+  shotsHit: number;
+}
+
+export interface MatchReportPayload {
+  serverId: string;
+  /** Identifiant interne stable de la carte (`map_01_32p`, etc.) */
+  mapInternalName: string;
+  isFreeplay?: boolean;
+  startTime: string;
+  endTime: string;
+  durationSec: number;
+  winningTeam: WinningTeam;
+  players: MatchReportPlayerPayload[];
+  events: TelemetryEvent[];
+}
+
+export interface ServerHeartbeatPayload {
+  serverId: string;
+  name: string;
+  host: string;
+  port: number;
+  map: string;
+  status: 'WAITING' | 'IN_GAME' | 'FULL';
+  playersCount: number;
+  maxPlayers: number;
+}
+
+export interface ServerLogPayload {
+  service?: string;
+  serverId: string;
+  level: 'INFO' | 'WARN' | 'ERROR';
+  event: string;
+  userId?: number | null;
+  details?: Record<string, unknown>;
+}
