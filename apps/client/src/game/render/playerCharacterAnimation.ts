@@ -59,17 +59,19 @@ const assets: Record<DuckAnimation, string> = {
   diagBotRightMove: '/assets/characters/Duck/diag-bot-right.png'
 };
 
-const images = new Map<DuckAnimation, HTMLImageElement>();
+// Charge toutes les directions dès l'initialisation du client pour éviter que le rendu ne
+// retombe temporairement sur le sprite de prop lors du premier changement de direction.
+const images = new Map<DuckAnimation, HTMLImageElement>(
+  (Object.entries(assets) as [DuckAnimation, string][]).map(([animation, src]) => {
+    const image = new Image();
+    image.src = src;
+    return [animation, image];
+  })
+);
 const states = new Map<string, PlayerAnimationState>();
 
 function getImage(animation: DuckAnimation): HTMLImageElement {
-  let image = images.get(animation);
-  if (!image) {
-    image = new Image();
-    image.src = assets[animation];
-    images.set(animation, image);
-  }
-  return image;
+  return images.get(animation)!;
 }
 
 function normalizedDirection(dx: number, dy: number): [number, number] {
