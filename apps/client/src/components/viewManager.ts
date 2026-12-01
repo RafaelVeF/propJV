@@ -8,6 +8,7 @@ export const VIEWS = {
   FRIENDS: 'view-friends',
   STATS: 'view-stats',
   GAME: 'view-game',
+  TOUR: 'view-tour',
   ACHIEVEMENTS: 'view-achievements',
   AUTH: 'view-auth',
 } as const;
@@ -27,6 +28,7 @@ export const registeredViews: Record<string, string> = {
   friends: 'view-friends',
   stats: 'view-stats',
   game: 'view-game',
+  tour: 'view-tour',
   achievements: 'view-achievements',
   auth: 'view-auth',
 };

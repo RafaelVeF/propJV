@@ -97,6 +97,15 @@ export class HunterAnimator {
     });
   }
 
+  /** Met à jour l'animation d'un personnage local hors-ligne (ex : Visite Guidée JPO). */
+  public syncLocalActor(playerId: string, vx: number, vy: number, now = Date.now()): void {
+    this.updateOne(playerId, vx !== 0 || vy !== 0, vx, vy, now);
+  }
+
+  public clear(): void {
+    this.states.clear();
+  }
+
   private updateOne(playerId: string, isMoving: boolean, dx: number, dy: number, now: number): void {
     const anim = this.getOrCreate(playerId, now);
 
