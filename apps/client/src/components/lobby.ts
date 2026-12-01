@@ -314,8 +314,8 @@ export function renderLobby(): string {
       <div id="lobby-room-settings-modal" class="lobby-room-settings-modal" hidden>
         <form id="lobby-room-settings-form" class="lobby-room-settings-card" role="dialog" aria-modal="true" aria-labelledby="lobby-room-settings-title">
           <div class="lobby-room-settings-heading">
-            <span class="local-kicker">CONFIGURATION</span>
-            <h2 id="lobby-room-settings-title">PARAMÉTRER LE SALON</h2>
+            <h2 id="lobby-room-settings-title">CONFIGURATION DU SALON</h2>
+            <p>Gère le nom, les places et l’accès à ton salon.</p>
           </div>
           <label class="lobby-room-settings-field">
             <span>Nom du salon</span>
@@ -375,32 +375,71 @@ export function renderLobby(): string {
         .lobby-room-settings-btn:disabled { cursor: not-allowed; opacity: 0.55; }
         .lobby-room-settings-modal {
           position: absolute; inset: 0; z-index: 90; display: grid; place-items: center;
-          padding: 1rem; background: rgba(5, 6, 12, 0.72); backdrop-filter: blur(7px);
+          padding: 1rem; background: rgba(5, 6, 12, 0.78); backdrop-filter: blur(9px);
+          color-scheme: dark;
         }
         .lobby-room-settings-card {
-          width: min(100%, 430px); display: flex; flex-direction: column; gap: 1rem;
-          padding: clamp(1.2rem, 3vw, 1.8rem); background: #14151d;
-          border: 1px solid rgba(56, 189, 248, 0.35); border-top: 3px solid var(--color-cyan);
-          box-shadow: 0 18px 70px rgba(0, 0, 0, 0.55); color: #fff;
+          width: min(100%, 460px); max-height: calc(100vh - 2rem); overflow-y: auto;
+          display: flex; flex-direction: column; gap: 1.1rem;
+          padding: clamp(1.35rem, 3.5vw, 2rem);
+          background: radial-gradient(ellipse at top left, rgba(56, 189, 248, 0.09), transparent 48%),
+            linear-gradient(150deg, #1a1c27 0%, #11131b 76%);
+          border: 1px solid rgba(148, 163, 184, 0.2); border-top: 3px solid var(--color-cyan);
+          box-shadow: 0 24px 80px rgba(0, 0, 0, 0.7), 0 0 36px rgba(56, 189, 248, 0.08);
+          color: #f8fafc;
         }
         .lobby-room-settings-heading h2 {
-          margin: 0.25rem 0 0; font-family: var(--font-display); font-size: 1.5rem;
-          letter-spacing: 1.5px; color: var(--color-cyan);
+          margin: 0; font-family: var(--font-display); font-size: clamp(1.65rem, 4vw, 2rem);
+          line-height: 1.15; letter-spacing: 1.4px; color: #58c8f3;
+          text-shadow: 0 0 18px rgba(56, 189, 248, 0.16);
         }
-        .lobby-room-settings-field { display: flex; flex-direction: column; gap: 0.4rem; font-weight: 700; }
+        .lobby-room-settings-heading p { margin: 0.45rem 0 0; color: #9ca3af; font-size: 0.95rem; }
+        .lobby-room-settings-field {
+          display: flex; flex-direction: column; gap: 0.5rem; color: #e5e7eb;
+          font-size: 1rem; font-weight: 700;
+        }
         .lobby-room-settings-field input, .lobby-room-settings-field select {
-          width: 100%; padding: 0.7rem 0.8rem; color: #fff; background: #0c0d12;
-          border: 1px solid rgba(255, 255, 255, 0.18); border-radius: 0; font: inherit;
+          box-sizing: border-box; width: 100%; min-height: 48px; padding: 0.72rem 0.85rem;
+          color: #f8fafc; background-color: #11141d;
+          border: 1px solid rgba(148, 163, 184, 0.27); border-radius: 3px;
+          font: inherit; font-size: 1rem; font-weight: 600; transition: border-color 160ms ease, box-shadow 160ms ease;
         }
-        .lobby-room-settings-field small { color: var(--color-text-muted); font-weight: 500; }
-        .lobby-room-settings-error { min-height: 1.2em; margin: 0; color: #fb7185; font-size: 0.9rem; }
-        .lobby-room-settings-actions { display: flex; justify-content: flex-end; gap: 0.7rem; }
+        .lobby-room-settings-field input:focus, .lobby-room-settings-field select:focus {
+          outline: none; border-color: var(--color-cyan); box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.13);
+        }
+        .lobby-room-settings-field select {
+          appearance: none; padding-right: 2.7rem;
+          background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%2394A3B8' stroke-width='2' viewBox='0 0 24 24'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+          background-repeat: no-repeat; background-position: right 0.9rem center;
+        }
+        .lobby-room-settings-field option { color: #f8fafc; background: #171a24; }
+        #lobby-room-max-players { appearance: textfield; }
+        #lobby-room-max-players::-webkit-inner-spin-button, #lobby-room-max-players::-webkit-outer-spin-button {
+          appearance: none; margin: 0;
+        }
+        .lobby-room-settings-field small { color: #9ca3af; font-size: 0.88rem; font-weight: 500; }
+        .lobby-room-settings-error { min-height: 1.2em; margin: 0; color: #fda4af; font-size: 0.92rem; }
+        .lobby-room-settings-actions { display: flex; justify-content: flex-end; gap: 0.75rem; margin-top: 0.15rem; }
         .lobby-room-settings-actions button {
-          padding: 0.65rem 0.9rem; font-family: var(--font-display); letter-spacing: 1px; cursor: pointer;
+          min-height: 46px; padding: 0.72rem 1.15rem; border-radius: 3px;
+          font-family: var(--font-display); font-size: 1rem; letter-spacing: 1.1px; cursor: pointer;
+          transition: background-color 160ms ease, border-color 160ms ease, transform 160ms ease;
         }
-        .lobby-room-settings-cancel { color: #ddd; background: transparent; border: 1px solid rgba(255,255,255,0.2); }
-        .lobby-room-settings-save { color: #071116; background: var(--color-cyan); border: 1px solid var(--color-cyan); }
-        .lobby-room-settings-save:disabled { opacity: 0.55; cursor: wait; }
+        .lobby-room-settings-cancel {
+          color: #d1d5db; background: rgba(255,255,255,0.025); border: 1px solid rgba(148,163,184,0.32);
+        }
+        .lobby-room-settings-cancel:hover { background: rgba(255,255,255,0.08); border-color: rgba(148,163,184,0.55); }
+        .lobby-room-settings-save {
+          color: #06121a; background: var(--color-cyan); border: 1px solid var(--color-cyan);
+          box-shadow: 0 5px 16px rgba(56,189,248,0.17);
+        }
+        .lobby-room-settings-save:hover:not(:disabled) {
+          background: #7dd3fc; border-color: #7dd3fc; transform: translateY(-1px);
+        }
+        .lobby-room-settings-save:disabled { opacity: 0.55; cursor: wait; box-shadow: none; }
+        .lobby-room-settings-card::-webkit-scrollbar { width: 8px; }
+        .lobby-room-settings-card::-webkit-scrollbar-track { background: #10121a; }
+        .lobby-room-settings-card::-webkit-scrollbar-thumb { background: #3c4656; border: 2px solid #10121a; }
         .lobby-slot-header { position: relative; justify-content: center; flex-wrap: nowrap; }
         .lobby-slot-player-info { display: flex; flex-direction: column; align-items: center; gap: 4px; }
         .lobby-slot-header .lobby-slot-kick-btn { position: absolute; top: 0; right: 0; }
