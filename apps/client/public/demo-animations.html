@@ -1,0 +1,1083 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PropJV — Démo Animations : Méthode 2 vs Méthode 3</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 24px;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: #0b1020;
+      color: #f1f5f9;
+      min-height: 100vh;
+    }
+    .container {
+      max-width: 1020px;
+      margin: 0 auto;
+    }
+    .header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 18px;
+      padding-bottom: 14px;
+      border-bottom: 1px solid #1e293b;
+    }
+    h1 {
+      margin: 0;
+      font-size: 20px;
+      letter-spacing: 0.02em;
+    }
+    .sub {
+      color: #94a3b8;
+      font-size: 13px;
+      margin-top: 4px;
+    }
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      background: #111827;
+      border: 1px solid #1f2937;
+      border-radius: 10px;
+      padding: 12px 14px;
+      margin-bottom: 18px;
+    }
+    .controls label {
+      font-size: 13px;
+      color: #cbd5e1;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      cursor: pointer;
+    }
+    .btn {
+      padding: 6px 12px;
+      border-radius: 7px;
+      border: 1px solid #334155;
+      background: #1e293b;
+      color: #f1f5f9;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .btn:hover { background: #334155; }
+    .btn.active {
+      background: #38bdf8;
+      color: #082f49;
+      border-color: #7dd3fc;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+      gap: 18px;
+    }
+    .card {
+      background: #111827;
+      border: 1px solid #1f2937;
+      border-radius: 12px;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .card-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 10px;
+    }
+    .card-title { font-size: 16px; font-weight: 700; }
+    .card-sub { font-size: 12.5px; color: #94a3b8; margin-top: 2px; }
+    .badge {
+      font-family: ui-monospace, monospace;
+      font-size: 12px;
+      padding: 3px 8px;
+      border-radius: 999px;
+      background: #064e3b;
+      color: #6ee7b7;
+      white-space: nowrap;
+    }
+    canvas {
+      width: 100%;
+      height: 280px;
+      border-radius: 10px;
+      border: 1px solid #1e293b;
+      background: #090d18;
+      display: block;
+    }
+    .card-foot {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      font-size: 13px;
+      color: #cbd5e1;
+    }
+    .quick-anims {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    .btn-sm {
+      padding: 4px 9px;
+      font-size: 12px;
+      border-radius: 6px;
+    }
+    select {
+      background: #1e293b;
+      color: #f1f5f9;
+      border: 1px solid #334155;
+      border-radius: 6px;
+      padding: 5px 8px;
+      font-size: 12.5px;
+      flex-shrink: 0;
+      white-space: nowrap;
+    }
+    .explain {
+      margin-top: 18px;
+      background: #111827;
+      border: 1px solid #1f2937;
+      border-radius: 10px;
+      padding: 14px 16px;
+      font-size: 13px;
+      color: #cbd5e1;
+      line-height: 1.55;
+    }
+    .explain strong { color: #f8fafc; }
+    a { color: #38bdf8; text-decoration: none; }
+    a:hover { text-decoration: underline; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="header">
+      <div>
+        <h1>PropJV — Démo comparative des méthodes d'animation (Bac à sable isolé)</h1>
+        <div class="sub">Utilise uniquement les sprites de base <code>Hunter</code> • Aucun skin existant modifié</div>
+      </div>
+      <a href="/">← Retour au jeu</a>
+    </div>
+
+    <div class="controls">
+      <span style="font-size: 13px; color: #94a3b8; font-weight: 600;">Skin généré à la volée :</span>
+      <button type="button" class="btn preset-btn" data-preset="base">Base</button>
+      <button type="button" class="btn preset-btn" data-preset="black">Black Hunter</button>
+      <button type="button" class="btn preset-btn active" data-preset="cowboy">Cowboy</button>
+      <label style="margin-left: 4px;">
+        Couleur perso :
+        <input id="custom-armor" type="color" value="#8b5cf6" />
+      </label>
+      <span style="flex: 1;"></span>
+      <label><input id="toggle-hat" type="checkbox" checked /> Chapeau Cowboy (calque)</label>
+      <label><input id="toggle-sync" type="checkbox" checked /> Synchroniser les anims</label>
+      <button id="btn-play" type="button" class="btn">Pause</button>
+    </div>
+
+    <div class="grid">
+      <!-- Méthode 2 -->
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <div class="card-title">Méthode 2 : 1 Base + Palette Swap &amp; Calques</div>
+            <div class="card-sub" id="m2-sub">Vraie anim <code>EmoteDance.png</code> (15 frames • 10 FPS) recolorée + chapeau</div>
+          </div>
+          <div style="display:flex; align-items:center; gap:8px; flex-shrink:0;">
+            <span id="swap-ms" class="badge">~0 ms</span>
+            <select id="m2-anim" aria-label="Animation Méthode 2">
+              <optgroup label="Émote">
+                <option value="dance" selected>Danse</option>
+              </optgroup>
+              <optgroup label="Marche (8 directions)">
+                <option value="move_s">Marche ↓ (Bas)</option>
+                <option value="move_n">Marche ↑ (Dos)</option>
+                <option value="move_e">Marche → (Droite)</option>
+                <option value="move_w">Marche ← (Gauche)</option>
+                <option value="move_se">Marche ↘ (Bas-D)</option>
+                <option value="move_sw">Marche ↙ (Bas-G)</option>
+                <option value="move_ne">Marche ↗ (Haut-D)</option>
+                <option value="move_nw">Marche ↖ (Haut-G)</option>
+              </optgroup>
+              <optgroup label="Repos (Idle)">
+                <option value="idle_right">Repos (Droite)</option>
+                <option value="idle_left">Repos (Gauche)</option>
+                <option value="idle_north">Repos (Dos)</option>
+              </optgroup>
+            </select>
+          </div>
+        </div>
+
+        <div class="quick-anims" id="m2-quick">
+          <button type="button" class="btn btn-sm m2-quick-btn active" data-anim="dance">Danse</button>
+          <button type="button" class="btn btn-sm m2-quick-btn" data-anim="idle_right">Repos</button>
+          <button type="button" class="btn btn-sm m2-quick-btn" data-anim="move_s">Marche ↓</button>
+          <button type="button" class="btn btn-sm m2-quick-btn" data-anim="move_e">Marche →</button>
+          <button type="button" class="btn btn-sm m2-quick-btn" data-anim="move_w">Marche ←</button>
+          <button type="button" class="btn btn-sm m2-quick-btn" data-anim="move_n">Marche ↑</button>
+        </div>
+
+        <canvas id="canvas-opt2" width="440" height="280"></canvas>
+
+        <div class="card-foot">
+          <span id="m2-source-label"><strong>Entrée :</strong> <code>EmoteDance.png</code> • <strong>Rendu :</strong> pixel-art net à 100%</span>
+          <label><input id="toggle-vfx" type="checkbox" /> VFX Aura</label>
+        </div>
+      </div>
+
+      <!-- Méthode 3 -->
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <div class="card-title">Méthode 3 : Squelette 2D (Membres découpés)</div>
+            <div class="card-sub" id="m3-sub">1 seule frame (frame 0) découpée en 6 membres animés par os</div>
+          </div>
+          <div style="display:flex; align-items:center; gap:8px; flex-shrink:0;">
+            <span class="badge" style="background:#1e3a5f; color:#93c5fd;">Frame 0 + Os</span>
+            <select id="skel-anim" aria-label="Animation Méthode 3">
+              <optgroup label="Émote">
+                <option value="dance" selected>Danse</option>
+                <option value="wave">Saluer (squelette)</option>
+              </optgroup>
+              <optgroup label="Marche (8 directions)">
+                <option value="move_s">Marche ↓ (Bas)</option>
+                <option value="move_n">Marche ↑ (Dos)</option>
+                <option value="move_e">Marche → (Droite)</option>
+                <option value="move_w">Marche ← (Gauche)</option>
+                <option value="move_se">Marche ↘ (Bas-D)</option>
+                <option value="move_sw">Marche ↙ (Bas-G)</option>
+                <option value="move_ne">Marche ↗ (Haut-D)</option>
+                <option value="move_nw">Marche ↖ (Haut-G)</option>
+              </optgroup>
+              <optgroup label="Repos (Idle)">
+                <option value="idle_right">Repos (Droite)</option>
+                <option value="idle_left">Repos (Gauche)</option>
+                <option value="idle_north">Repos (Dos)</option>
+              </optgroup>
+            </select>
+          </div>
+        </div>
+
+        <div class="quick-anims" id="m3-quick">
+          <button type="button" class="btn btn-sm m3-quick-btn active" data-anim="dance">Danse</button>
+          <button type="button" class="btn btn-sm m3-quick-btn" data-anim="idle_right">Repos</button>
+          <button type="button" class="btn btn-sm m3-quick-btn" data-anim="move_s">Marche ↓</button>
+          <button type="button" class="btn btn-sm m3-quick-btn" data-anim="move_e">Marche →</button>
+          <button type="button" class="btn btn-sm m3-quick-btn" data-anim="move_w">Marche ←</button>
+          <button type="button" class="btn btn-sm m3-quick-btn" data-anim="move_n">Marche ↑</button>
+        </div>
+
+        <canvas id="canvas-opt3" width="440" height="280"></canvas>
+
+        <div class="card-foot">
+          <label><input id="toggle-bones" type="checkbox" checked /> Afficher les os / pivots</label>
+          <label><input id="toggle-smooth" type="checkbox" /> Lissage rotation (anti-aliasing)</label>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const PAD_TOP = 6;
+    const CELL_W = 64;
+    const CELL_H = 64 + PAD_TOP; // 70px : évite d'écraser ou couper le chapeau pendant les sauts
+
+    const ANIM_SPECS = {
+      dance: {
+        label: "EmoteDance.png",
+        src: "/assets/emotes/EmoteDance.png",
+        cols: 4, rows: 4, frameCount: 15, fps: 10, isNorth: false, vel: [0, 0],
+        anchors: [
+          [32, 7, 25, 46, 57, 57], [32, 7, 25, 46, 58, 58], [33, 6, 24, 45, 58, 58],
+          [34, 5, 23, 44, 58, 58], [35, 4, 22, 42, 58, 58], [35, 5, 23, 43, 58, 58],
+          [34, 6, 24, 44, 58, 58], [33, 7, 25, 45, 57, 57], [32, 7, 25, 45, 57, 57],
+          [31, 7, 25, 45, 57, 57], [30, 6, 24, 44, 60, 60], [30, 3, 21, 41, 54, 54],
+          [32, 1, 19, 39, 51, 51], [34, 4, 22, 41, 56, 56], [35, 7, 25, 45, 57, 57]
+        ]
+      },
+      move_s: {
+        label: "MoveHuntSouth.png",
+        src: "/assets/characters/Hunter/MoveHuntSouth.png",
+        cols: 3, rows: 3, frameCount: 8, fps: 8, isNorth: false, vel: [0, 72], maxHipDx: 7,
+        anchors: [
+          [31, 17, 35, 45, 57, 57], [31, 16, 34, 45, 57, 57], [31, 15, 33, 43, 57, 57], [31, 15, 33, 43, 57, 57],
+          [31, 16, 34, 44, 57, 57], [31, 17, 35, 45, 57, 57], [31, 17, 35, 44, 57, 57], [31, 17, 35, 45, 57, 57]
+        ]
+      },
+      move_n: {
+        label: "MoveHuntNorth.png",
+        src: "/assets/characters/Hunter/MoveHuntNorth.png",
+        cols: 3, rows: 3, frameCount: 8, fps: 8, isNorth: true, vel: [0, -72], maxHipDx: 7,
+        anchors: [
+          [31, 6, 0, 44, 57, 57], [31, 8, 0, 46, 57, 57], [31, 4, 0, 42, 57, 57], [31, 5, 0, 43, 57, 57],
+          [31, 8, 0, 46, 57, 57], [31, 9, 0, 47, 57, 57], [31, 5, 0, 43, 57, 57], [31, 3, 0, 41, 57, 57]
+        ]
+      },
+      move_e: {
+        label: "MoveHuntRight.png",
+        src: "/assets/characters/Hunter/MoveHuntRight.png",
+        cols: 3, rows: 3, frameCount: 7, fps: 8, isNorth: false, vel: [72, 0],
+        anchors: [
+          [32, 8, 26, 44, 57, 57], [32, 7, 25, 43, 57, 57], [32, 8, 26, 44, 57, 57], [32, 8, 26, 44, 57, 57],
+          [32, 8, 26, 44, 57, 57], [32, 7, 25, 43, 57, 57], [32, 8, 26, 44, 57, 57]
+        ]
+      },
+      move_w: {
+        label: "MoveHuntLeft.png",
+        src: "/assets/characters/Hunter/MoveHuntLeft.png",
+        cols: 3, rows: 3, frameCount: 7, fps: 8, isNorth: false, vel: [-72, 0],
+        anchors: [
+          [30, 8, 26, 44, 57, 57], [30, 7, 25, 43, 57, 57], [30, 8, 26, 44, 57, 57], [30, 8, 26, 44, 57, 57],
+          [30, 8, 26, 44, 57, 57], [30, 7, 25, 43, 57, 57], [30, 8, 26, 44, 57, 57]
+        ]
+      },
+      move_se: {
+        label: "MoveHuntSouthRight.png",
+        src: "/assets/characters/Hunter/MoveHuntSouthRight.png",
+        cols: 3, rows: 3, frameCount: 8, fps: 8, isNorth: false, vel: [52, 52],
+        anchors: [
+          [36, 8, 26, 43, 57, 57], [36, 9, 27, 44, 58, 58], [35, 9, 27, 44, 57, 57], [35, 10, 28, 45, 57, 57],
+          [36, 10, 28, 45, 57, 57], [36, 11, 29, 46, 57, 57], [35, 10, 28, 45, 57, 57], [35, 9, 27, 44, 57, 57]
+        ]
+      },
+      move_sw: {
+        label: "MoveHuntSouthLeft.png",
+        src: "/assets/characters/Hunter/MoveHuntSouthLeft.png",
+        cols: 3, rows: 3, frameCount: 8, fps: 8, isNorth: false, vel: [-52, 52],
+        anchors: [
+          [26, 8, 26, 43, 57, 57], [26, 9, 27, 44, 57, 57], [27, 9, 27, 44, 57, 57], [27, 10, 28, 45, 57, 57],
+          [26, 10, 28, 45, 57, 57], [26, 11, 29, 46, 57, 57], [27, 10, 28, 45, 57, 57], [27, 9, 27, 44, 57, 57]
+        ]
+      },
+      move_ne: {
+        label: "MoveHuntNorthRight.png",
+        src: "/assets/characters/Hunter/MoveHuntNorthRight.png",
+        cols: 3, rows: 3, frameCount: 8, fps: 8, isNorth: true, vel: [52, -52],
+        anchors: [
+          [34, 8, 0, 45, 57, 57], [34, 8, 0, 45, 58, 58], [34, 6, 0, 43, 57, 57], [35, 7, 0, 44, 57, 57],
+          [34, 9, 0, 46, 57, 57], [34, 7, 0, 44, 58, 58], [34, 5, 0, 42, 57, 57], [34, 6, 0, 43, 57, 57]
+        ]
+      },
+      move_nw: {
+        label: "MoveHuntNorthLeft.png",
+        src: "/assets/characters/Hunter/MoveHuntNorthLeft.png",
+        cols: 3, rows: 3, frameCount: 8, fps: 8, isNorth: true, vel: [-52, -52],
+        anchors: [
+          [28, 8, 0, 45, 57, 57], [28, 8, 0, 45, 57, 57], [28, 6, 0, 43, 57, 57], [28, 7, 0, 44, 57, 57],
+          [28, 9, 0, 46, 57, 57], [28, 7, 0, 44, 57, 57], [28, 5, 0, 42, 57, 57], [28, 6, 0, 43, 57, 57]
+        ]
+      },
+      idle_right: {
+        label: "IdleHuntRight.png",
+        src: "/assets/characters/Hunter/IdleHuntRight.png",
+        cols: 3, rows: 3, frameCount: 8, fps: 8, isNorth: false, vel: [0, 0],
+        anchors: [
+          [30, 7, 25, 44, 57, 57], [30, 7, 25, 44, 57, 57], [30, 7, 25, 44, 57, 57], [30, 8, 26, 45, 57, 57],
+          [30, 7, 25, 44, 57, 57], [30, 6, 24, 43, 57, 57], [30, 6, 24, 43, 57, 57], [30, 7, 25, 44, 57, 57]
+        ]
+      },
+      idle_left: {
+        label: "IdleHuntLeft.png",
+        src: "/assets/characters/Hunter/IdleHuntLeft.png",
+        cols: 3, rows: 3, frameCount: 8, fps: 8, isNorth: false, vel: [0, 0],
+        anchors: [
+          [32, 7, 25, 44, 57, 57], [32, 7, 25, 44, 57, 57], [32, 7, 25, 44, 57, 57], [32, 8, 26, 45, 57, 57],
+          [32, 7, 25, 44, 57, 57], [32, 6, 24, 43, 57, 57], [32, 6, 24, 43, 57, 57], [32, 7, 25, 44, 57, 57]
+        ]
+      },
+      idle_north: {
+        label: "IdleHuntNord.png",
+        src: "/assets/characters/Hunter/IdleHuntNord.png",
+        cols: 3, rows: 3, frameCount: 8, fps: 8, isNorth: true, vel: [0, 0], maxHipDx: 7,
+        anchors: [
+          [31, 5, 0, 43, 57, 57], [31, 5, 0, 43, 57, 57], [31, 4, 0, 42, 57, 57], [31, 3, 0, 41, 57, 57],
+          [31, 2, 0, 40, 57, 57], [31, 1, 0, 39, 57, 57], [31, 2, 0, 40, 57, 57], [31, 4, 0, 42, 57, 57]
+        ]
+      }
+    };
+
+    const HAT_PAL = {
+      O: [20, 20, 25], H: [196, 136, 78], M: [154, 98, 52],
+      S: [105, 62, 30], B: [58, 32, 20], G: [245, 198, 60]
+    };
+    const HAT_GRID_FRONT = [
+      ".....OOO...OOO.....",
+      "....OHHMOOOMHSO....",
+      "....OHHMMMMMSSO....",
+      "....OBBBBGBBBBO....",
+      ".OOOOHHMMMMMSSOOOO.",
+      "OHHHMMMMMMMMSSSSSSO",
+      "OOOSSSSSSSSSSSSSOOO",
+      "...OOOOOOOOOOOOO..."
+    ];
+    const HAT_GRID_BACK = HAT_GRID_FRONT.map((row, idx) => idx === 3 ? "....OBBBBBBBBBO...." : row);
+
+    function buildHatCanvas(grid) {
+      const hc = document.createElement("canvas");
+      hc.width = 19;
+      hc.height = 8;
+      const hctx = hc.getContext("2d");
+      for (let y = 0; y < 8; y++) {
+        for (let x = 0; x < 19; x++) {
+          const ch = grid[y][x];
+          if (ch !== "." && HAT_PAL[ch]) {
+            const [r, g, b] = HAT_PAL[ch];
+            hctx.fillStyle = `rgb(${r},${g},${b})`;
+            hctx.fillRect(x, y, 1, 1);
+          }
+        }
+      }
+      return hc;
+    }
+
+    const hatFrontCanvas = buildHatCanvas(HAT_GRID_FRONT);
+    const hatBackCanvas = buildHatCanvas(HAT_GRID_BACK);
+
+    const PRESETS = {
+      base: {
+        eye: [[0,255,211],[85,217,194],[17,161,151]],
+        jacket: { L:[165,165,165], M:[120,120,120], D:[73,71,71] },
+        jeans:  { L:[165,165,165], M:[120,120,120], D:[73,71,71] },
+        boots:  { L:[165,165,165], M:[120,120,120], D:[73,71,71] },
+        bandana: false
+      },
+      black: {
+        eye: [[200,47,47],[132,38,38],[89,30,30]],
+        jacket: { L:[89,89,89], M:[76,75,75], D:[61,61,61] },
+        jeans:  { L:[89,89,89], M:[76,75,75], D:[61,61,61] },
+        boots:  { L:[89,89,89], M:[76,75,75], D:[61,61,61] },
+        bandana: false
+      },
+      cowboy: {
+        eye: [[255,235,45],[255,226,45],[255,212,45]],
+        jacket: { L:[194,134,78], M:[152,96,52], D:[102,60,30] },
+        jeans:  { L:[95,132,184], M:[65,95,140], D:[42,62,95] },
+        boots:  { L:[128,76,40], M:[92,52,26], D:[58,32,16] },
+        bandana: true
+      }
+    };
+
+    function hexToRgb(hex) {
+      const n = parseInt(hex.slice(1), 16);
+      return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+    }
+    function scaleRgb(rgb, f) {
+      return rgb.map(v => Math.max(0, Math.min(255, Math.round(v * f))));
+    }
+
+    let currentPreset = PRESETS.cowboy;
+    let showHat = true;
+    let showVfx = false;
+    let showBones = true;
+    let smoothSkel = false;
+    let isPlaying = true;
+    let syncAnims = true;
+    let m2AnimKey = "dance";
+    let skelAnim = "dance";
+
+    const swappedSheet = document.createElement("canvas");
+    const swappedCtx = swappedSheet.getContext("2d", { willReadFrequently: true });
+
+    const skelSheet = document.createElement("canvas");
+    skelSheet.width = CELL_W;
+    skelSheet.height = CELL_H;
+    const skelCtx = skelSheet.getContext("2d", { willReadFrequently: true });
+
+    const inset3Canvas = document.createElement("canvas");
+    inset3Canvas.width = CELL_W;
+    inset3Canvas.height = CELL_H;
+    const inset3Ctx = inset3Canvas.getContext("2d");
+
+    function makePart() {
+      const c = document.createElement("canvas");
+      c.width = CELL_W;
+      c.height = CELL_H;
+      return { c, ctx: c.getContext("2d") };
+    }
+    const parts = {
+      head: makePart(), torso: makePart(),
+      armL: makePart(), armR: makePart(),
+      legL: makePart(), legR: makePart()
+    };
+
+    const SKEL_BASES = {
+      front: {
+        sourceKey: "dance",
+        label: "EmoteDance.png (frame 0)",
+        backArmFirst: false,
+        pivots: { torso: [31, 34], spineTop: [31, 23], torsoBase: [31, 42], head: [31, 23], armL: [24, 27], armR: [39, 27], legL: [27, 46], legR: [36, 46] },
+        slices: (() => {
+          const isHead = (x, y) => y <= 22 || ((y === 23 || y === 24) && x >= 27 && x <= 36);
+          const armLMax = (y) => (y <= 29 ? 27 : 24);
+          const armRMin = (y) => (y <= 29 ? 38 : 41);
+          return {
+            head:  isHead,
+            armL:  (x, y) => !isHead(x, y) && y >= 22 && y <= 44 && x < armLMax(y),
+            armR:  (x, y) => !isHead(x, y) && y >= 22 && y <= 44 && x >= armRMin(y),
+            torso: (x, y) => !isHead(x, y) && y >= 23 && y <= 45 && x >= armLMax(y) && x < armRMin(y),
+            legL:  (x, y) => y >= 45 && x <= 31,
+            legR:  (x, y) => y >= 45 && x > 31
+          };
+        })()
+      },
+      right: {
+        sourceKey: "idle_right",
+        label: "IdleHuntRight.png (frame 0)",
+        backArmFirst: "left",
+        pivots: { torso: [31, 34], spineTop: [31, 22], torsoBase: [31, 42], head: [31, 22], armL: [23, 27], armR: [38, 29], legL: [27, 46], legR: [35, 46] },
+        slices: (() => {
+          const isHead = (x, y) => y <= 22 || ((y === 23 || y === 24) && x >= 26 && x <= 35);
+          const armLMax = (y) => (y <= 29 ? 26 : 22);
+          const armRMin = (y) => (y <= 29 ? 37 : (y <= 32 ? 41 : 39));
+          return {
+            head:  isHead,
+            armL:  (x, y) => !isHead(x, y) && y >= 23 && y <= 44 && x < armLMax(y),
+            armR:  (x, y) => !isHead(x, y) && y >= 24 && y <= 42 && x >= armRMin(y),
+            torso: (x, y) => !isHead(x, y) && y >= 23 && y <= 45 && x >= armLMax(y) && x < armRMin(y),
+            legL:  (x, y) => y >= 45 && x <= 30,
+            legR:  (x, y) => y >= 45 && x > 30
+          };
+        })()
+      },
+      left: {
+        sourceKey: "idle_left",
+        label: "IdleHuntLeft.png (frame 0)",
+        backArmFirst: "right",
+        pivots: { torso: [31, 34], spineTop: [31, 22], torsoBase: [31, 42], head: [31, 22], armL: [24, 29], armR: [39, 27], legL: [27, 46], legR: [35, 46] },
+        slices: (() => {
+          const isHead = (x, y) => y <= 22 || ((y === 23 || y === 24) && x >= 27 && x <= 36);
+          const armLMax = (y) => (y <= 29 ? 27 : (y <= 32 ? 23 : 25));
+          const armRMin = (y) => (y <= 29 ? 38 : 42);
+          return {
+            head:  isHead,
+            armL:  (x, y) => !isHead(x, y) && y >= 24 && y <= 42 && x < armLMax(y),
+            armR:  (x, y) => !isHead(x, y) && y >= 23 && y <= 44 && x >= armRMin(y),
+            torso: (x, y) => !isHead(x, y) && y >= 23 && y <= 45 && x >= armLMax(y) && x < armRMin(y),
+            legL:  (x, y) => y >= 45 && x <= 31,
+            legR:  (x, y) => y >= 45 && x > 31
+          };
+        })()
+      },
+      north: {
+        sourceKey: "idle_north",
+        label: "IdleHuntNord.png (frame 0)",
+        backArmFirst: false,
+        pivots: { torso: [31, 34], spineTop: [31, 21], torsoBase: [31, 42], head: [31, 21], armL: [24, 26], armR: [39, 26], legL: [27, 45], legR: [35, 45] },
+        slices: (() => {
+          const isHead = (x, y) => y <= 21 || ((y === 22 || y === 23) && x >= 27 && x <= 36);
+          const armLMax = (y) => (y <= 29 ? 26 : 23);
+          const armRMin = (y) => (y <= 29 ? 38 : 41);
+          return {
+            head:  isHead,
+            armL:  (x, y) => !isHead(x, y) && y >= 22 && y <= 43 && x < armLMax(y),
+            armR:  (x, y) => !isHead(x, y) && y >= 22 && y <= 43 && x >= armRMin(y),
+            torso: (x, y) => !isHead(x, y) && y >= 22 && y <= 44 && x >= armLMax(y) && x < armRMin(y),
+            legL:  (x, y) => y >= 44 && x <= 31,
+            legR:  (x, y) => y >= 44 && x > 31
+          };
+        })()
+      }
+    };
+
+    function getSkelOrient(key) {
+      if (key === "move_e" || key === "move_se" || key === "idle_right") return "right";
+      if (key === "move_w" || key === "move_sw" || key === "idle_left") return "left";
+      if (key === "move_n" || key === "move_ne" || key === "move_nw" || key === "idle_north") return "north";
+      return "front";
+    }
+
+    function classifyGrey(r, g, b) {
+      if (Math.abs(r - g) > 10 || Math.abs(g - b) > 10) return null;
+      const lum = (r + g + b) / 3;
+      if (lum >= 142 && lum <= 172) return "L";
+      if (lum >= 95 && lum < 142) return "M";
+      if (lum >= 63 && lum < 95) return "D";
+      return null;
+    }
+    function isVisorCyan(r, g, b) {
+      return (b >= 60 && g >= 65 && r <= 105 && (b + g - 2 * r) >= 24);
+    }
+
+    const sheetCache = {};
+    const pendingLoads = {};
+
+    function recolorIntoCanvas(srcData, spec, targetCanvas, targetCtx, frameLimit = spec.frameCount) {
+      const outW = (frameLimit === 1 ? 1 : spec.cols) * CELL_W;
+      const outH = (frameLimit === 1 ? 1 : spec.rows) * CELL_H;
+      if (targetCanvas.width !== outW || targetCanvas.height !== outH) {
+        targetCanvas.width = outW;
+        targetCanvas.height = outH;
+      }
+      const srcW = srcData.width;
+      const src = srcData.data;
+      const out = targetCtx.createImageData(outW, outH);
+      const dst = out.data;
+
+      for (let f = 0; f < frameLimit; f++) {
+        const col = f % spec.cols;
+        const row = Math.floor(f / spec.cols);
+        const sfx = col * CELL_W;
+        const sfy = row * 64;
+        const dfx = col * CELL_W;
+        const dfy = row * CELL_H + PAD_TOP;
+        const [cx, topY, chestTop, waistY, bootL, bootR] = spec.anchors[f] || spec.anchors[0];
+
+        for (let ly = 0; ly < 64; ly++) {
+          for (let lx = 0; lx < 64; lx++) {
+            const sIdx = ((sfy + ly) * srcW + (sfx + lx)) * 4;
+            const a = src[sIdx + 3];
+            if (a === 0) continue;
+            const dIdx = ((dfy + ly) * outW + (dfx + lx)) * 4;
+            const r = src[sIdx], g = src[sIdx + 1], b = src[sIdx + 2];
+            dst[dIdx + 3] = a;
+
+            if (isVisorCyan(r, g, b)) {
+              const lum = (r + g + b) / 3;
+              const colRgb = lum >= 150 ? currentPreset.eye[0] : (lum >= 105 ? currentPreset.eye[1] : currentPreset.eye[2]);
+              dst[dIdx] = colRgb[0]; dst[dIdx + 1] = colRgb[1]; dst[dIdx + 2] = colRgb[2];
+              continue;
+            }
+
+            const cls = classifyGrey(r, g, b);
+            if (!cls) {
+              dst[dIdx] = r; dst[dIdx + 1] = g; dst[dIdx + 2] = b;
+              continue;
+            }
+            let pal = currentPreset.jacket;
+            const isHipArmBand = spec.maxHipDx && ly < waistY + 4 && Math.abs(lx - cx) > spec.maxHipDx;
+            if (ly >= waistY && !isHipArmBand) {
+              const bootCut = lx < cx ? bootL : bootR;
+              pal = ly >= bootCut ? currentPreset.boots : currentPreset.jeans;
+            }
+            const c = pal[cls];
+            dst[dIdx] = c[0]; dst[dIdx + 1] = c[1]; dst[dIdx + 2] = c[2];
+          }
+        }
+
+        if (currentPreset.bandana && !spec.isNorth && chestTop > 0) {
+          for (let dy = 0; dy < 2; dy++) {
+            const by = chestTop + dy;
+            if (by < 0 || by >= 64) continue;
+            const hw = dy === 0 ? 4 : 3;
+            for (let dx = -hw; dx <= hw; dx++) {
+              const bx = cx + dx;
+              if (bx < 0 || bx >= 64) continue;
+              const sIdx = ((sfy + by) * srcW + (sfx + bx)) * 4;
+              if (src[sIdx + 3] === 0) continue;
+              const sr = src[sIdx], sg = src[sIdx + 1], sb = src[sIdx + 2];
+              if (isVisorCyan(sr, sg, sb) || Math.max(sr, sg, sb) < 50) continue;
+              const dIdx = ((dfy + by) * outW + (dfx + bx)) * 4;
+              const hi = (Math.abs(dx) <= 2 && dy === 0);
+              dst[dIdx] = hi ? 220 : 165;
+              dst[dIdx + 1] = hi ? 58 : 34;
+              dst[dIdx + 2] = hi ? 52 : 32;
+            }
+          }
+        }
+      }
+
+      targetCtx.putImageData(out, 0, 0);
+
+      if (showHat) {
+        const hat = spec.isNorth ? hatBackCanvas : hatFrontCanvas;
+        for (let f = 0; f < frameLimit; f++) {
+          const col = f % spec.cols;
+          const row = Math.floor(f / spec.cols);
+          const dfx = col * CELL_W;
+          const dfy = row * CELL_H;
+          const [cx, topY] = spec.anchors[f] || spec.anchors[0];
+          const hy = PAD_TOP + topY - 5; // Jamais clampé : suit le casque au pixel près !
+          targetCtx.drawImage(hat, dfx + cx - 9, dfy + hy);
+        }
+      }
+    }
+
+    function rebuildPaletteSwap() {
+      const spec = ANIM_SPECS[m2AnimKey];
+      const srcData = sheetCache[m2AnimKey];
+      if (!srcData) return;
+
+      const t0 = performance.now();
+      if (sheetCache[m2AnimKey]) {
+        recolorIntoCanvas(sheetCache[m2AnimKey], spec, swappedSheet, swappedCtx);
+      }
+
+      const orient = getSkelOrient(skelAnim);
+      const rig = SKEL_BASES[orient];
+      if (sheetCache[rig.sourceKey]) {
+        recolorIntoCanvas(sheetCache[rig.sourceKey], ANIM_SPECS[rig.sourceKey], skelSheet, skelCtx, 1);
+        sliceSkeletonParts(rig);
+      }
+      document.getElementById("swap-ms").textContent = `${(performance.now() - t0).toFixed(1)} ms`;
+    }
+
+    function sliceSkeletonParts(rig) {
+      const frameImg = skelCtx.getImageData(0, 0, CELL_W, CELL_H);
+      Object.values(parts).forEach(p => p.ctx.clearRect(0, 0, CELL_W, CELL_H));
+      const putRegion = (part, testFn) => {
+        const img = part.ctx.createImageData(CELL_W, CELL_H);
+        for (let y = 0; y < CELL_H; y++) {
+          const ly = y - PAD_TOP;
+          for (let x = 0; x < CELL_W; x++) {
+            const i = (y * CELL_W + x) * 4;
+            if (frameImg.data[i + 3] > 0 && testFn(x, ly)) {
+              img.data[i] = frameImg.data[i];
+              img.data[i + 1] = frameImg.data[i + 1];
+              img.data[i + 2] = frameImg.data[i + 2];
+              img.data[i + 3] = frameImg.data[i + 3];
+            }
+          }
+        }
+        part.ctx.putImageData(img, 0, 0);
+      };
+      putRegion(parts.head,  rig.slices.head);
+      putRegion(parts.torso, rig.slices.torso);
+      putRegion(parts.armL,  rig.slices.armL);
+      putRegion(parts.armR,  rig.slices.armR);
+      putRegion(parts.legL,  rig.slices.legL);
+      putRegion(parts.legR,  rig.slices.legR);
+    }
+
+    function ensureSheetLoaded(key) {
+      if (sheetCache[key] || pendingLoads[key]) return;
+      const spec = ANIM_SPECS[key];
+      if (!spec) return;
+      pendingLoads[key] = true;
+      const img = new Image();
+      img.onload = () => {
+        const tmp = document.createElement("canvas");
+        tmp.width = img.width;
+        tmp.height = img.height;
+        const tctx = tmp.getContext("2d");
+        tctx.drawImage(img, 0, 0);
+        sheetCache[key] = tctx.getImageData(0, 0, img.width, img.height);
+        delete pendingLoads[key];
+        rebuildPaletteSwap();
+      };
+      img.src = spec.src;
+    }
+
+    function refreshLabels() {
+      const spec = ANIM_SPECS[m2AnimKey];
+      document.getElementById("m2-sub").innerHTML = `Vraie anim <code>${spec.label}</code> (${spec.frameCount} frames • ${spec.fps} FPS) recolorée + chapeau`;
+      document.getElementById("m2-source-label").innerHTML = `<strong>Entrée :</strong> <code>${spec.label}</code> • <strong>Rendu :</strong> pixel-art net à 100%`;
+
+      const orient = getSkelOrient(skelAnim);
+      const rig = SKEL_BASES[orient];
+      document.getElementById("m3-sub").innerHTML = `Base <code>${rig.label}</code> découpée en 6 membres animés par os`;
+    }
+
+    const c2 = document.getElementById("canvas-opt2");
+    const ctx2 = c2.getContext("2d");
+    const c3 = document.getElementById("canvas-opt3");
+    const ctx3 = c3.getContext("2d");
+
+    let animTime = 0;
+    let groundX2 = 0, groundY2 = 0;
+    let groundX3 = 0, groundY3 = 0;
+    let lastTs = performance.now();
+
+    function drawScrollingGround(ctx, w, h, gx, gy, vel) {
+      const spacing = 48;
+      const ox = ((gx % spacing) + spacing) % spacing;
+      const oy = ((gy % spacing) + spacing) % spacing;
+      ctx.save();
+      ctx.strokeStyle = vel[0] || vel[1] ? "rgba(56, 189, 248, 0.12)" : "rgba(148, 163, 184, 0.07)";
+      ctx.lineWidth = 1;
+      for (let x = ox; x < w; x += spacing) {
+        ctx.beginPath();
+        ctx.moveTo(x, 120);
+        ctx.lineTo(x, h);
+        ctx.stroke();
+      }
+      for (let y = 120 + (oy % 24); y < h; y += 24) {
+        ctx.beginPath();
+        ctx.moveTo(0, y);
+        ctx.lineTo(w, y);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    function drawInsetBox(ctx, draw1xFn) {
+      ctx.save();
+      ctx.imageSmoothingEnabled = false;
+      ctx.fillStyle = "rgba(15, 23, 42, 0.78)";
+      ctx.strokeStyle = "#334155";
+      ctx.lineWidth = 1;
+      ctx.fillRect(10, 10, 82, 92);
+      ctx.strokeRect(10, 10, 82, 92);
+      draw1xFn();
+      ctx.fillStyle = "#94a3b8";
+      ctx.font = "11px ui-monospace, monospace";
+      ctx.fillText("En jeu (1x)", 16, 22);
+      ctx.restore();
+    }
+
+    function computeSkelPose(key, t) {
+      const p = { hipY: 0, torsoRot: 0, headRot: 0, armLRot: 0, armRRot: 0, legLRot: 0, legRRot: 0, legLY: 0, legRY: 0 };
+      if (key === "dance") {
+        p.hipY = -Math.abs(Math.sin(t * 6.5)) * 4.5;
+        p.torsoRot = Math.sin(t * 3.25) * 0.12;
+        p.headRot = -Math.sin(t * 3.25) * 0.16;
+        p.armLRot = Math.sin(t * 6.5) * 0.85 + 0.35;
+        p.armRRot = -Math.sin(t * 6.5) * 0.85 - 0.35;
+        p.legLRot = Math.sin(t * 3.25) * 0.28;
+        p.legRRot = -Math.sin(t * 3.25) * 0.28;
+      } else if (key === "wave") {
+        p.hipY = Math.sin(t * 3) * 1.4;
+        p.headRot = Math.sin(t * 3) * 0.08;
+        p.armRRot = -2.2 + Math.sin(t * 9) * 0.45;
+        p.armLRot = 0.12;
+      } else if (key === "move_s" || key === "move_n") {
+        const s = Math.sin(t * 8.5);
+        p.hipY = -Math.abs(s) * 2.2;
+        p.torsoRot = Math.cos(t * 8.5) * 0.05;
+        p.headRot = -p.torsoRot * 0.7;
+        p.armLRot = -s * 0.48;
+        p.armRRot = s * 0.48;
+        p.legLY = Math.max(0, s) * -3.5;
+        p.legRY = Math.max(0, -s) * -3.5;
+        p.legLRot = s * 0.16;
+        p.legRRot = s * 0.16;
+      } else if (key.startsWith("move_")) {
+        const s = Math.sin(t * 9);
+        p.hipY = -Math.abs(s) * 2.3;
+        p.torsoRot = Math.sin(t * 4.5) * 0.05;
+        p.headRot = -p.torsoRot * 0.8;
+        p.armLRot = s * 0.52;
+        p.armRRot = -s * 0.52;
+        p.legLRot = -s * 0.48;
+        p.legRRot = s * 0.48;
+      } else {
+        p.hipY = Math.sin(t * 3.2) * 1.4;
+        p.armLRot = Math.sin(t * 3.2) * 0.05 + 0.04;
+        p.armRRot = -Math.sin(t * 3.2) * 0.05 - 0.04;
+      }
+      return p;
+    }
+
+    function renderSkelCharacter(ctx, ox, oy, scale, pose, rig, withBones) {
+      const piv = rig.pivots;
+      const drawJointPart = (part, px, py, angle, offY = 0) => {
+        const pyPad = py + PAD_TOP;
+        ctx.save();
+        ctx.imageSmoothingEnabled = smoothSkel;
+        ctx.translate(ox + px * scale, oy + (pyPad + offY) * scale);
+        ctx.rotate(angle);
+        ctx.drawImage(part.c, -px * scale, -pyPad * scale, CELL_W * scale, CELL_H * scale);
+        ctx.restore();
+      };
+
+      drawJointPart(parts.legL, piv.legL[0], piv.legL[1], pose.legLRot, pose.legLY);
+      drawJointPart(parts.legR, piv.legR[0], piv.legR[1], pose.legRRot, pose.legRY);
+
+      ctx.save();
+      ctx.translate(ox + piv.torsoBase[0] * scale, oy + (piv.torsoBase[1] + PAD_TOP) * scale);
+      ctx.rotate(pose.torsoRot);
+      ctx.translate(-(ox + piv.torsoBase[0] * scale), -(oy + (piv.torsoBase[1] + PAD_TOP) * scale));
+
+      if (rig.backArmFirst === "left") {
+        drawJointPart(parts.armL, piv.armL[0], piv.armL[1], pose.armLRot);
+        drawJointPart(parts.torso, piv.torso[0], piv.torso[1], 0);
+        drawJointPart(parts.head, piv.head[0], piv.head[1], pose.headRot);
+        drawJointPart(parts.armR, piv.armR[0], piv.armR[1], pose.armRRot);
+      } else if (rig.backArmFirst === "right") {
+        drawJointPart(parts.armR, piv.armR[0], piv.armR[1], pose.armRRot);
+        drawJointPart(parts.torso, piv.torso[0], piv.torso[1], 0);
+        drawJointPart(parts.head, piv.head[0], piv.head[1], pose.headRot);
+        drawJointPart(parts.armL, piv.armL[0], piv.armL[1], pose.armLRot);
+      } else {
+        drawJointPart(parts.torso, piv.torso[0], piv.torso[1], 0);
+        drawJointPart(parts.armL, piv.armL[0], piv.armL[1], pose.armLRot);
+        drawJointPart(parts.armR, piv.armR[0], piv.armR[1], pose.armRRot);
+        drawJointPart(parts.head, piv.head[0], piv.head[1], pose.headRot);
+      }
+
+      if (withBones) {
+        const pts = [piv.torsoBase, piv.head, piv.armL, piv.armR, piv.legL, piv.legR];
+        ctx.strokeStyle = "#fbbf24";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(ox + piv.torsoBase[0] * scale, oy + (piv.torsoBase[1] + PAD_TOP) * scale);
+        ctx.lineTo(ox + piv.head[0] * scale, oy + (piv.head[1] + PAD_TOP) * scale);
+        ctx.moveTo(ox + piv.armL[0] * scale, oy + (piv.armL[1] + PAD_TOP) * scale);
+        ctx.lineTo(ox + piv.armR[0] * scale, oy + (piv.armR[1] + PAD_TOP) * scale);
+        ctx.stroke();
+        pts.forEach(([x, y]) => {
+          ctx.fillStyle = "#ef4444";
+          ctx.beginPath();
+          ctx.arc(ox + x * scale, oy + (y + PAD_TOP) * scale, 4, 0, Math.PI * 2);
+          ctx.fill();
+        });
+      }
+      ctx.restore();
+    }
+
+    function drawFrame(now) {
+      const dt = Math.min(0.1, (now - lastTs) / 1000);
+      lastTs = now;
+      const spec2 = ANIM_SPECS[m2AnimKey];
+      const vel3 = ANIM_SPECS[skelAnim]?.vel || [0, 0];
+      if (isPlaying) {
+        animTime += dt;
+        groundX2 -= spec2.vel[0] * dt * 2.2;
+        groundY2 -= spec2.vel[1] * dt * 2.2;
+        groundX3 -= vel3[0] * dt * 2.2;
+        groundY3 -= vel3[1] * dt * 2.2;
+      }
+
+      const scale = 3.5;
+
+      // Option 2
+      ctx2.clearRect(0, 0, c2.width, c2.height);
+      drawScrollingGround(ctx2, c2.width, c2.height, groundX2, groundY2, spec2.vel);
+
+      ctx2.fillStyle = "rgba(0,0,0,0.42)";
+      ctx2.beginPath();
+      ctx2.ellipse(c2.width / 2, 248, 52, 12, 0, 0, Math.PI * 2);
+      ctx2.fill();
+
+      if (sheetCache[m2AnimKey] && swappedSheet.width > 0) {
+        const frameIdx = Math.floor(animTime * spec2.fps) % spec2.frameCount;
+        const sx = (frameIdx % spec2.cols) * CELL_W;
+        const sy = Math.floor(frameIdx / spec2.cols) * CELL_H;
+
+        if (showVfx) {
+          ctx2.save();
+          for (let i = 0; i < 8; i++) {
+            const a = animTime * 2.5 + (i * Math.PI) / 4;
+            const px = c2.width / 2 + Math.cos(a) * 66;
+            const py = 140 + Math.sin(a * 2) * 52;
+            ctx2.fillStyle = i % 2 === 0 ? "#22d3ee" : "#fbbf24";
+            ctx2.fillRect(Math.round(px), Math.round(py), 6, 6);
+          }
+          ctx2.restore();
+        }
+
+        ctx2.save();
+        ctx2.imageSmoothingEnabled = false;
+        const dw = CELL_W * scale, dh = CELL_H * scale;
+        ctx2.drawImage(swappedSheet, sx, sy, CELL_W, CELL_H, (c2.width - dw) / 2, 255 - dh, dw, dh);
+        ctx2.restore();
+
+        drawInsetBox(ctx2, () => {
+          ctx2.drawImage(swappedSheet, sx, sy, CELL_W, CELL_H, 19, 25, CELL_W, CELL_H);
+        });
+      }
+
+      // Option 3
+      ctx3.clearRect(0, 0, c3.width, c3.height);
+      drawScrollingGround(ctx3, c3.width, c3.height, groundX3, groundY3, vel3);
+
+      ctx3.fillStyle = "rgba(0,0,0,0.42)";
+      ctx3.beginPath();
+      ctx3.ellipse(c3.width / 2, 248, 52, 12, 0, 0, Math.PI * 2);
+      ctx3.fill();
+
+      const orient = getSkelOrient(skelAnim);
+      const rig = SKEL_BASES[orient];
+      if (sheetCache[rig.sourceKey]) {
+        const pose = computeSkelPose(skelAnim, animTime);
+        const ox = c3.width / 2 - 31 * scale;
+        const oy = 255 - CELL_H * scale + pose.hipY * scale;
+        renderSkelCharacter(ctx3, ox, oy, scale, pose, rig, showBones);
+
+        inset3Ctx.clearRect(0, 0, CELL_W, CELL_H);
+        renderSkelCharacter(inset3Ctx, 0, pose.hipY, 1, pose, rig, false);
+        drawInsetBox(ctx3, () => {
+          ctx3.drawImage(inset3Canvas, 19, 25, CELL_W, CELL_H);
+        });
+      }
+
+      requestAnimationFrame(drawFrame);
+    }
+
+    function applyM2UI(key) {
+      m2AnimKey = key;
+      document.getElementById("m2-anim").value = key;
+      document.querySelectorAll(".m2-quick-btn").forEach(b => {
+        b.classList.toggle("active", b.dataset.anim === key);
+      });
+      ensureSheetLoaded(key);
+    }
+
+    function applyM3UI(key) {
+      skelAnim = key;
+      document.getElementById("skel-anim").value = key;
+      document.querySelectorAll(".m3-quick-btn").forEach(b => {
+        b.classList.toggle("active", b.dataset.anim === key);
+      });
+      ensureSheetLoaded(SKEL_BASES[getSkelOrient(key)].sourceKey);
+    }
+
+    function setM2Anim(key) {
+      applyM2UI(key);
+      if (syncAnims) applyM3UI(key);
+      refreshLabels();
+      rebuildPaletteSwap();
+    }
+
+    function setM3Anim(key) {
+      applyM3UI(key);
+      if (syncAnims && ANIM_SPECS[key]) applyM2UI(key);
+      refreshLabels();
+      rebuildPaletteSwap();
+    }
+
+    document.getElementById("m2-anim").addEventListener("change", (e) => setM2Anim(e.target.value));
+    document.querySelectorAll(".m2-quick-btn").forEach(btn => {
+      btn.addEventListener("click", () => setM2Anim(btn.dataset.anim));
+    });
+    document.getElementById("skel-anim").addEventListener("change", (e) => setM3Anim(e.target.value));
+    document.querySelectorAll(".m3-quick-btn").forEach(btn => {
+      btn.addEventListener("click", () => setM3Anim(btn.dataset.anim));
+    });
+
+    document.querySelectorAll(".preset-btn").forEach(btn => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".preset-btn").forEach(b => b.classList.remove("active"));
+        btn.classList.add("active");
+        currentPreset = PRESETS[btn.dataset.preset];
+        rebuildPaletteSwap();
+      });
+    });
+
+    document.getElementById("custom-armor").addEventListener("input", (e) => {
+      const baseRgb = hexToRgb(e.target.value);
+      currentPreset = {
+        eye: [[250,204,21],[234,179,8],[161,98,7]],
+        jacket: { L: scaleRgb(baseRgb, 1.15), M: baseRgb, D: scaleRgb(baseRgb, 0.65) },
+        jeans:  { L: [75,85,105], M: [55,65,85], D: [35,42,58] },
+        boots:  { L: [110,70,40], M: [80,48,26], D: [50,30,16] },
+        bandana: showHat
+      };
+      document.querySelectorAll(".preset-btn").forEach(b => b.classList.remove("active"));
+      rebuildPaletteSwap();
+    });
+
+    document.getElementById("toggle-hat").addEventListener("change", (e) => { showHat = e.target.checked; rebuildPaletteSwap(); });
+    document.getElementById("toggle-sync").addEventListener("change", (e) => {
+      syncAnims = e.target.checked;
+      if (syncAnims && ANIM_SPECS[m2AnimKey]) setM2Anim(m2AnimKey);
+    });
+    document.getElementById("toggle-vfx").addEventListener("change", (e) => { showVfx = e.target.checked; });
+    document.getElementById("toggle-bones").addEventListener("change", (e) => { showBones = e.target.checked; });
+    document.getElementById("toggle-smooth").addEventListener("change", (e) => { smoothSkel = e.target.checked; });
+    document.getElementById("btn-play").addEventListener("click", (e) => {
+      isPlaying = !isPlaying;
+      e.target.textContent = isPlaying ? "Pause" : "Lire";
+    });
+
+    ["dance", "idle_right", "idle_left", "idle_north"].forEach(ensureSheetLoaded);
+    refreshLabels();
+    requestAnimationFrame(drawFrame);
+  </script>
+</body>
+</html>
