@@ -4,7 +4,7 @@ import type { LightSource, LightWallGrid } from '../map/lightParser';
 import type { RenderableCharacter } from './characterRenderer';
 import { getHunterCurrentFrame } from './hunterAnimation';
 
-const MAX_SHADOWS_PER_ENTITY = 1;
+const MAX_SHADOWS_PER_ENTITY = 2;
 
 /** Cache des silhouettes sombres générées depuis les PNG ou spritesheets (1 génération par image) */
 const silhouetteCache = new Map<string, HTMLCanvasElement>();
@@ -29,6 +29,26 @@ function getSilhouette(cacheKey: string, img: HTMLImageElement): HTMLCanvasEleme
     return canvas;
 }
 
+function getSafeShadowOrigin(lx: number, ly: number, grid: LightWallGrid): { x: number; y: number } {
+    const col = Math.floor(lx / grid.tileW);
+    const row = Math.floor(ly / grid.tileH);
+    const isSolid = (c: number, r: number) =>
+        c < 0 || r < 0 || c >= grid.width || r >= grid.height || grid.solid[r * grid.width + c] === 1;
+
+    if (!isSolid(col, row)) return { x: lx, y: ly };
+
+    const offsets: Array<[number, number]> = [[0, 1], [0, 2], [0, 3], [1, 0], [-1, 0], [0, -1]];
+    for (const [dc, dr] of offsets) {
+        if (!isSolid(col + dc, row + dr)) {
+            return {
+                x: (col + dc + 0.5) * grid.tileW,
+                y: (row + dr + 0.5) * grid.tileH
+            };
+        }
+    }
+    return { x: lx, y: ly };
+}
+
 function hasLineOfSight(
     lx: number,
     ly: number,
@@ -37,20 +57,17 @@ function hasLineOfSight(
     grid: LightWallGrid | null
 ): boolean {
     if (!grid) return true;
-    const dx = tx - lx;
-    const dy = ty - ly;
+    const origin = getSafeShadowOrigin(lx, ly, grid);
+    const dx = tx - origin.x;
+    const dy = ty - origin.y;
     const dist = Math.hypot(dx, dy);
     if (dist < grid.tileW) return true;
 
-    const startCol = Math.floor(lx / grid.tileW);
-    const startRow = Math.floor(ly / grid.tileH);
     const steps = Math.ceil(dist / 16);
-
     for (let i = 1; i < steps; i++) {
         const t = i / steps;
-        const col = Math.floor((lx + dx * t) / grid.tileW);
-        const row = Math.floor((ly + dy * t) / grid.tileH);
-        if (col === startCol && row === startRow) continue;
+        const col = Math.floor((origin.x + dx * t) / grid.tileW);
+        const row = Math.floor((origin.y + dy * t) / grid.tileH);
         if (col < 0 || row < 0 || col >= grid.width || row >= grid.height) return false;
         if (grid.solid[row * grid.width + col] === 1) return false;
     }
