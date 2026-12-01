@@ -6,28 +6,98 @@ import type { RenderableCharacter } from './characterRenderer';
 import { getHunterCurrentFrame } from './hunterAnimation';
 
 const MAX_SHADOWS_PER_ENTITY = 2;
+/** Poids de l'ombre du jour, comparé à celui d'une lampe proche (~0.5 à 1) */
+const SUN_SHADOW_WEIGHT = 3;
 
-/** Cache des silhouettes sombres générées depuis les PNG ou spritesheets (1 génération par image) */
-const silhouetteCache = new Map<string, HTMLCanvasElement>();
+/** Flou des bords de l'ombre, en pixels de l'image d'origine (par passe ; 3 passes ~ flou gaussien) */
+const SHADOW_BLUR_RADIUS = 2;
+const SHADOW_BLUR_PASSES = 3;
+/** Marge autour de la silhouette pour que le flou ne soit pas coupé */
+const SHADOW_PAD = SHADOW_BLUR_RADIUS * SHADOW_BLUR_PASSES;
+/** Opacité de l'ombre à son extrémité (1 au pied de l'objet) : l'ombre s'estompe en s'éloignant */
+const SHADOW_FAR_ALPHA = 0.3;
 
-function getSilhouette(cacheKey: string, img: HTMLImageElement): HTMLCanvasElement | null {
-    if (!img.complete || img.naturalWidth === 0) return null;
-    const cached = silhouetteCache.get(cacheKey);
+interface SoftSilhouette {
+    canvas: HTMLCanvasElement;
+    pad: number;
+}
+
+/**
+ * Cache des ombres douces, une par image (ou par frame d'animation du Hunter) : silhouette sombre,
+ * bords flous et opacité qui diminue du pied vers l'extrémité. Calculé une seule fois en JavaScript
+ * (ctx.filter n'existe pas sur Safari), puis simplement recopié à chaque image.
+ */
+const silhouetteCache = new Map<string, SoftSilhouette>();
+
+/** Flou en boîte séparable (somme glissante) sur un tableau d'opacités */
+function boxBlurAlpha(alpha: Float32Array, tmp: Float32Array, w: number, h: number, radius: number): void {
+    const size = radius * 2 + 1;
+    for (let y = 0; y < h; y++) {
+        const row = y * w;
+        let sum = 0;
+        for (let k = -radius; k <= radius; k++) sum += alpha[row + Math.min(w - 1, Math.max(0, k))];
+        for (let x = 0; x < w; x++) {
+            tmp[row + x] = sum / size;
+            sum += alpha[row + Math.min(w - 1, x + radius + 1)] - alpha[row + Math.max(0, x - radius)];
+        }
+    }
+    for (let x = 0; x < w; x++) {
+        let sum = 0;
+        for (let k = -radius; k <= radius; k++) sum += tmp[Math.min(h - 1, Math.max(0, k)) * w + x];
+        for (let y = 0; y < h; y++) {
+            alpha[y * w + x] = sum / size;
+            sum += tmp[Math.min(h - 1, y + radius + 1) * w + x] - tmp[Math.max(0, y - radius) * w + x];
+        }
+    }
+}
+
+function getSoftSilhouette(
+    cacheKey: string,
+    img: HTMLImageElement,
+    sx: number,
+    sy: number,
+    sw: number,
+    sh: number
+): SoftSilhouette | null {
+    if (!img.complete || img.naturalWidth === 0 || sw <= 0 || sh <= 0) return null;
+    const key = `${cacheKey}@${sx},${sy},${sw},${sh}`;
+    const cached = silhouetteCache.get(key);
     if (cached) return cached;
 
+    const pad = SHADOW_PAD;
+    const w = sw + pad * 2;
+    const h = sh + pad * 2;
     const canvas = document.createElement('canvas');
-    canvas.width = img.naturalWidth;
-    canvas.height = img.naturalHeight;
+    canvas.width = w;
+    canvas.height = h;
     const sCtx = canvas.getContext('2d');
     if (!sCtx) return null;
+    sCtx.drawImage(img, sx, sy, sw, sh, pad, pad, sw, sh);
 
-    sCtx.drawImage(img, 0, 0);
-    sCtx.globalCompositeOperation = 'source-in';
-    sCtx.fillStyle = '#060916';
-    sCtx.fillRect(0, 0, canvas.width, canvas.height);
+    const image = sCtx.getImageData(0, 0, w, h);
+    const data = image.data;
+    const alpha = new Float32Array(w * h);
+    for (let i = 0; i < w * h; i++) alpha[i] = data[i * 4 + 3];
+    const tmp = new Float32Array(w * h);
+    for (let pass = 0; pass < SHADOW_BLUR_PASSES; pass++) boxBlurAlpha(alpha, tmp, w, h, SHADOW_BLUR_RADIUS);
 
-    silhouetteCache.set(cacheKey, canvas);
-    return canvas;
+    for (let y = 0; y < h; y++) {
+        // Pied de l'objet = bas de l'image : pleine opacité ; haut de l'image = extrémité de l'ombre
+        const t = Math.min(1, Math.max(0, (y - pad) / sh));
+        const fade = SHADOW_FAR_ALPHA + (1 - SHADOW_FAR_ALPHA) * t;
+        for (let x = 0; x < w; x++) {
+            const i = y * w + x;
+            data[i * 4] = 6;
+            data[i * 4 + 1] = 9;
+            data[i * 4 + 2] = 22;
+            data[i * 4 + 3] = alpha[i] * fade;
+        }
+    }
+    sCtx.putImageData(image, 0, 0);
+
+    const soft = { canvas, pad };
+    silhouetteCache.set(key, soft);
+    return soft;
 }
 
 /** Restreint le dessin des ombres uniquement aux tuiles de sol libre (jamais sur les murs) */
@@ -82,6 +152,7 @@ export function drawProjectedShadows(
     const sources = lighting.getSources();
     const wallGrid = lighting.getWallGrid();
     const nightFactor = lighting.getNightFactor();
+    const sun = lighting.getSunShadow();
     if (sources.length === 0 || characters.length === 0) return;
 
     const ambientWeight = 0.32 + (1 - nightFactor) * 0.95;
@@ -130,6 +201,13 @@ export function drawProjectedShadows(
             contributors.push({ dx, dy, dist, radius: src.radius, weight });
         }
 
+        // Le jour : ombre douce de la lumière du ciel, pour tous les objets (avant : aucune ombre en
+        // plein jour hors des faisceaux des fenêtres, les lampes étant presque éteintes)
+        if (sun) {
+            const dist = 0.25 + 0.75 * sun.length; // lengthFactor = 0.35 + 0.5 x dist : jamais une ombre écrasée à midi
+            contributors.push({ dx: sun.ux * dist, dy: sun.uy * dist, dist, radius: 1, weight: SUN_SHADOW_WEIGHT * sun.strength });
+        }
+
         if (contributors.length === 0) continue;
 
         if (contributors.length > MAX_SHADOWS_PER_ENTITY) {
@@ -141,7 +219,7 @@ export function drawProjectedShadows(
         for (const item of contributors) totalLight += item.weight;
 
         // 2. Récupère la silhouette PNG (frame animée pour le Hunter, ou sprite du Prop)
-        let silhouette: HTMLCanvasElement | null = null;
+        let silhouette: SoftSilhouette | null = null;
         let sx = 0;
         let sy = 0;
         let sw = 0;
@@ -152,11 +230,11 @@ export function drawProjectedShadows(
         if (c.hunterAnim && hunterSprites) {
             const frame = getHunterCurrentFrame(hunterSprites, c.hunterAnim, now, emoteImages);
             if (frame) {
-                silhouette = getSilhouette(frame.cacheKey, frame.sheet);
                 sx = frame.sx;
                 sy = frame.sy;
                 sw = frame.sw;
                 sh = frame.sh;
+                silhouette = getSoftSilhouette(frame.cacheKey, frame.sheet, sx, sy, sw, sh);
                 drawW = frame.drawW;
                 drawH = frame.drawH;
             }
@@ -167,11 +245,9 @@ export function drawProjectedShadows(
             drawH = variant?.height || c.prop.height || 32;
             const propImg = assetPath ? propImages.get(assetPath) : undefined;
             if (propImg && assetPath) {
-                silhouette = getSilhouette(assetPath, propImg);
-                if (silhouette) {
-                    sw = silhouette.width;
-                    sh = silhouette.height;
-                }
+                sw = propImg.naturalWidth;
+                sh = propImg.naturalHeight;
+                silhouette = getSoftSilhouette(assetPath, propImg, 0, 0, sw, sh);
             }
         }
 
@@ -196,14 +272,24 @@ export function drawProjectedShadows(
 
                 ctx.transform(1, 0, skewX, scaleY, 0, 0);
                 ctx.imageSmoothingEnabled = true;
-                ctx.drawImage(silhouette, sx, sy, sw, sh, -drawW / 2, -drawH, drawW, drawH);
+                // La silhouette douce a une marge (flou) : on l'agrandit d'autant, à la même échelle
+                const padX = silhouette.pad * (drawW / sw);
+                const padY = silhouette.pad * (drawH / sh);
+                ctx.drawImage(silhouette.canvas, -drawW / 2 - padX, -drawH - padY, drawW + padX * 2, drawH + padY * 2);
             } else {
                 const angle = Math.atan2(uy, ux);
                 const shadowLen = 22 * lengthFactor + 10;
                 ctx.rotate(angle);
-                ctx.fillStyle = '#060916';
+                // Ombre ovale de secours (image pas encore chargée) : bord estompé, pas de cassure nette
+                ctx.translate(shadowLen * 0.5, 0);
+                ctx.scale(shadowLen * 0.65, radius * 0.85);
+                const grad = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
+                grad.addColorStop(0, 'rgba(6, 9, 22, 1)');
+                grad.addColorStop(0.6, 'rgba(6, 9, 22, 0.7)');
+                grad.addColorStop(1, 'rgba(6, 9, 22, 0)');
+                ctx.fillStyle = grad;
                 ctx.beginPath();
-                ctx.ellipse(shadowLen * 0.5, 0, shadowLen * 0.65, radius * 0.85, 0, 0, Math.PI * 2);
+                ctx.arc(0, 0, 1, 0, Math.PI * 2);
                 ctx.fill();
             }
 

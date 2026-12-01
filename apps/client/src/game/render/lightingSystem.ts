@@ -822,6 +822,26 @@ export class LightingSystem {
         }
     }
 
+    /**
+     * Ombre du jour (lumière du ciel par les fenêtres) : direction et longueur selon l'heure.
+     * Les fenêtres sont sur les murs nord : les ombres partent vers le sud, penchent vers l'ouest le
+     * matin et vers l'est le soir, et s'allongent quand le soleil est bas. null la nuit.
+     */
+    public getSunShadow(): { ux: number; uy: number; length: number; strength: number } | null {
+        const nightFactor = this.getNightFactor();
+        const strength = Math.max(0, 1 - nightFactor * 1.15);
+        if (strength <= 0.02) return null;
+        const t = ((this.elapsedSec % CYCLE_DURATION_SEC) + CYCLE_DURATION_SEC) % CYCLE_DURATION_SEC;
+        // Avancement de la journée : 0 = lever (fin du cycle précédent / début), 1 = coucher
+        const dayLength = DAY_DURATION_SEC;
+        const progress = t < dayLength ? t / dayLength : 0;
+        const sideways = (progress - 0.5) * 1.2; // -0.6 le matin -> +0.6 le soir
+        const norm = Math.hypot(sideways, 1);
+        const { lengthPx } = computeSunBeamParams(this.elapsedSec, nightFactor);
+        const lowSun = (lengthPx - 48) / 72; // 0 à midi, 1 au lever / coucher
+        return { ux: sideways / norm, uy: 1 / norm, length: lowSun, strength };
+    }
+
     public getNightFactor(): number {
         return computeNightFactor(this.elapsedSec);
     }
