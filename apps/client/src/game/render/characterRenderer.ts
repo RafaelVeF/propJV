@@ -1,13 +1,22 @@
 import {
   GAMEPLAY_CONFIG,
+  HUNTER_HITBOX_RADIUS,
   PlayerRole,
   DEFAULT_PROPS,
   getHunterSkinFolder,
-  type PropDefinition
+  getPlayerHurtbox,
+  getCircleWallRect,
+  getPropCollisionRect,
+  getPropWallRect,
+  type DecorObject,
+  type PropDefinition,
+  type Rectangle
 } from '@prop-hunt/shared';
 import { networkManager } from '../../network/networkManager';
 import type { HunterSprites } from '../assets';
+import { ABOVE_FADE_SMOOTHING, OBJECT_FADE, OBJECT_FADE_MIN_ALPHA, fadeAlphaForDistance } from '../map/aboveFade';
 import type { GameState } from '../state';
+import { drawPlayerDuck } from './playerCharacterAnimation';
 import {
   drawHunterSprite,
   HUNTER_BODY_HEIGHT,
@@ -18,6 +27,7 @@ import {
 
 /** Tout ce qu'il faut pour dessiner un personnage (joueur local ou distant) */
 export interface RenderableCharacter {
+  characterId?: string;
   x: number;
   y: number;
   prop: PropDefinition;
@@ -28,8 +38,13 @@ export interface RenderableCharacter {
   bodyColor: string;
   glowColor: string;
   label: string;
+  playerCharacter?: boolean;
   hunterAnim?: HunterAnimState;
   skinId?: number;
+  /** Identifiant pour la transparence de proximité (absent = jamais estompé, ex : joueur local) */
+  fadeKey?: string;
+  /** Opacité du sprite (1 = opaque), calculée par applyProximityFade */
+  alpha?: number;
 }
 
 /**
@@ -37,7 +52,7 @@ export interface RenderableCharacter {
  * Règle d'or 2D top-down : plus Y est petit (plus haut / plus au fond), plus l'entité est dessinée tôt.
  * Plus Y est grand (plus bas / au premier plan), plus l'entité est dessinée tard (devant les autres).
  */
-export function collectCharacters(state: GameState, hunterAnimator?: HunterAnimator): RenderableCharacter[] {
+export function collectCharacters(state: GameState, hunterAnimator?: HunterAnimator, viewport?: Rectangle): RenderableCharacter[] {
   const { player, spectator } = state;
   const characters: RenderableCharacter[] = [];
 
@@ -47,6 +62,7 @@ export function collectCharacters(state: GameState, hunterAnimator?: HunterAnima
       ? hunterAnimator?.get(networkManager.localPlayerId)
       : undefined;
     characters.push({
+      characterId: 'local-player',
       x: player.x,
       y: player.y,
       prop: player.currentProp,
@@ -57,6 +73,7 @@ export function collectCharacters(state: GameState, hunterAnimator?: HunterAnima
       bodyColor: '#ef4444',
       glowColor: '#dc2626',
       label: state.localPlayerRole === PlayerRole.HUNTER ? 'Moi : Chasseur' : `Moi : ${player.currentProp.displayName}`,
+      playerCharacter: state.localPlayerRole !== PlayerRole.HUNTER && player.currentProp.internalName === 'prop_human',
       hunterAnim: localAnim,
       skinId: player.skinId
     });
@@ -68,6 +85,7 @@ export function collectCharacters(state: GameState, hunterAnimator?: HunterAnima
     const propToDraw = op.currentProp || DEFAULT_PROPS[0];
     const remoteAnim = op.role === PlayerRole.HUNTER ? hunterAnimator?.get(id) : undefined;
     characters.push({
+      characterId: `player:${id}`,
       x: op.x,
       y: op.y,
       prop: propToDraw,
@@ -77,15 +95,111 @@ export function collectCharacters(state: GameState, hunterAnimator?: HunterAnima
       lastHitTimestamp: op.lastHitTimestamp,
       bodyColor: op.role === PlayerRole.HUNTER ? '#f97316' : '#a855f7',
       glowColor: op.role === PlayerRole.HUNTER ? '#ea580c' : '#7c3aed',
+      // Les joueurs transformés en props s'estompent comme les objets de décor (sinon ils se trahiraient)
+      fadeKey: op.role === PlayerRole.PROP ? `player:${id}` : undefined,
       label: `${isSpectated ? '👁 ' : ''}${op.name || 'Joueur'} : ${op.role === PlayerRole.HUNTER ? 'Chasseur' : propToDraw.displayName}`,
+      playerCharacter: op.role === PlayerRole.PROP && propToDraw.internalName === 'prop_human',
       hunterAnim: remoteAnim,
       skinId: op.skinId
     });
   });
 
-  // Tri par Y croissant : ceux qui sont plus haut sont dessinés d'abord, ceux plus bas passent devant
-  characters.sort((a, b) => a.y - b.y);
+  // Objets de décor : dessinés EXACTEMENT comme un joueur transformé en cet objet (même prop, même
+  // ombre, pas de barre de vie) pour qu'on ne puisse pas les distinguer à l'œil.
+  // Les objets posés au sol (tapis) sont dessinés à part, sous tout le monde (drawGroundDecor).
+  state.decor.forEach(decor => {
+    if (decor.ground || (viewport && !intersects(decor.bounds, viewport))) return;
+    const prop = decor.prop;
+    characters.push({
+      x: decor.x,
+      y: decor.y,
+      prop,
+      variantIndex: decor.variantIndex,
+      health: prop.health,
+      maxHealth: prop.health,
+      lastHitTimestamp: undefined,
+      bodyColor: '#a855f7',
+      glowColor: '#7c3aed',
+      fadeKey: `decor:${decor.id}`,
+      label: `Décor : ${prop.displayName}`
+    });
+  });
+
+  // Tri par profondeur croissante : ceux qui sont plus haut sont dessinés d'abord, ceux plus bas passent devant
+  characters.sort((a, b) => depthOf(a) - depthOf(b));
   return characters;
+}
+
+/**
+ * Profondeur d'affichage : le bas du pied (rectangle de collision Tiled) pour un objet ou un joueur
+ * transformé, sinon la position au sol. On ne trie pas sur le bas de l'image, car beaucoup d'images
+ * ont du vide transparent en bas (ex : la cloison de toilettes finit 22 px au-dessus du bas de son image)
+ * et passeraient alors devant les objets posés juste devant elles.
+ */
+function depthOf(c: RenderableCharacter): number {
+  if (c.hunterAnim) return c.y;
+  const foot = getPropCollisionRect(c.x, c.y, c.prop, c.variantIndex);
+  return foot ? foot.y + foot.height : c.y;
+}
+
+function intersects(a: Rectangle, b: Rectangle): boolean {
+  return a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height && a.y + a.height > b.y;
+}
+
+/** Objets posés au sol (tapis) : dessinés juste après le sol, sous les personnages et les autres objets */
+export function drawGroundDecor(ctx: CanvasRenderingContext2D, decor: DecorObject[], propImages: Map<string, HTMLImageElement>): void {
+  ctx.save();
+  ctx.imageSmoothingEnabled = false;
+  for (const d of decor) {
+    if (!d.ground) continue;
+    const variant = d.prop.variants[d.variantIndex] ?? d.prop.variants[0];
+    const img = variant ? getImage(propImages, variant.assetPath) : null;
+    if (img && img.complete && img.naturalWidth > 0) {
+      ctx.drawImage(img, d.bounds.x, d.bounds.y, d.bounds.width, d.bounds.height);
+    }
+  }
+  ctx.restore();
+}
+
+/** Image d'un prop, chargée à la demande si elle n'est pas encore dans le cache */
+function getImage(propImages: Map<string, HTMLImageElement>, path: string): HTMLImageElement | null {
+  if (!path) return null;
+  let img = propImages.get(path);
+  if (!img) {
+    img = new Image();
+    img.src = path;
+    propImages.set(path, img);
+  }
+  return img;
+}
+
+/** Opacité lissée de chaque objet (clé = fadeKey), pour des transitions sans clignotement */
+const objectAlphas = new Map<string, number>();
+
+/**
+ * Transparence de proximité des objets (décor ET joueurs transformés en props) :
+ * un objet proche du point de vue s'estompe pour révéler ce qui se cache derrière.
+ * Elle dépend uniquement de la distance, jamais de ce qu'il y a derrière : aucun indice pour le chasseur.
+ */
+export function applyProximityFade(characters: RenderableCharacter[], viewX: number, viewY: number): void {
+  const seen = new Set<string>();
+  for (const c of characters) {
+    if (!c.fadeKey) continue;
+    seen.add(c.fadeKey);
+    // Distance entre le point de vue et le bord le plus proche du sprite
+    const box = getPlayerHurtbox(c.x, c.y, c.prop, c.variantIndex);
+    const nearestX = Math.max(box.x, Math.min(viewX, box.x + box.width));
+    const nearestY = Math.max(box.y, Math.min(viewY, box.y + box.height));
+    const target = fadeAlphaForDistance(Math.hypot(viewX - nearestX, viewY - nearestY), OBJECT_FADE, OBJECT_FADE_MIN_ALPHA);
+    const current = objectAlphas.get(c.fadeKey) ?? target;
+    const alpha = current + (target - current) * ABOVE_FADE_SMOOTHING;
+    objectAlphas.set(c.fadeKey, alpha);
+    c.alpha = alpha < 0.995 ? alpha : 1;
+  }
+  // Oubli des objets disparus (nouvelle disposition, joueur parti...)
+  for (const key of objectAlphas.keys()) {
+    if (!seen.has(key)) objectAlphas.delete(key);
+  }
 }
 
 /**
@@ -101,7 +215,7 @@ export function drawCharacter(
   emoteImages?: Map<string, HTMLImageElement>
 ): void {
   const {
-    x: posX, y: posY, prop, variantIndex, health, maxHealth,
+    characterId, playerCharacter, x: posX, y: posY, prop, variantIndex, health, maxHealth,
     lastHitTimestamp, bodyColor, glowColor, label, hunterAnim, skinId
   } = character;
 
@@ -115,7 +229,8 @@ export function drawCharacter(
 
   const bodyW = hunterAnim ? HUNTER_BODY_WIDTH : (variant.width || prop.width || 32);
   const bodyH = hunterAnim ? HUNTER_BODY_HEIGHT : (variant.height || prop.height || 32);
-  const radius = prop.hitboxRadius || 10;
+  // Chasseur : même rayon que sa hitbox côté serveur
+  const radius = hunterAnim ? HUNTER_HITBOX_RADIUS : (prop.hitboxRadius || 10);
   const assetPath = variant.assetPath || prop.assetPath;
 
   // Point d'ancrage : (posX, posY) est le centre de la hitbox physique au sol
@@ -123,30 +238,49 @@ export function drawCharacter(
   const bodyX = posX - bodyW / 2;
   const bodyY = posY + radius - bodyH;
 
-  // A. Ombre au sol (effet de perspective top-down)
-  ctx.save();
-  ctx.beginPath();
-  ctx.ellipse(posX, posY, radius + 2, radius * 0.5, 0, 0, Math.PI * 2);
-  ctx.fillStyle = 'rgba(0, 0, 0, 0.35)';
-  ctx.fill();
-  ctx.restore();
+  // Opacité de proximité : appliquée à l'ombre et au sprite (pas à la barre de vie ni au debug)
+  const spriteAlpha = character.alpha ?? 1;
+
+  // A. Ombre au sol, uniquement sous les personnages (humain, chasseur) : les objets n'en ont pas,
+  // ni dans le décor ni quand un joueur s'est transformé, pour rester identiques à l'œil
+  if (hunterAnim || prop.internalName === 'prop_human') {
+    ctx.save();
+    ctx.globalAlpha = spriteAlpha;
+    ctx.beginPath();
+    // L'ancrage du sprite dépasse le centre de hitbox : place l'ombre sous les pieds.
+    ctx.ellipse(posX, posY + radius - 2, radius + 2, radius * 0.5, 0, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.35)';
+    ctx.fill();
+    ctx.restore();
+  }
 
   // B. Rendu du Chasseur animé ou du Prop (Texture PNG ou forme de repli)
-  const propImg = assetPath ? propImages.get(assetPath) : null;
+  const propImg = getImage(propImages, assetPath);
+  const drewPlayerCharacter = Boolean(
+    playerCharacter && !hunterAnim?.activeEmote && characterId &&
+    drawPlayerDuck(ctx, characterId, posX, posY, radius, Date.now(), spriteAlpha)
+  );
   const resolvedHunterSprites = hunterSprites instanceof Map
     ? (hunterSprites.get(getHunterSkinFolder(skinId)) ?? hunterSprites.get('Hunter'))
     : hunterSprites;
-  const drewHunter = Boolean(hunterAnim && resolvedHunterSprites && drawHunterSprite(ctx, resolvedHunterSprites, hunterAnim, posX, posY, radius, Date.now(), emoteImages, skinId));
-  if (drewHunter) {
+  const drewHunter = Boolean(
+    !drewPlayerCharacter && hunterAnim && resolvedHunterSprites &&
+    drawHunterSprite(ctx, resolvedHunterSprites, hunterAnim, posX, posY, radius, Date.now(), emoteImages, skinId)
+  );
+  if (drewPlayerCharacter) {
+    // Joueur humain animé à partir des spritesheets Aseprite du canard.
+  } else if (drewHunter) {
     // Sprite Chasseur animé dessiné
   } else if (propImg && propImg.complete && propImg.naturalWidth > 0) {
     ctx.save();
+    ctx.globalAlpha = spriteAlpha;
     ctx.imageSmoothingEnabled = false; // Rendu pixel art net
     ctx.drawImage(propImg, bodyX, bodyY, bodyW, bodyH);
     ctx.restore();
   } else {
     // Rendu géométrique par défaut (ex: forme humanoïde ou boîte)
     ctx.save();
+    ctx.globalAlpha = spriteAlpha;
     ctx.shadowColor = glowColor;
     ctx.shadowBlur = 10;
     ctx.fillStyle = bodyColor;
@@ -241,14 +375,31 @@ export function drawCharacter(
   if (showHitbox) {
     ctx.save();
 
-    // 1. Hitbox physique active (Cercle physique utilisé par le serveur)
+    // 1. Hitbox physique active utilisée par le serveur : rectangle de l'objet (Tiled) ou cercle
+    const collisionRect = hunterAnim ? null : getPropCollisionRect(posX, posY, prop, variantIndex);
     ctx.beginPath();
-    ctx.arc(posX, posY, radius, 0, Math.PI * 2);
+    if (collisionRect) {
+      ctx.rect(collisionRect.x, collisionRect.y, collisionRect.width, collisionRect.height);
+    } else {
+      ctx.arc(posX, posY, radius, 0, Math.PI * 2);
+    }
     ctx.fillStyle = 'rgba(34, 197, 94, 0.25)'; // Vert translucide
     ctx.fill();
     ctx.lineWidth = 1.5;
     ctx.strokeStyle = '#22c55e'; // Vert fluo
     ctx.stroke();
+
+    // 1 bis. Rectangle « murs » d'un joueur transformé (pied étiré vers le haut, contre les murs seulement)
+    const isDecor = character.fadeKey?.startsWith('decor:') ?? false;
+    const wallRect = isDecor ? null : collisionRect
+      ? getPropWallRect(posX, posY, prop, variantIndex)
+      : getCircleWallRect(posX, posY, radius);
+    if (wallRect && (!collisionRect || wallRect.height > collisionRect.height + 0.5)) {
+      ctx.setLineDash([4, 3]);
+      ctx.strokeStyle = '#38bdf8'; // Bleu : collision contre les murs
+      ctx.strokeRect(wallRect.x, wallRect.y, wallRect.width, wallRect.height);
+      ctx.setLineDash([]);
+    }
 
     // 2. Croix centrale de la hitbox physique (point de collision)
     ctx.beginPath();

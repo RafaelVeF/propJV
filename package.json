@@ -12,7 +12,9 @@
     "build": "pnpm --recursive run build",
     "test": "pnpm -r --if-present run test",
     "lint": "pnpm -r --if-present run lint",
-    "typecheck": "pnpm -r exec tsc --noEmit"
+    "typecheck": "pnpm -r exec tsc --noEmit",
+    "sync:catalog": "pnpm --filter game-server exec tsx ../../scripts/sync-catalog.ts",
+    "sync:catalog:check": "pnpm --filter game-server exec tsx ../../scripts/sync-catalog.ts --check"
   },
   "devDependencies": {
     "concurrently": "^9.1.2"

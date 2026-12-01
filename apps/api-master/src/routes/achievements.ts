@@ -105,8 +105,12 @@ async function fetchAllAchievementsWithTranslations(): Promise<AchievementRow[]>
        COALESCE(tfr.display_name, ten.display_name, a.internal_name) AS display_name,
        COALESCE(tfr.description, ten.description, '') AS description
      FROM achievements a
-     LEFT JOIN achievements_translations tfr ON a.achievement_id = tfr.achievement_id AND tfr.language_id = 2
-     LEFT JOIN achievements_translations ten ON a.achievement_id = ten.achievement_id AND ten.language_id = 1
+     LEFT JOIN languages lfr ON lfr.language_code = 'fr'
+     LEFT JOIN achievements_translations tfr
+       ON a.achievement_id = tfr.achievement_id AND tfr.language_id = lfr.language_id
+     LEFT JOIN languages len ON len.language_code = 'en'
+     LEFT JOIN achievements_translations ten
+       ON a.achievement_id = ten.achievement_id AND ten.language_id = len.language_id
      ORDER BY a.achievement_id ASC`
   );
   return rows;

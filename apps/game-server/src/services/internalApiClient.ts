@@ -1,24 +1,18 @@
-import type { MatchReportPayload } from '../systems/telemetryTracker.js';
+import type {
+    MatchReportPayload,
+    ServerHeartbeatPayload,
+    ServerLogPayload
+} from '@prop-hunt/shared';
+import {
+    normalizeMapInternalName,
+    normalizePropInternalName
+} from '../systems/telemetryTracker.js';
 
-export interface ServerHeartbeatPayload {
-    serverId: string;
-    name: string;
-    host: string;
-    port: number;
-    map: string;
-    status: 'WAITING' | 'IN_GAME' | 'FULL';
-    playersCount: number;
-    maxPlayers: number;
-}
-
-export interface ServerLogPayload {
-    service?: string;
-    serverId: string;
-    level: 'INFO' | 'WARN' | 'ERROR';
-    event: string;
-    userId?: number | null;
-    details?: Record<string, unknown>;
-}
+export type {
+    MatchReportPayload,
+    ServerHeartbeatPayload,
+    ServerLogPayload
+};
 
 function getApiBaseUrl(): string {
     let url = process.env.API_MASTER_URL || 'http://localhost:3000';
@@ -80,7 +74,14 @@ async function postInternal(
 }
 
 export async function sendServerHeartbeat(payload: ServerHeartbeatPayload): Promise<boolean> {
-    return postInternal('/servers/heartbeat', payload, 'heartbeat');
+    return postInternal(
+        '/servers/heartbeat',
+        {
+            ...payload,
+            map: normalizeMapInternalName(payload.map),
+        },
+        'heartbeat'
+    );
 }
 
 export async function sendServerLog(payload: ServerLogPayload): Promise<boolean> {
@@ -95,5 +96,16 @@ export async function sendServerLog(payload: ServerLogPayload): Promise<boolean>
 }
 
 export async function sendMatchReport(payload: MatchReportPayload): Promise<boolean> {
-    return postInternal('/matches/report', payload, 'match-report', true);
+    const sanitizedPayload: MatchReportPayload = {
+        ...payload,
+        mapInternalName: normalizeMapInternalName(payload.mapInternalName),
+        players: payload.players.map((p) => ({
+            ...p,
+            finalPropInternalName: normalizePropInternalName(p.finalPropInternalName),
+            propsUsed: p.propsUsed
+                .map((prop) => normalizePropInternalName(prop))
+                .filter((prop): prop is string => prop !== null),
+        })),
+    };
+    return postInternal('/matches/report', sanitizedPayload, 'match-report', true);
 }

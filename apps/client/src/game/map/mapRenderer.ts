@@ -1,3 +1,5 @@
+import { DEFAULT_MAP_ID, type DecorLayout, type DecorRoom, type SubMap } from '@prop-hunt/shared';
+import { fetchDecorLayout, fetchMapData, TILESET_URL } from './mapLoader';
 import {
   ABOVE_FADE_SMOOTHING,
   buildSolidGrid,
@@ -16,6 +18,7 @@ const COLLISION_LAYER_NAME = 'Collision';
  */
 export class MapRenderer {
   private mapData: any = null;
+  private decorLayout: DecorLayout | null = null;
   private readonly tilesetImg = new Image();
 
   // Données précalculées pour la transparence du calque "above"
@@ -23,21 +26,48 @@ export class MapRenderer {
   private aboveTileIsPillar: Uint8Array | null = null;
   private solidGrid: SolidGrid | null = null;
 
-  constructor(
-    private readonly mapUrl = '/assets/maps/map_01_32p.tmj',
-    tilesetUrl = '/assets/tilesets/PropJVTileSetMap32.png'
-  ) {
+  private mapId = DEFAULT_MAP_ID;
+
+  constructor(tilesetUrl = TILESET_URL) {
     this.tilesetImg.src = tilesetUrl;
   }
 
+  public getMapId(): string {
+    return this.mapId;
+  }
+
+  /** Charge une autre carte (choisie par le vote) ; sans effet si c'est déjà celle-ci */
+  public loadMap(mapId: string): void {
+    if (mapId === this.mapId && (this.mapData || this.isLoading)) return;
+    this.mapId = mapId;
+    this.mapData = null;
+    this.decorLayout = null;
+    this.aboveTileAlpha = null;
+    this.aboveTileIsPillar = null;
+    this.solidGrid = null;
+    this.load();
+  }
+
+  private isLoading = false;
+
   public load(): void {
-    fetch(this.mapUrl)
-      .then(res => res.json())
-      .then(data => {
+    const requestedId = this.mapId;
+    this.isLoading = true;
+    // Fichier et lecture partagés avec le préchargement du vote : instantané si la carte est déjà préchargée
+    Promise.all([fetchMapData(requestedId), fetchDecorLayout(requestedId)])
+      .then(([data, layout]) => {
+        if (requestedId !== this.mapId) return; // Une autre carte a été demandée entre-temps
+        this.isLoading = false;
         this.mapData = data;
+        // Décor, props transformables et sous-cartes : même lecture que le serveur
+        this.decorLayout = layout;
+        this.decorLayout.warnings.forEach(w => console.warn(`[MAP] ${w}`));
         console.log('[MAP] Carte chargée avec succès !', data.width, 'x', data.height);
       })
-      .catch(err => console.error('[MAP] Erreur de chargement de la carte:', err));
+      .catch(err => {
+        this.isLoading = false;
+        console.error('[MAP] Erreur de chargement de la carte:', err);
+      });
   }
 
   private isReady(): boolean {
@@ -46,6 +76,11 @@ export class MapRenderer {
 
   public getMapData(): any {
     return this.mapData;
+  }
+
+  /** Décor, catalogue de props et sous-cartes lus dans la carte (null tant qu'elle n'est pas chargée) */
+  public getDecorLayout(): DecorLayout | null {
+    return this.decorLayout;
   }
 
   public getTilesetImage(): HTMLImageElement {
@@ -75,8 +110,8 @@ export class MapRenderer {
     ctx.drawImage(this.tilesetImg, sx, sy, tileW, tileH, dx, dy, tileW, tileH);
   }
 
-  /** Sol et murs (tout sauf le calque "above") */
-  public drawGround(ctx: CanvasRenderingContext2D): void {
+  /** Sol et murs (tout sauf le calque "above"), plus les murs de fermeture de la sous-carte jouée */
+  public drawGround(ctx: CanvasRenderingContext2D, subMap: SubMap | null = null): void {
     if (!this.isReady()) return;
     this.mapData.layers.forEach((layer: any) => {
       if (layer.type !== 'tilelayer' || layer.name === ABOVE_LAYER_NAME) return;
@@ -84,6 +119,27 @@ export class MapRenderer {
         if (layer.data[i] !== 0) this.drawTile(ctx, layer.data[i], i, layer.width);
       }
     });
+    subMap?.closureTiles.forEach(t => this.drawTile(ctx, t.gid, t.index, this.mapData.width));
+  }
+
+  /** Assombrit tout ce qui est hors de la zone jouable de la sous-carte */
+  public drawOutsideZone(ctx: CanvasRenderingContext2D, zone: DecorRoom | null): void {
+    if (!zone || !this.mapData) return;
+    const { width, height } = this.getMapDimensions();
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(-width, -height, width * 3, height * 3);
+    if (zone.ellipse) {
+      ctx.ellipse(zone.x + zone.width / 2, zone.y + zone.height / 2, zone.width / 2, zone.height / 2, 0, 0, Math.PI * 2);
+    } else if (zone.polygon) {
+      zone.polygon.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
+      ctx.closePath();
+    } else {
+      ctx.rect(zone.x, zone.y, zone.width, zone.height);
+    }
+    ctx.fillStyle = 'rgba(2, 6, 23, 0.78)';
+    ctx.fill('evenodd');
+    ctx.restore();
   }
 
   /**
