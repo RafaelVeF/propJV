@@ -1,4 +1,5 @@
 export type LightKind = 'lamp' | 'window';
+export type WindowDir = 'north' | 'south' | 'east' | 'west';
 
 export interface LightSource {
     id: string;
@@ -10,6 +11,7 @@ export interface LightSource {
     radius: number;
     color: { r: number; g: number; b: number };
     intensity: number;
+    dir?: WindowDir;
 }
 
 export interface LightWallGrid {
@@ -87,6 +89,11 @@ export function parseLightSources(mapData: any): LightSource[] {
             const customRadius = Number(getTiledProp(obj, 'radius'));
             const customIntensity = Number(getTiledProp(obj, 'intensity'));
             const customColor = parseHexColor(getTiledProp(obj, 'color'));
+            const rawDir = String(getTiledProp(obj, 'dir') ?? '').toLowerCase();
+            const customDir: WindowDir | undefined =
+                rawDir === 'north' || rawDir === 'south' || rawDir === 'east' || rawDir === 'west'
+                    ? rawDir
+                    : undefined;
 
             sources.push({
                 id: `light_${obj.id ?? sources.length}`,
@@ -97,7 +104,8 @@ export function parseLightSources(mapData: any): LightSource[] {
                 height: h,
                 radius: customRadius > 0 ? customRadius : defaults.radius,
                 color: customColor ?? defaults.color,
-                intensity: customIntensity > 0 ? customIntensity : defaults.intensity
+                intensity: customIntensity > 0 ? customIntensity : defaults.intensity,
+                dir: customDir
             });
         }
     }

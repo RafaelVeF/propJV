@@ -1,6 +1,5 @@
 import { GamePhase } from '@prop-hunt/shared';
-import type { LightBlocker, LightSource, LightWallGrid } from '../map/lightParser';
-
+import type { LightBlocker, LightSource, LightWallGrid, WindowDir } from '../map/lightParser';
 export interface RgbColor {
     r: number;
     g: number;
@@ -19,6 +18,32 @@ export interface CameraView {
     zoom: number;
 }
 
+interface WindowBeam {
+    src: LightSource;
+    /** Origine au bord de la fenêtre (monde) */
+    ox: number;
+    oy: number;
+    /** Vecteur direction unitaire du faisceau */
+    dx: number;
+    dy: number;
+    /** Vecteur perpendiculaire (largeur de la fenêtre) */
+    px: number;
+    py: number;
+    baseWidth: number;
+}
+
+interface BeamDustMote {
+    beamIndex: number;
+    /** Position normalisée le long du faisceau [0..1] */
+    u: number;
+    /** Position normalisée sur la largeur [-0.5..0.5] */
+    v: number;
+    speedU: number;
+    speedV: number;
+    size: number;
+    phase: number;
+}
+
 export const DAY_DURATION_SEC = 90;
 export const NIGHT_DURATION_SEC = 90;
 export const CYCLE_DURATION_SEC = DAY_DURATION_SEC + NIGHT_DURATION_SEC; // 180s
@@ -27,7 +52,7 @@ export const TRANSITION_SEC = 15;
 const RAY_COUNT = 96;
 
 const AMBIENT_STOPS: Array<{ at: number; color: RgbColor }> = [
-    { at: 0.0, color: { r: 235, g: 232, b: 225 } }, // Plein jour
+    { at: 0.0, color: { r: 195, g: 198, b: 205 } }, // Plein jour
     { at: 0.25, color: { r: 245, g: 165, b: 105 } }, // Orangé
     { at: 0.50, color: { r: 195, g: 112, b: 145 } }, // Rosé
     { at: 0.75, color: { r: 78, g: 72, b: 128 } }, // Heure bleue
@@ -68,6 +93,57 @@ export function computeAmbientColor(nightFactor: number): RgbColor {
         }
     }
     return AMBIENT_STOPS[AMBIENT_STOPS.length - 1].color;
+}
+
+function detectWindowDir(src: LightSource, grid: LightWallGrid | null): WindowDir {
+    if (src.dir) return src.dir;
+    if (!grid) return 'south';
+
+    const col = Math.floor(src.x / grid.tileW);
+    const row = Math.floor(src.y / grid.tileH);
+    const isFree = (c: number, r: number) =>
+        c >= 0 && r >= 0 && c < grid.width && r < grid.height && grid.solid[r * grid.width + c] === 0;
+
+    // Si la fenêtre est sur un mur nord (tuile solide), le sol libre est au sud
+    if (!isFree(col, row)) {
+        if (isFree(col, row + 1) || isFree(col, row + 2)) return 'south';
+        if (isFree(col + 1, row)) return 'east';
+        if (isFree(col - 1, row)) return 'west';
+        if (isFree(col, row - 1)) return 'north';
+        return 'south';
+    }
+
+    // Si la fenêtre est posée sur le sol collée à un mur (ex: mur ouest/est/sud)
+    if (!isFree(col - 1, row)) return 'east';
+    if (!isFree(col + 1, row)) return 'west';
+    if (!isFree(col, row + 1)) return 'north';
+    return 'south';
+}
+
+/** Retourne l'étirement [0.42 à midi .. 1.0 à l'aube/crépuscule] et la couleur du faisceau */
+function computeSunBeamParams(elapsedSec: number, nightFactor: number): {
+    visibility: number;
+    lengthPx: number;
+    spreadFactor: number;
+    color: RgbColor;
+} {
+    const visibility = Math.max(0, 1 - nightFactor * 1.15);
+    const t = ((elapsedSec % CYCLE_DURATION_SEC) + CYCLE_DURATION_SEC) % CYCLE_DURATION_SEC;
+
+    // Midi = milieu de la journée (t = 37.5s). Plus on s'éloigne de midi, plus le soleil est bas -> faisceau long
+    const midday = (DAY_DURATION_SEC - TRANSITION_SEC) * 0.5;
+    const distFromNoon = Math.min(1, Math.abs(t - midday) / (DAY_DURATION_SEC * 0.55));
+    const lowSun = Math.max(distFromNoon, nightFactor); // 0 à midi, 1 à l'aube/crépuscule
+
+    const lengthPx = 48 + lowSun * 72;        // 48px à midi -> 120px à l'aube/crépuscule
+    const spreadFactor = 1.35 + lowSun * 0.55; // Évasement du trapèze au sol
+    const color = lerpRgb(
+        { r: 255, g: 248, b: 225 }, // Blanc-chaud doux à midi
+        { r: 255, g: 185, b: 110 }, // Doré / orangé à l'aube et au crépuscule
+        lowSun
+    );
+
+    return { visibility, lengthPx, spreadFactor, color };
 }
 
 /** Si la source est posée sur un mur, décale l'origine du raycast juste devant dans le sol libre */
@@ -233,6 +309,9 @@ export class LightingSystem {
     private sources: LightSource[] = [];
     private wallGrid: LightWallGrid | null = null;
     private blockers: LightBlocker[] = [];
+    private windowBeams: WindowBeam[] = [];
+    private beamDust: BeamDustMote[] = [];
+    private dustTime = 0;
     private elapsedSec = 0;
     private hidingDuration = 30;
     private huntingDuration = 210;
@@ -253,6 +332,41 @@ export class LightingSystem {
         this.sources = sources;
         this.wallGrid = wallGrid;
         this.blockers = blockers;
+        this.windowBeams = [];
+        this.beamDust = [];
+
+        for (const src of sources) {
+            if (src.kind !== 'window') continue;
+            const dir = detectWindowDir(src, wallGrid);
+            let dx = 0, dy = 1, px = 1, py = 0, baseWidth = src.width;
+            let ox = src.x, oy = src.y + src.height * 0.35;
+
+            if (dir === 'east') {
+                dx = 1; dy = 0; px = 0; py = 1; baseWidth = src.height;
+                ox = src.x - src.width * 0.35; oy = src.y;
+            } else if (dir === 'west') {
+                dx = -1; dy = 0; px = 0; py = 1; baseWidth = src.height;
+                ox = src.x + src.width * 0.35; oy = src.y;
+            } else if (dir === 'north') {
+                dx = 0; dy = -1; px = 1; py = 0; baseWidth = src.width;
+                ox = src.x; oy = src.y - src.height * 0.35;
+            }
+
+            const beamIndex = this.windowBeams.length;
+            this.windowBeams.push({ src, ox, oy, dx, dy, px, py, baseWidth: Math.max(20, baseWidth) });
+
+            for (let i = 0; i < 6; i++) {
+                this.beamDust.push({
+                    beamIndex,
+                    u: 0.08 + Math.random() * 0.84,
+                    v: (Math.random() - 0.5) * 0.85,
+                    speedU: 0.03 + Math.random() * 0.04,
+                    speedV: (Math.random() - 0.5) * 0.08,
+                    size: 1.0 + Math.random() * 1.2,
+                    phase: Math.random() * Math.PI * 2
+                });
+            }
+        }
     }
 
     public getSources(): LightSource[] {
@@ -304,6 +418,17 @@ export class LightingSystem {
     public update(dtSec: number): void {
         if (!this.enabled) return;
         this.elapsedSec = (this.elapsedSec + dtSec) % CYCLE_DURATION_SEC;
+        this.dustTime += dtSec;
+        for (const m of this.beamDust) {
+            m.u += m.speedU * dtSec;
+            m.v += (m.speedV + Math.sin(this.dustTime * 1.5 + m.phase) * 0.04) * dtSec;
+            if (m.u > 0.95) {
+                m.u = 0.05;
+                m.v = (Math.random() - 0.5) * 0.8;
+            }
+            if (m.v > 0.48) m.v = -0.48;
+            if (m.v < -0.48) m.v = 0.48;
+        }
     }
 
     public render(
@@ -340,7 +465,7 @@ export class LightingSystem {
         for (const src of this.sources) {
             const strength = src.kind === 'window'
                 ? src.intensity * (1 - nightFactor)
-                : src.intensity * (0.65 + 0.35 * nightFactor);
+                : src.intensity * (0.10 + 0.90 * nightFactor);
 
             if (strength <= 0.02) continue;
 
@@ -416,8 +541,8 @@ export class LightingSystem {
         ctx.globalCompositeOperation = 'screen';
         for (const item of visibleLights) {
             const bloomAlpha = item.src.kind === 'window'
-                ? item.strength * 0.14
-                : item.strength * (0.07 + 0.13 * nightFactor);
+                ? item.strength * 0.06
+                : item.strength * (0.02 + 0.16 * nightFactor);
             if (bloomAlpha <= 0.01) continue;
 
             const { r, g, b } = item.src.color;
@@ -430,6 +555,83 @@ export class LightingSystem {
             ctx.arc(item.sx, item.sy, item.sr * 0.65, 0, Math.PI * 2);
             ctx.fill();
         }
+        const sun = computeSunBeamParams(this.elapsedSec, nightFactor);
+        if (sun.visibility > 0.02 && this.windowBeams.length > 0) {
+            const { r, g, b } = sun.color;
+            const lowSunRatio = (sun.lengthPx - 48) / 72; // 0 à midi, 1 à l'aube/crépuscule
+            const beamAlpha = sun.visibility * (0.28 + lowSunRatio * 0.20);
+
+            for (let bi = 0; bi < this.windowBeams.length; bi++) {
+                const beam = this.windowBeams[bi];
+                const sx0 = (beam.ox - view.camX) * view.zoom + halfW;
+                const sy0 = (beam.oy - view.camY) * view.zoom + halfH;
+                const lenScreen = sun.lengthPx * view.zoom;
+
+                // Culling hors écran
+                if (
+                    sx0 + lenScreen < -50 || sx0 - lenScreen > screenWidth + 50 ||
+                    sy0 + lenScreen < -50 || sy0 - lenScreen > screenHeight + 50
+                ) {
+                    continue;
+                }
+
+                const halfBase = (beam.baseWidth * 0.5) * view.zoom;
+                const halfFar = halfBase * sun.spreadFactor;
+
+                const ex = sx0 + beam.dx * lenScreen;
+                const ey = sy0 + beam.dy * lenScreen;
+
+                const p1x = sx0 - beam.px * halfBase;
+                const p1y = sy0 - beam.py * halfBase;
+                const p2x = sx0 + beam.px * halfBase;
+                const p2y = sy0 + beam.py * halfBase;
+                const p3x = ex + beam.px * halfFar;
+                const p3y = ey + beam.py * halfFar;
+                const p4x = ex - beam.px * halfFar;
+                const p4y = ey - beam.py * halfFar;
+
+                const grad = ctx.createLinearGradient(sx0, sy0, ex, ey);
+                grad.addColorStop(0, `rgba(${r}, ${g}, ${b}, ${beamAlpha.toFixed(3)})`);
+                grad.addColorStop(0.65, `rgba(${r}, ${g}, ${b}, ${(beamAlpha * 0.45).toFixed(3)})`);
+                grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+
+                ctx.fillStyle = grad;
+                ctx.beginPath();
+                ctx.moveTo(p1x, p1y);
+                ctx.lineTo(p2x, p2y);
+                ctx.lineTo(p3x, p3y);
+                ctx.lineTo(p4x, p4y);
+                ctx.closePath();
+                ctx.fill();
+            }
+
+            // Grains de poussière dorés strictement contenus dans chaque trapèze
+            ctx.globalCompositeOperation = 'lighter';
+            for (const m of this.beamDust) {
+                const beam = this.windowBeams[m.beamIndex];
+                if (!beam) continue;
+
+                const halfWAtU = beam.baseWidth * 0.5 * (1 + (sun.spreadFactor - 1) * m.u);
+                const worldX = beam.ox + beam.dx * (sun.lengthPx * m.u) + beam.px * (m.v * 2 * halfWAtU);
+                const worldY = beam.oy + beam.dy * (sun.lengthPx * m.u) + beam.py * (m.v * 2 * halfWAtU);
+
+                const sx = (worldX - view.camX) * view.zoom + halfW;
+                const sy = (worldY - view.camY) * view.zoom + halfH;
+                if (sx < -10 || sx > screenWidth + 10 || sy < -10 || sy > screenHeight + 10) continue;
+
+                const edgeFade = Math.sin(m.u * Math.PI); // Fondu doux aux extrémités du faisceau
+                const twinkle = 0.5 + 0.5 * Math.sin(this.dustTime * 2.6 + m.phase);
+                const alpha = sun.visibility * edgeFade * twinkle * 0.55;
+                if (alpha <= 0.02) continue;
+
+                const dotR = Math.max(1, m.size * view.zoom * 0.5);
+                ctx.fillStyle = `rgba(${r}, ${g}, ${b}, ${alpha.toFixed(3)})`;
+                ctx.beginPath();
+                ctx.arc(sx, sy, dotR, 0, Math.PI * 2);
+                ctx.fill();
+            }
+        }
+
         ctx.restore();
     }
 }
