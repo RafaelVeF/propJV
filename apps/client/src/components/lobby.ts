@@ -329,8 +329,8 @@ export function renderLobby(): string {
           <label class="lobby-room-settings-field">
             <span>Accès au salon</span>
             <select id="lobby-room-visibility">
-              <option value="PUBLIC">Public · code ou liste des salons</option>
-              <option value="PRIVATE">Privé · code obligatoire</option>
+              <option value="PUBLIC">Public</option>
+              <option value="PRIVATE">Privé</option>
             </select>
           </label>
           <p id="lobby-room-settings-error" class="lobby-room-settings-error" role="alert" aria-live="polite"></p>
@@ -401,6 +401,9 @@ export function renderLobby(): string {
         .lobby-room-settings-cancel { color: #ddd; background: transparent; border: 1px solid rgba(255,255,255,0.2); }
         .lobby-room-settings-save { color: #071116; background: var(--color-cyan); border: 1px solid var(--color-cyan); }
         .lobby-room-settings-save:disabled { opacity: 0.55; cursor: wait; }
+        .lobby-slot-header { position: relative; justify-content: center; flex-wrap: nowrap; }
+        .lobby-slot-player-info { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+        .lobby-slot-header .lobby-slot-kick-btn { position: absolute; top: 0; right: 0; }
         .lobby-room-info-group { display: flex; align-items: center; gap: 0.65rem; min-width: 0; }
         .lobby-room-name-card {
           display: flex; flex-direction: column; gap: 0.1rem; min-width: 0;
@@ -903,8 +906,10 @@ export function initLobby(): void {
     return `
       <div class="lobby-slot ${posClass} ${isMe ? 'is-me' : ''} ${p.isReady ? 'is-ready' : 'not-ready'}">
         <div class="lobby-slot-header">
-          <div class="lobby-nameplate">${crownHtml}<span>${escapeHtml(p.name)}${isMe ? ' (Toi)' : ''}</span></div>
-          ${statusIcon}
+          <div class="lobby-slot-player-info">
+            <div class="lobby-nameplate">${crownHtml}<span>${escapeHtml(p.name)}${isMe ? ' (Toi)' : ''}</span></div>
+            ${statusIcon}
+          </div>
           ${kickHtml}
         </div>
         <canvas class="lobby-avatar-canvas" width="256" height="256" data-facing="${facing}"></canvas>
@@ -1000,7 +1005,7 @@ export function initLobby(): void {
       const readySub = document.getElementById('lobby-ready-sub');
       const readyArrow = document.getElementById('lobby-ready-arrow');
       if (readyTitle) readyTitle.textContent = me.isReady ? 'ANNULER' : 'PRÊT';
-      if (readySub) readySub.textContent = me.isReady ? 'STATUT CONFIRMÉ' : 'CONFIRMER MA POSITION';
+      if (readySub) readySub.textContent = me.isReady ? 'STATUT CONFIRMÉ' : 'CLIQUEZ POUR CONFIRMER';
       if (readyArrow) readyArrow.textContent = me.isReady ? '✕' : '→';
       btnToggleReady.setAttribute('aria-pressed', String(me.isReady));
       if (me.isReady) {
