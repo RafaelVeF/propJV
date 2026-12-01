@@ -47,7 +47,8 @@ interface BeamDustMote {
 export const DAY_DURATION_SEC = 90;
 export const NIGHT_DURATION_SEC = 90;
 export const CYCLE_DURATION_SEC = DAY_DURATION_SEC + NIGHT_DURATION_SEC; // 180s
-export const TRANSITION_SEC = 15;
+/** Durée du crépuscule et de l'aube : lumières et ombres changent en douceur (avant : 15 s) */
+export const TRANSITION_SEC = 30;
 
 /**
  * Rayons lancés par source. Les zones éclairées sont calculées UNE fois au chargement de la carte
@@ -190,7 +191,10 @@ function computeSunBeamParams(elapsedSec: number, nightFactor: number): {
 
     // Midi = milieu de la journée (t = 37.5s). Plus on s'éloigne de midi, plus le soleil est bas -> faisceau long
     const midday = (DAY_DURATION_SEC - TRANSITION_SEC) * 0.5;
-    const distFromNoon = Math.min(1, Math.abs(t - midday) / (DAY_DURATION_SEC * 0.55));
+    // Écart à midi mesuré en tournant (le cycle reboucle) : l'aube (fin de cycle) et le début de journée
+    // se suivent sans saut. Avant, le faisceau et l'ombre du jour raccourcissaient d'un coup au réveil.
+    const diff = Math.abs(t - midday);
+    const distFromNoon = Math.min(1, Math.min(diff, CYCLE_DURATION_SEC - diff) / (DAY_DURATION_SEC * 0.55));
     const lowSun = Math.max(distFromNoon, nightFactor); // 0 à midi, 1 à l'aube/crépuscule
 
     const lengthPx = 48 + lowSun * 72;        // 48px à midi -> 120px à l'aube/crépuscule
@@ -832,10 +836,12 @@ export class LightingSystem {
         const strength = Math.max(0, 1 - nightFactor * 1.15);
         if (strength <= 0.02) return null;
         const t = ((this.elapsedSec % CYCLE_DURATION_SEC) + CYCLE_DURATION_SEC) % CYCLE_DURATION_SEC;
-        // Avancement de la journée : 0 = lever (fin du cycle précédent / début), 1 = coucher
-        const dayLength = DAY_DURATION_SEC;
-        const progress = t < dayLength ? t / dayLength : 0;
-        const sideways = (progress - 0.5) * 1.2; // -0.6 le matin -> +0.6 le soir
+        // Temps signé depuis midi, en tournant : négatif le matin (aube comprise), positif le soir,
+        // continu au passage aube -> jour (avant : l'ombre changeait de direction d'un coup)
+        const midday = (DAY_DURATION_SEC - TRANSITION_SEC) * 0.5;
+        const half = CYCLE_DURATION_SEC / 2;
+        const fromNoon = ((t - midday + half) % CYCLE_DURATION_SEC + CYCLE_DURATION_SEC) % CYCLE_DURATION_SEC - half;
+        const sideways = Math.max(-0.6, Math.min(0.6, (fromNoon / 60) * 0.6)); // -0.6 le matin -> +0.6 le soir
         const norm = Math.hypot(sideways, 1);
         const { lengthPx } = computeSunBeamParams(this.elapsedSec, nightFactor);
         const lowSun = (lengthPx - 48) / 72; // 0 à midi, 1 au lever / coucher

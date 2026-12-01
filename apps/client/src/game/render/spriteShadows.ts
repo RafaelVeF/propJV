@@ -1,11 +1,15 @@
 import { HUNTER_HITBOX_RADIUS, type Rectangle } from '@prop-hunt/shared';
 import type { HunterSprites } from '../assets';
 import type { LightWallGrid } from '../map/lightParser';
-import { getLightStrength, isPointInPolygon, type LightingSystem } from './lightingSystem';
+import { getLightStrength, isPointInPolygon, smoothstep, type LightingSystem } from './lightingSystem';
 import type { RenderableCharacter } from './characterRenderer';
 import { getHunterCurrentFrame } from './hunterAnimation';
 
 const MAX_SHADOWS_PER_ENTITY = 2;
+/** Force en dessous de laquelle une ombre s'estompe (fondu, au lieu de disparaître d'un coup) */
+const SHADOW_FADE_WEIGHT = 0.12;
+/** Écart relatif de force sur lequel deux ombres qui échangent leur place se fondent (0.35 = 35 %) */
+const SHADOW_SWAP_BAND = 0.35;
 /** Poids de l'ombre du jour, comparé à celui d'une lampe proche (~0.5 à 1) */
 const SUN_SHADOW_WEIGHT = 3;
 
@@ -134,6 +138,8 @@ interface ShadowContributor {
     dist: number;
     radius: number;
     weight: number;
+    /** Fondu de l'ombre (0..1) : apparition / disparition douce */
+    fade: number;
 }
 
 /**
@@ -180,7 +186,7 @@ export function drawProjectedShadows(
             // des ombres de lampes en plein jour alors que leur lumière était presque invisible)
             const strength = getLightStrength(src, nightFactor);
 
-            if (strength <= 0.05) continue;
+            if (strength <= 0.001) continue; // Les ombres faibles s'estompent plus bas (pas de seuil brutal)
 
             const dx = footX - src.x;
             const dy = footY - src.y;
@@ -196,27 +202,39 @@ export function drawProjectedShadows(
 
             const falloff = Math.pow(1 - dist / maxRange, 1.25);
             const weight = strength * falloff;
-            if (weight <= 0.03) continue;
+            if (weight <= 0.001) continue;
 
-            contributors.push({ dx, dy, dist, radius: src.radius, weight });
+            contributors.push({ dx, dy, dist, radius: src.radius, weight, fade: 1 });
         }
 
         // Le jour : ombre douce de la lumière du ciel, pour tous les objets (avant : aucune ombre en
         // plein jour hors des faisceaux des fenêtres, les lampes étant presque éteintes)
         if (sun) {
             const dist = 0.25 + 0.75 * sun.length; // lengthFactor = 0.35 + 0.5 x dist : jamais une ombre écrasée à midi
-            contributors.push({ dx: sun.ux * dist, dy: sun.uy * dist, dist, radius: 1, weight: SUN_SHADOW_WEIGHT * sun.strength });
+            contributors.push({ dx: sun.ux * dist, dy: sun.uy * dist, dist, radius: 1, weight: SUN_SHADOW_WEIGHT * sun.strength, fade: 1 });
         }
 
         if (contributors.length === 0) continue;
 
-        if (contributors.length > MAX_SHADOWS_PER_ENTITY) {
-            contributors.sort((a, b) => b.weight - a.weight);
-            contributors.length = MAX_SHADOWS_PER_ENTITY;
-        }
-
+        // Toutes les sources comptent dans la lumière totale (avant : seulement les 2 gardées, et la
+        // lumière totale sautait quand une source entrait ou sortait du lot)
         let totalLight = ambientWeight;
         for (const item of contributors) totalLight += item.weight;
+
+        // Ombre faible : elle apparaît / disparaît en fondu selon sa force, sans seuil
+        for (const item of contributors) item.fade = smoothstep(item.weight / SHADOW_FADE_WEIGHT);
+
+        if (contributors.length > MAX_SHADOWS_PER_ENTITY) {
+            // Seules les 2 ombres les plus fortes sont dessinées. Pour qu'aucune n'apparaisse ou ne
+            // disparaisse d'un coup quand l'ordre change (le soleil baisse, les lampes montent),
+            // une ombre gardée s'efface à mesure que la première écartée la rattrape.
+            contributors.sort((a, b) => b.weight - a.weight);
+            const firstLeftOut = contributors[MAX_SHADOWS_PER_ENTITY].weight;
+            contributors.length = MAX_SHADOWS_PER_ENTITY;
+            for (const item of contributors) {
+                item.fade *= smoothstep((item.weight - firstLeftOut) / (SHADOW_SWAP_BAND * item.weight));
+            }
+        }
 
         // 2. Récupère la silhouette PNG (frame animée pour le Hunter, ou sprite du Prop)
         let silhouette: SoftSilhouette | null = null;
@@ -254,7 +272,7 @@ export function drawProjectedShadows(
         // 3. Projection de chaque ombre au sol
         for (const item of contributors) {
             const rawOpacity = (item.weight / totalLight) * (0.58 + 0.32 * nightFactor);
-            const opacity = Math.min(0.52, rawOpacity) * spriteAlpha;
+            const opacity = Math.min(0.52, rawOpacity) * spriteAlpha * item.fade;
             if (opacity <= 0.025) continue;
 
             const ux = item.dx / item.dist;
