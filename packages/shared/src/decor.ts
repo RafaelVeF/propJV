@@ -168,6 +168,8 @@ export interface DecorTile {
   table: boolean;
   /** Siège : un joueur transformé en lui peut se ranger contre une table */
   tuckable: boolean;
+  /** Projette une ombre (propriété "ombre" de l'image, cochée par défaut) */
+  castsShadow: boolean;
   properties?: TiledProperty[];
 }
 
@@ -235,6 +237,7 @@ export function parseDecorTiles(map: TiledMapLike, baseDir: string = MAP_ASSETS_
         ground: isTrue(getProperty(tile.properties, 'sol')) || /^(rug|tapis)/i.test(split.family),
         table: booleanOr(getProperty(tile.properties, 'table'), /(^|_)(desk|table)\d*(_|$)/i.test(split.family)),
         tuckable: booleanOr(getProperty(tile.properties, 'rangeable'), /(^|_)(chair|armchair|stool)\d*(_|$)/i.test(split.family)),
+        castsShadow: booleanOr(getProperty(tile.properties, 'ombre'), true),
         properties: tile.properties
       });
     }
@@ -313,10 +316,14 @@ export function buildPropCatalog(tiles: Map<number, DecorTile>): PropCatalog {
     return {
       ...p,
       tucksUnderTables: ownTiles.length > 0 ? ownTiles.some(t => t.tuckable) : p.tucksUnderTables,
-      variants: p.variants.map(v => ({
-        ...v,
-        collision: collisionBox(tileByImage.get(v.assetPath)) ?? v.collision
-      }))
+      variants: p.variants.map(v => {
+        const tile = tileByImage.get(v.assetPath);
+        return {
+          ...v,
+          collision: collisionBox(tile) ?? v.collision,
+          ...(tile && !tile.castsShadow ? { noShadow: true } : {})
+        };
+      })
     };
   });
 
@@ -348,7 +355,8 @@ export function buildPropCatalog(tiles: Map<number, DecorTile>): PropCatalog {
             width: t.width,
             height: t.height,
             collision: collisionBox(t),
-            orientationName: toOrientationName(t.variantKey)
+            orientationName: toOrientationName(t.variantKey),
+            ...(t.castsShadow ? {} : { noShadow: true })
           });
           variantIndex = baseProp.variants.length - 1;
         }
@@ -368,7 +376,8 @@ export function buildPropCatalog(tiles: Map<number, DecorTile>): PropCatalog {
       width: t.width,
       height: t.height,
       collision: collisionBox(t),
-      orientationName: toOrientationName(t.variantKey)
+      orientationName: toOrientationName(t.variantKey),
+      ...(t.castsShadow ? {} : { noShadow: true })
     }));
     const prop: PropDefinition = {
       id: FAMILY_PROP_FIRST_ID + index,
@@ -424,6 +433,8 @@ export interface DecorObject {
   table: boolean;
   /** Rectangle de l'image en coordonnées monde (affichage, transparence de proximité) */
   bounds: Rectangle;
+  /** Pas d'ombre projetée : propriété "ombre" décochée sur l'objet posé (ou sur son image) */
+  noShadow?: boolean;
 }
 
 /** Zone d'une salle (ou d'une sous-carte). Plusieurs zones peuvent porter le même nom. */
@@ -565,7 +576,9 @@ function toDecorObject(
     ground: tile.ground,
     table: tile.table && !tile.ground,
     collisions: tile.ground ? [] : tile.collisions.map(c => ({ x: left + c.x, y: top + c.y, width: c.width, height: c.height })),
-    bounds: { x: left, y: top, width: tile.width, height: tile.height }
+    bounds: { x: left, y: top, width: tile.width, height: tile.height },
+    // La propriété posée sur l'objet l'emporte sur celle de l'image
+    ...(booleanOr(getProperty(obj.properties, 'ombre'), tile.castsShadow) ? {} : { noShadow: true })
   };
 }
 

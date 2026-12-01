@@ -283,6 +283,7 @@ export function initGame(): void {
     map.drawNightLayer(ctx, lighting.getNightFactor());
     effects.drawMines(ctx, mineGroundImage);
     drawGroundDecor(ctx, state.decor, propImages);
+    lighting.drawBeamDust(ctx, state.view, canvas.width, canvas.height);
 
     // 2. Personnages triés par profondeur
     // Seuls les objets de décor proches de l'écran sont dessinés (la carte en compte un millier)
@@ -297,9 +298,7 @@ export function initGame(): void {
       ctx,
       characters,
       propImages,
-      lighting.getSources(),
-      lighting.getWallGrid(),
-      lighting.getNightFactor(),
+      lighting,
       hunterSprites,
       emoteImages,
       viewport

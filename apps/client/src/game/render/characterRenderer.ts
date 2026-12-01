@@ -31,6 +31,8 @@ export interface RenderableCharacter {
   fadeKey?: string;
   /** Opacité du sprite (1 = opaque), calculée par applyProximityFade */
   alpha?: number;
+  /** Pas d'ombre projetée (propriété Tiled "ombre" = false sur l'objet ou sur son image) */
+  noShadow?: boolean;
 }
 
 /**
@@ -105,7 +107,8 @@ export function collectCharacters(state: GameState, hunterAnimator?: HunterAnima
       bodyColor: '#a855f7',
       glowColor: '#7c3aed',
       fadeKey: `decor:${decor.id}`,
-      label: `Décor : ${prop.displayName}`
+      label: `Décor : ${prop.displayName}`,
+      noShadow: decor.noShadow
     });
   });
 

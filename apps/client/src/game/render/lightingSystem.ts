@@ -49,7 +49,30 @@ export const NIGHT_DURATION_SEC = 90;
 export const CYCLE_DURATION_SEC = DAY_DURATION_SEC + NIGHT_DURATION_SEC; // 180s
 export const TRANSITION_SEC = 15;
 
-const RAY_COUNT = 96;
+/**
+ * Rayons lancés par source. Les zones éclairées sont calculées UNE fois au chargement de la carte
+ * (les murs ne bougent pas) : on peut donc en lancer beaucoup, ce qui supprime les dents de scie.
+ */
+const RAY_COUNT = 720;
+/** Portée de la zone dans laquelle un faisceau de fenêtre peut s'étendre (longueur max x évasement) */
+const BEAM_REACH = 150;
+/**
+ * Résolution des cartes de lumière précalculées (texels par pixel de carte). Agrandies avec lissage,
+ * elles donnent la même dispersion douce que l'ancien ctx.filter = 'blur(5px)', qui n'existe pas
+ * sur tous les navigateurs (Safari) et coûtait cher à chaque image.
+ */
+const BAKE_SCALE = 0.5;
+/** Les cartes stockent la moitié de la lumière et sont appliquées deux fois : des lampes qui se chevauchent ne saturent pas */
+const BAKE_GAIN = 0.5;
+/**
+ * Rayon du flou de pénombre, en texels des cartes précalculées (1 texel = 2 px de carte), par passe.
+ * 3 passes de flou en boîte ~ flou gaussien : transition d'environ ±10 px de carte entre ombre et lumière,
+ * moins que l'épaisseur d'un mur (la lumière ne passe pas dans la pièce voisine).
+ */
+const PENUMBRA_RADIUS = 2;
+const PENUMBRA_PASSES = 3;
+/** Hauteur maximale de façade éclairée au-dessus du sol (en cases), si la carte n'a pas de calque "above" */
+const FACADE_TILES = 2.5;
 
 const AMBIENT_STOPS: Array<{ at: number; color: RgbColor }> = [
     { at: 0.0, color: { r: 195, g: 198, b: 205 } }, // Plein jour
@@ -93,6 +116,41 @@ export function computeAmbientColor(nightFactor: number): RgbColor {
         }
     }
     return AMBIENT_STOPS[AMBIENT_STOPS.length - 1].color;
+}
+
+/**
+ * Force d'une source selon l'heure. Une seule définition, utilisée pour la lumière ET pour les
+ * ombres des objets : une ombre n'apparaît que si la lumière qui la projette se voit.
+ */
+export function getLightStrength(src: LightSource, nightFactor: number): number {
+    return src.kind === 'window'
+        ? src.intensity * (1 - nightFactor)
+        : src.intensity * (0.10 + 0.90 * nightFactor);
+}
+
+/** Générateur pseudo-aléatoire à graine fixe (mulberry32) : même poussière à chaque partie, sans Math.random */
+function seededRandom(seed: number): () => number {
+    let a = seed >>> 0;
+    return () => {
+        a = (a + 0x6D2B79F5) >>> 0;
+        let t = a;
+        t = Math.imul(t ^ (t >>> 15), t | 1);
+        t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+}
+
+/** Le point (px, py) est-il dans le polygone (sommets à plat [x0, y0, x1, y1, ...]) ? */
+export function isPointInPolygon(points: number[], px: number, py: number): boolean {
+    let inside = false;
+    for (let i = 0, j = points.length - 2; i < points.length; j = i, i += 2) {
+        const xi = points[i];
+        const yi = points[i + 1];
+        const xj = points[j];
+        const yj = points[j + 1];
+        if ((yi > py) !== (yj > py) && px < ((xj - xi) * (py - yi)) / (yj - yi) + xi) inside = !inside;
+    }
+    return inside;
 }
 
 function detectWindowDir(src: LightSource, grid: LightWallGrid | null): WindowDir {
@@ -146,7 +204,12 @@ function computeSunBeamParams(elapsedSec: number, nightFactor: number): {
     return { visibility, lengthPx, spreadFactor, color };
 }
 
-/** Si la source est posée sur un mur, décale l'origine du raycast juste devant dans le sol libre */
+/**
+ * Si la source est posée sur un mur, décale l'origine du raycast dans la case libre la plus proche.
+ * Le sud passe d'abord (jusqu'à 3 cases : les lampes sont accrochées sur la façade des murs nord,
+ * haute de 2 à 3 cases), puis les côtés et le nord. Avant, seules 2 cases au sud étaient testées :
+ * une lampe au-dessus d'un mur épais gardait son origine DANS le mur et éclairait n'importe comment.
+ */
 function getSafeRayOrigin(src: LightSource, grid: LightWallGrid): { x: number; y: number } {
     const col = Math.floor(src.x / grid.tileW);
     const row = Math.floor(src.y / grid.tileH);
@@ -155,14 +218,20 @@ function getSafeRayOrigin(src: LightSource, grid: LightWallGrid): { x: number; y
 
     if (!isSolid(col, row)) return { x: src.x, y: src.y };
 
-    // Priorité au sud (devant le mur nord), puis côtés
-    const offsets: Array<[number, number]> = [[0, 1], [0, 2], [1, 0], [-1, 0], [0, -1]];
-    for (const [dc, dr] of offsets) {
-        if (!isSolid(col + dc, row + dr)) {
-            return {
-                x: (col + dc + 0.5) * grid.tileW,
-                y: (row + dr + 0.5) * grid.tileH
-            };
+    const free = (dc: number, dr: number) => ({
+        x: (col + dc + 0.5) * grid.tileW,
+        y: (row + dr + 0.5) * grid.tileH
+    });
+    for (let d = 1; d <= 3; d++) {
+        if (isSolid(col, row + d)) continue;
+        // Un peu plus loin du mur si la case suivante est libre : un petit obstacle collé au mur
+        // (une case de collision devant la façade) ne projette plus un grand cône d'ombre
+        return { x: (col + 0.5) * grid.tileW, y: (row + d + (isSolid(col, row + d + 1) ? 0.5 : 1)) * grid.tileH };
+    }
+    const offsets: Array<[number, number]> = [[1, 0], [-1, 0], [0, -1], [1, 1], [-1, 1]];
+    for (let d = 1; d <= 3; d++) {
+        for (const [dc, dr] of offsets) {
+            if (!isSolid(col + dc * d, row + dr * d)) return free(dc * d, dr * d);
         }
     }
     return { x: src.x, y: src.y };
@@ -214,6 +283,45 @@ function intersectRayBox(
 }
 
 /** Raycasting DDA exact sur la grille de murs */
+/**
+ * Hauteur (px) de la façade dont le bas est la case (c, r) : mur ici, sol libre juste en dessous.
+ * 0 si ce n'est pas un bas de façade.
+ */
+function facadeHeight(grid: LightWallGrid, c: number, r: number): number {
+    const isSolid = (cc: number, rr: number) =>
+        cc < 0 || rr < 0 || cc >= grid.width || rr >= grid.height || grid.solid[rr * grid.width + cc] === 1;
+    if (!isSolid(c, r) || isSolid(c, r + 1)) return 0;
+    // Case de mur qui dépasse sous la façade voisine (petit décrochement) : sa façade monte d'autant,
+    // pour finir à la même hauteur que ses voisines
+    let extra = 0;
+    for (const nc of [c - 1, c + 1]) {
+        for (let k = 1; k <= 2; k++) {
+            if (isSolid(nc, r - k) && !isSolid(nc, r - k + 1)) { extra = Math.max(extra, k); break; }
+        }
+    }
+    const maxTiles = FACADE_TILES + extra;
+    let solidAbove = 1;
+    while (solidAbove < Math.ceil(maxTiles) && isSolid(c, r - solidAbove)) solidAbove++;
+    return Math.min(maxTiles, solidAbove) * grid.tileH;
+}
+
+/** Cases de mur qui font partie d'une façade (vue de face), par grille */
+const facadeMasks = new WeakMap<LightWallGrid, Uint8Array>();
+
+function getFacadeMask(grid: LightWallGrid): Uint8Array {
+    let mask = facadeMasks.get(grid);
+    if (mask) return mask;
+    mask = new Uint8Array(grid.width * grid.height);
+    for (let r = 0; r < grid.height; r++) {
+        for (let c = 0; c < grid.width; c++) {
+            const h = facadeHeight(grid, c, r);
+            for (let k = 0; k < Math.ceil(h / grid.tileH) && r - k >= 0; k++) mask[(r - k) * grid.width + c] = 1;
+        }
+    }
+    facadeMasks.set(grid, mask);
+    return mask;
+}
+
 function castRay(
     ox: number,
     oy: number,
@@ -263,6 +371,7 @@ function castRay(
     let dist = 0;
     let inNorthFacade = false;
     let facadeMaxDist = limit;
+    const facade = getFacadeMask(grid);
 
     while (dist < limit) {
         let hitVerticalSide = false;
@@ -283,32 +392,251 @@ function castRay(
         const isSolid = grid.solid[mapY * grid.width + mapX] === 1;
 
         if (inNorthFacade) {
-            // Dès qu'on sort du mur nord (autre pièce derrière) ou qu'on atteint la hauteur max de façade -> stop net
-            if (!isSolid || dist >= facadeMaxDist) return dist;
+            // Fin de la façade : on sort du mur, on atteint le dessus du mur ou la hauteur maximale
+            // -> stop net au bord d'une case, à la même hauteur pour tous les rayons
+            if (!isSolid || facade[mapY * grid.width + mapX] !== 1 || dist >= facadeMaxDist) return dist;
             continue;
         }
 
         if (isSolid) {
-            // Si le rayon monte et frappe le bas d'un mur nord, on laisse éclairer toute sa façade (jusqu'à 2.5 tuiles)
-            if (!hitVerticalSide && sin < -0.15) {
+            // Le rayon monte et frappe le bas d'un mur nord : il éclaire la façade au-dessus
+            if (!hitVerticalSide && sin < -0.15 && facade[mapY * grid.width + mapX] === 1) {
                 inNorthFacade = true;
-                facadeMaxDist = Math.min(limit, dist + grid.tileH * 2.5);
+                // Hauteur mesurée à la verticale (et non le long du rayon) : bord haut droit
+                facadeMaxDist = Math.min(limit, dist + (grid.tileH * FACADE_TILES) / -sin);
                 continue;
             }
-            return Math.min(limit, dist + 14);
+            // La lumière mord sur le bord du mur : une demi-case, pour qu'un mur fin éclairé des deux
+            // côtés le soit entièrement (avant : 14 px, il restait une bande sombre au milieu)
+            return Math.min(limit, dist + grid.tileW / 2 + 2);
         }
     }
     return limit;
+}
+
+/** Retire les sommets presque alignés (moins de sommets à dessiner, forme identique au quart de pixel près) */
+function simplifyPolygon(points: number[]): number[] {
+    const n = points.length / 2;
+    if (n < 4) return points;
+    const out: number[] = [points[0], points[1]];
+    for (let i = 1; i < n; i++) {
+        const ax = out[out.length - 2];
+        const ay = out[out.length - 1];
+        const bx = points[i * 2];
+        const by = points[i * 2 + 1];
+        const c = ((i + 1) % n) * 2;
+        const cx = points[c];
+        const cy = points[c + 1];
+        // Écart du point au segment (dernier sommet gardé -> point suivant) : jamais plus de 0.25 px
+        const len = Math.hypot(cx - ax, cy - ay);
+        const deviation = len > 0 ? Math.abs((bx - ax) * (cy - ay) - (by - ay) * (cx - ax)) / len : 0;
+        if (len > 0 && deviation < 0.25) continue;
+        out.push(bx, by);
+    }
+    return out.length >= 6 ? out : points;
+}
+
+/**
+ * Zone éclairée d'une source, en coordonnées de la carte (sommets à plat).
+ * Même règle que le rendu d'origine (raycast sur la grille, façade nord éclairée, anti_light),
+ * mais calculée une seule fois et avec beaucoup plus de rayons.
+ */
+function computeLightPolygon(
+    ox: number,
+    oy: number,
+    radius: number,
+    grid: LightWallGrid | null,
+    blockers: LightBlocker[]
+): number[] {
+    const nearBlockers = blockers.filter(b =>
+        b.x <= ox + radius && b.x + b.width >= ox - radius &&
+        b.y <= oy + radius && b.y + b.height >= oy - radius
+    );
+    const points: number[] = [];
+    for (let i = 0; i < RAY_COUNT; i++) {
+        const angle = (i / RAY_COUNT) * Math.PI * 2;
+        const cos = Math.cos(angle);
+        const sin = Math.sin(angle);
+        const dist = castRay(ox, oy, cos, sin, radius, grid, nearBlockers);
+        points.push(ox + cos * dist, oy + sin * dist);
+    }
+    return simplifyPolygon(points);
+}
+
+function traceWorldPolygon(
+    ctx: CanvasRenderingContext2D,
+    points: number[],
+    view: CameraView,
+    halfW: number,
+    halfH: number,
+    scale: number
+): void {
+    for (let i = 0; i < points.length; i += 2) {
+        const x = ((points[i] - view.camX) * view.zoom + halfW) * scale;
+        const y = ((points[i + 1] - view.camY) * view.zoom + halfH) * scale;
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+    }
+    ctx.closePath();
+}
+
+
+/** Carte de lumière lue en mémoire (pixels RVBA), retouchée en JavaScript puis renvoyée au canvas */
+interface LightPixels {
+    data: Uint8ClampedArray;
+    width: number;
+    height: number;
+}
+
+function fillBlack(px: LightPixels, x0: number, y0: number, x1: number, y1: number): void {
+    const xa = Math.max(0, Math.round(x0));
+    const xb = Math.min(px.width, Math.round(x1));
+    const ya = Math.max(0, Math.round(y0));
+    const yb = Math.min(px.height, Math.round(y1));
+    for (let y = ya; y < yb; y++) {
+        for (let x = xa; x < xb; x++) {
+            const i = (y * px.width + x) * 4;
+            px.data[i] = 0;
+            px.data[i + 1] = 0;
+            px.data[i + 2] = 0;
+        }
+    }
+}
+
+/** Colonnes [x0, x1[ des lignes [y0, y1[ : au moins la lumière de la ligne `sourceY` (comme "lighten") */
+function liftFromRow(px: LightPixels, x0: number, x1: number, y0: number, y1: number, sourceY: number): void {
+    const { data, width } = px;
+    const xb = Math.min(width, x1);
+    for (let y = Math.max(0, y0); y < Math.min(px.height, y1); y++) {
+        for (let x = Math.max(0, x0); x < xb; x++) {
+            const d = (y * width + x) * 4;
+            const s = (sourceY * width + x) * 4;
+            if (data[s] > data[d]) data[d] = data[s];
+            if (data[s + 1] > data[d + 1]) data[d + 1] = data[s + 1];
+            if (data[s + 2] > data[d + 2]) data[d + 2] = data[s + 2];
+        }
+    }
+}
+
+/**
+ * Façades des murs nord (vue de 3/4 : ce sont des murs verticaux vus de face). Chaque colonne de
+ * façade reçoit la lumière du sol juste devant elle, sur toute sa hauteur. Avant, la façade était
+ * éclairée par les rayons qui la touchaient : le moindre obstacle devant découpait des triangles
+ * sombres sur le mur, et le haut de la façade finissait en dents de scie.
+ * Elle garde aussi la lumière reçue directement (halo autour des lampes) : on prend le maximum.
+ */
+function litFacades(px: LightPixels, grid: LightWallGrid): void {
+    const isSolid = (c: number, r: number) =>
+        c < 0 || r < 0 || c >= grid.width || r >= grid.height || grid.solid[r * grid.width + c] === 1;
+    const texel = BAKE_SCALE;
+    for (let r = 0; r < grid.height - 1; r++) {
+        for (let c = 0; c < grid.width; c++) {
+            // Bas de façade : mur ici, sol libre juste en dessous
+            const height = facadeHeight(grid, c, r);
+            if (height <= 0) continue;
+            const floorY = (r + 1) * grid.tileH;
+            const sx = Math.floor(c * grid.tileW * texel);
+            const ex = sx + Math.ceil(grid.tileW * texel);
+            const dy = Math.floor((floorY - height) * texel);
+            // Lumière du sol collé au mur...
+            const near = Math.min(px.height - 1, Math.floor((floorY + 1) * texel));
+            liftFromRow(px, sx, ex, dy, Math.ceil(floorY * texel), near);
+            if (!isSolid(c, r + 2)) {
+                // ... et une case plus loin : la rangée collée au mur peut être dans l'ombre d'un petit
+                // obstacle ; couvre aussi cette rangée (bas de la façade, plinthe)
+                const far = Math.min(px.height - 1, Math.floor((floorY + grid.tileH) * texel));
+                liftFromRow(px, sx, ex, dy, far, far);
+            }
+        }
+    }
+}
+
+/**
+ * Dessus des murs (cases de mur qui ne sont pas une façade) : pas de lumière des lampes. Avant, les
+ * rayons qui grimpaient sur les façades débordaient sur le dessus des murs en dents de scie, et les
+ * murs fins entre deux pièces étaient à moitié éclairés.
+ */
+function clearWallTops(px: LightPixels, grid: LightWallGrid): void {
+    const facade = getFacadeMask(grid);
+    const tw = grid.tileW * BAKE_SCALE;
+    const th = grid.tileH * BAKE_SCALE;
+    for (let r = 0; r < grid.height; r++) {
+        let start = -1;
+        for (let c = 0; c <= grid.width; c++) {
+            const i = r * grid.width + c;
+            const top = c < grid.width && grid.solid[i] === 1 && facade[i] !== 1;
+            if (top && start === -1) start = c;
+            else if (!top && start !== -1) {
+                fillBlack(px, start * tw, r * th, c * tw, (r + 1) * th);
+                start = -1;
+            }
+            // Au-dessus de la hauteur de façade (moitié haute de la dernière case) : rien non plus
+            const h = c < grid.width ? facadeHeight(grid, c, r) : 0;
+            if (h > 0) {
+                const floorY = (r + 1) * grid.tileH;
+                const topTiles = Math.ceil(h / grid.tileH);
+                fillBlack(px, c * tw, (floorY - topTiles * grid.tileH) * BAKE_SCALE, (c + 1) * tw, (floorY - h) * BAKE_SCALE);
+            }
+        }
+    }
+}
+
+/** Flou en boîte séparable (somme glissante), sur un canal d'un tableau RVBA, aller-retour via tmp */
+function boxBlurChannel(data: Uint8ClampedArray, tmp: Float32Array, w: number, h: number, ch: number, radius: number): void {
+    const size = radius * 2 + 1;
+    // Horizontal : data -> tmp
+    for (let y = 0; y < h; y++) {
+        const row = y * w;
+        let sum = 0;
+        for (let k = -radius; k <= radius; k++) sum += data[(row + Math.min(w - 1, Math.max(0, k))) * 4 + ch];
+        for (let x = 0; x < w; x++) {
+            tmp[row + x] = sum / size;
+            const add = Math.min(w - 1, x + radius + 1);
+            const sub = Math.max(0, x - radius);
+            sum += data[(row + add) * 4 + ch] - data[(row + sub) * 4 + ch];
+        }
+    }
+    // Vertical : tmp -> data
+    for (let x = 0; x < w; x++) {
+        let sum = 0;
+        for (let k = -radius; k <= radius; k++) sum += tmp[Math.min(h - 1, Math.max(0, k)) * w + x];
+        for (let y = 0; y < h; y++) {
+            data[(y * w + x) * 4 + ch] = sum / size;
+            const add = Math.min(h - 1, y + radius + 1);
+            const sub = Math.max(0, y - radius);
+            sum += tmp[add * w + x] - tmp[sub * w + x];
+        }
+    }
+}
+
+/**
+ * Adoucit toute la carte de lumière (pénombre). Fait en JavaScript, une seule fois au chargement :
+ * fonctionne partout (ctx.filter n'existe pas sur Safari) et ne coûte rien pendant la partie.
+ */
+function softenLightMap(px: LightPixels): void {
+    const tmp = new Float32Array(px.width * px.height);
+    for (let ch = 0; ch < 3; ch++) {
+        for (let pass = 0; pass < PENUMBRA_PASSES; pass++) boxBlurChannel(px.data, tmp, px.width, px.height, ch, PENUMBRA_RADIUS);
+    }
 }
 
 export class LightingSystem {
     private readonly offscreen: HTMLCanvasElement;
     private readonly offCtx: CanvasRenderingContext2D;
     private readonly resolutionScale = 0.5;
+    /**
+     * Lumière des lampes et des fenêtres, dessinée UNE fois pour toute la carte (les sources ne bougent
+     * pas). À chaque image, on ne fait que recopier la partie visible avec la force du moment.
+     */
+    private lampMap: HTMLCanvasElement | null = null;
+    private windowMap: HTMLCanvasElement | null = null;
+    /** Zones éclairées précalculées, par source */
+    private polygons = new Map<LightSource, number[]>();
+    /** Zone que chaque faisceau de fenêtre peut atteindre (murs pris en compte) */
+    private beamClips: number[][] = [];
 
     private sources: LightSource[] = [];
     private wallGrid: LightWallGrid | null = null;
-    private blockers: LightBlocker[] = [];
     private windowBeams: WindowBeam[] = [];
     private beamDust: BeamDustMote[] = [];
     private dustTime = 0;
@@ -326,6 +654,56 @@ export class LightingSystem {
         this.offCtx = ctx;
     }
 
+    /** Dessine, pour toute la carte, la lumière des sources d'un type (force maximale x BAKE_GAIN) */
+    private bakeMap(kind: LightSource['kind'], width: number, height: number): HTMLCanvasElement | null {
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.max(1, Math.ceil(width * BAKE_SCALE));
+        canvas.height = Math.max(1, Math.ceil(height * BAKE_SCALE));
+        const bctx = canvas.getContext('2d');
+        if (!bctx) return null;
+        bctx.fillStyle = '#000';
+        bctx.fillRect(0, 0, canvas.width, canvas.height);
+        bctx.globalCompositeOperation = 'lighter';
+        bctx.scale(BAKE_SCALE, BAKE_SCALE);
+
+        for (const src of this.sources) {
+            if (src.kind !== kind) continue;
+            const polygon = this.polygons.get(src);
+            const k = Math.min(1, src.intensity) * BAKE_GAIN;
+            const { r, g, b } = src.color;
+            bctx.beginPath();
+            if (polygon) {
+                for (let i = 0; i < polygon.length; i += 2) {
+                    if (i === 0) bctx.moveTo(polygon[i], polygon[i + 1]);
+                    else bctx.lineTo(polygon[i], polygon[i + 1]);
+                }
+                bctx.closePath();
+            } else {
+                bctx.arc(src.x, src.y, src.radius, 0, Math.PI * 2);
+            }
+            // Même dégradé que le rendu d'origine
+            const grad = bctx.createRadialGradient(src.x, src.y, src.radius * 0.06, src.x, src.y, src.radius);
+            grad.addColorStop(0, `rgba(${r}, ${g}, ${b}, ${k.toFixed(3)})`);
+            grad.addColorStop(0.55, `rgba(${r}, ${g}, ${b}, ${(k * 0.42).toFixed(3)})`);
+            grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+            bctx.fillStyle = grad;
+            bctx.fill();
+        }
+        // Retouches en mémoire, en une seule lecture / écriture du canvas (dessiner sur un canvas
+        // relu par getImageData devient très lent dans Chrome) :
+        //  1. pénombre : bords des ombres adoucis une fois pour toutes (au lieu d'un flou à chaque image)
+        //  2. dessus des murs sans lumière, 3. façades éclairées comme le sol devant elles
+        const image = bctx.getImageData(0, 0, canvas.width, canvas.height);
+        const px: LightPixels = { data: image.data, width: canvas.width, height: canvas.height };
+        softenLightMap(px);
+        if (this.wallGrid) {
+            clearWallTops(px, this.wallGrid);
+            litFacades(px, this.wallGrid);
+        }
+        bctx.putImageData(image, 0, 0);
+        return canvas;
+    }
+
     public setMapLighting(
         sources: LightSource[],
         wallGrid: LightWallGrid | null,
@@ -333,9 +711,20 @@ export class LightingSystem {
     ): void {
         this.sources = sources;
         this.wallGrid = wallGrid;
-        this.blockers = blockers;
         this.windowBeams = [];
         this.beamDust = [];
+        this.beamClips = [];
+        this.polygons = new Map();
+        const random = seededRandom(0x5EED);
+        const t0 = performance.now();
+
+        for (const src of sources) {
+            const origin = wallGrid ? getSafeRayOrigin(src, wallGrid) : { x: src.x, y: src.y };
+            // Le dégradé est centré sur la lampe, la zone sur l'origine décalée : on agrandit la zone
+            // du décalage pour qu'elle ne coupe jamais le dégradé (sinon : bosses et dents de scie nettes)
+            const reach = src.radius + Math.hypot(origin.x - src.x, origin.y - src.y);
+            this.polygons.set(src, computeLightPolygon(origin.x, origin.y, reach, wallGrid, blockers));
+        }
 
         for (const src of sources) {
             if (src.kind !== 'window') continue;
@@ -356,19 +745,36 @@ export class LightingSystem {
 
             const beamIndex = this.windowBeams.length;
             this.windowBeams.push({ src, ox, oy, dx, dy, px, py, baseWidth: Math.max(20, baseWidth) });
+            const origin = wallGrid ? getSafeRayOrigin(src, wallGrid) : { x: ox, y: oy };
+            this.beamClips.push(computeLightPolygon(origin.x, origin.y, BEAM_REACH, wallGrid, blockers));
 
             for (let i = 0; i < 6; i++) {
                 this.beamDust.push({
                     beamIndex,
-                    u: 0.08 + Math.random() * 0.84,
-                    v: (Math.random() - 0.5) * 0.85,
-                    speedU: 0.03 + Math.random() * 0.04,
-                    speedV: (Math.random() - 0.5) * 0.08,
-                    size: 1.0 + Math.random() * 1.2,
-                    phase: Math.random() * Math.PI * 2
+                    u: 0.08 + random() * 0.84,
+                    v: (random() - 0.5) * 0.85,
+                    speedU: 0.03 + random() * 0.04,
+                    speedV: (random() - 0.5) * 0.08,
+                    size: 1.0 + random() * 1.2,
+                    phase: random() * Math.PI * 2
                 });
             }
         }
+        if (wallGrid) {
+            const mapW = wallGrid.width * wallGrid.tileW;
+            const mapH = wallGrid.height * wallGrid.tileH;
+            this.lampMap = this.bakeMap('lamp', mapW, mapH);
+            this.windowMap = this.bakeMap('window', mapW, mapH);
+        } else {
+            this.lampMap = null;
+            this.windowMap = null;
+        }
+        console.log(`[LIGHTING] Éclairage précalculé en ${(performance.now() - t0).toFixed(0)} ms (${sources.length} sources, ${blockers.length} anti_light)`);
+    }
+
+    /** Zone éclairée d'une source (coordonnées de la carte), pour les ombres des objets */
+    public getLightPolygon(src: LightSource): number[] | undefined {
+        return this.polygons.get(src);
     }
 
     public getSources(): LightSource[] {
@@ -439,7 +845,7 @@ export class LightingSystem {
             m.v += (m.speedV + Math.sin(this.dustTime * 1.5 + m.phase) * 0.04) * dtSec;
             if (m.u > 0.95) {
                 m.u = 0.05;
-                m.v = (Math.random() - 0.5) * 0.8;
+                m.v = -m.v * 0.8; // Repart de l'autre côté du faisceau, sans Math.random
             }
             if (m.v > 0.48) m.v = -0.48;
             if (m.v < -0.48) m.v = 0.48;
@@ -469,88 +875,57 @@ export class LightingSystem {
         this.offCtx.fillStyle = `rgb(${ambient.r}, ${ambient.g}, ${ambient.b})`;
         this.offCtx.fillRect(0, 0, targetW, targetH);
 
-        // 2. Halos des sources lumineuses visibles (avec découpe par les murs)
-        const scale = this.resolutionScale;
+        // 2. Lampes et fenêtres : copie de la partie visible des cartes précalculées, avec la force
+        //    du moment (même calcul qu'avant : intensité x getLightStrength)
         const halfW = screenWidth / 2;
         const halfH = screenHeight / 2;
-        const visibleLights: Array<{ sx: number; sy: number; sr: number; src: LightSource; strength: number }> = [];
+        const viewX = view.camX - halfW / view.zoom;
+        const viewY = view.camY - halfH / view.zoom;
+        const viewW = screenWidth / view.zoom;
+        const viewH = screenHeight / view.zoom;
 
         this.offCtx.globalCompositeOperation = 'lighter';
+        this.offCtx.imageSmoothingEnabled = true;
+        const layers: Array<[HTMLCanvasElement | null, number]> = [
+            [this.lampMap, 0.10 + 0.90 * nightFactor],
+            [this.windowMap, 1 - nightFactor]
+        ];
+        for (const [map, factor] of layers) {
+            if (!map || factor <= 0.01) continue;
+            this.offCtx.globalAlpha = Math.min(1, factor);
+            for (let pass = 0; pass < 1 / BAKE_GAIN; pass++) {
+                this.offCtx.drawImage(
+                    map,
+                    viewX * BAKE_SCALE, viewY * BAKE_SCALE, viewW * BAKE_SCALE, viewH * BAKE_SCALE,
+                    0, 0, targetW, targetH
+                );
+            }
+        }
+        this.offCtx.globalAlpha = 1;
 
+        // Sources visibles, pour l'éclat (bloom) ci-dessous
+        const visibleLights: Array<{ sx: number; sy: number; sr: number; src: LightSource; strength: number }> = [];
         for (const src of this.sources) {
-            const strength = src.kind === 'window'
-                ? src.intensity * (1 - nightFactor)
-                : src.intensity * (0.10 + 0.90 * nightFactor);
-
+            const strength = getLightStrength(src, nightFactor);
             if (strength <= 0.02) continue;
-
             const screenX = (src.x - view.camX) * view.zoom + halfW;
             const screenY = (src.y - view.camY) * view.zoom + halfH;
             const screenR = src.radius * view.zoom;
-
-            // Ignore les sources hors écran
             if (
                 screenX + screenR < 0 || screenX - screenR > screenWidth ||
                 screenY + screenR < 0 || screenY - screenR > screenHeight
             ) {
                 continue;
             }
-
             visibleLights.push({ sx: screenX, sy: screenY, sr: screenR, src, strength });
-
-            const lx = screenX * scale;
-            const ly = screenY * scale;
-            const lr = screenR * scale;
-            const { r, g, b } = src.color;
-
-            this.offCtx.save();
-            this.offCtx.beginPath();
-
-            if (this.wallGrid || this.blockers.length > 0) {
-                const origin = this.wallGrid ? getSafeRayOrigin(src, this.wallGrid) : { x: src.x, y: src.y };
-                const rx = ((origin.x - view.camX) * view.zoom + halfW) * scale;
-                const ry = ((origin.y - view.camY) * view.zoom + halfH) * scale;
-
-                // Ne teste que les anti_light dans le rayon de cette lampe
-                const nearBlockers = this.blockers.filter(b =>
-                    b.x <= origin.x + src.radius &&
-                    b.x + b.width >= origin.x - src.radius &&
-                    b.y <= origin.y + src.radius &&
-                    b.y + b.height >= origin.y - src.radius
-                );
-
-                for (let i = 0; i < RAY_COUNT; i++) {
-                    const angle = (i / RAY_COUNT) * Math.PI * 2;
-                    const cos = Math.cos(angle);
-                    const sin = Math.sin(angle);
-                    const dist = castRay(origin.x, origin.y, cos, sin, src.radius, this.wallGrid, nearBlockers);
-                    const px = rx + cos * dist * view.zoom * scale;
-                    const py = ry + sin * dist * view.zoom * scale;
-                    if (i === 0) this.offCtx.moveTo(px, py);
-                    else this.offCtx.lineTo(px, py);
-                }
-                this.offCtx.closePath();
-            } else {
-                this.offCtx.arc(lx, ly, lr, 0, Math.PI * 2);
-            }
-
-            const grad = this.offCtx.createRadialGradient(lx, ly, lr * 0.06, lx, ly, lr);
-            grad.addColorStop(0, `rgba(${r}, ${g}, ${b}, ${strength.toFixed(3)})`);
-            grad.addColorStop(0.55, `rgba(${r}, ${g}, ${b}, ${(strength * 0.42).toFixed(3)})`);
-            grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
-
-            this.offCtx.fillStyle = grad;
-            this.offCtx.fill();
-            this.offCtx.restore();
         }
 
         // 3. Application de la lightmap en multiply (lissage = dispersion douce)
         ctx.save();
         ctx.globalCompositeOperation = 'multiply';
         ctx.imageSmoothingEnabled = true;
-        ctx.filter = 'blur(5px)';
+        ctx.imageSmoothingQuality = 'high';
         ctx.drawImage(this.offscreen, 0, 0, screenWidth, screenHeight);
-        ctx.filter = 'none';
 
         // 4. Léger bloom atmosphérique (éclat des lampes la nuit / fenêtres le jour)
         ctx.globalCompositeOperation = 'screen';
@@ -610,6 +985,14 @@ export class LightingSystem {
                 grad.addColorStop(0.65, `rgba(${r}, ${g}, ${b}, ${(beamAlpha * 0.45).toFixed(3)})`);
                 grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
 
+                // Le faisceau s'arrête sur les murs et les anti_light (il ne traverse plus les cloisons)
+                ctx.save();
+                const clip = this.beamClips[bi];
+                if (clip) {
+                    ctx.beginPath();
+                    traceWorldPolygon(ctx, clip, view, halfW, halfH, 1);
+                    ctx.clip();
+                }
                 ctx.fillStyle = grad;
                 ctx.beginPath();
                 ctx.moveTo(p1x, p1y);
@@ -618,35 +1001,67 @@ export class LightingSystem {
                 ctx.lineTo(p4x, p4y);
                 ctx.closePath();
                 ctx.fill();
-            }
-
-            // Grains de poussière dorés strictement contenus dans chaque trapèze
-            ctx.globalCompositeOperation = 'lighter';
-            for (const m of this.beamDust) {
-                const beam = this.windowBeams[m.beamIndex];
-                if (!beam) continue;
-
-                const halfWAtU = beam.baseWidth * 0.5 * (1 + (sun.spreadFactor - 1) * m.u);
-                const worldX = beam.ox + beam.dx * (sun.lengthPx * m.u) + beam.px * (m.v * 2 * halfWAtU);
-                const worldY = beam.oy + beam.dy * (sun.lengthPx * m.u) + beam.py * (m.v * 2 * halfWAtU);
-
-                const sx = (worldX - view.camX) * view.zoom + halfW;
-                const sy = (worldY - view.camY) * view.zoom + halfH;
-                if (sx < -10 || sx > screenWidth + 10 || sy < -10 || sy > screenHeight + 10) continue;
-
-                const edgeFade = Math.sin(m.u * Math.PI); // Fondu doux aux extrémités du faisceau
-                const twinkle = 0.5 + 0.5 * Math.sin(this.dustTime * 2.6 + m.phase);
-                const alpha = sun.visibility * edgeFade * twinkle * 0.55;
-                if (alpha <= 0.02) continue;
-
-                const dotR = Math.max(1, m.size * view.zoom * 0.5);
-                ctx.fillStyle = `rgba(${r}, ${g}, ${b}, ${alpha.toFixed(3)})`;
-                ctx.beginPath();
-                ctx.arc(sx, sy, dotR, 0, Math.PI * 2);
-                ctx.fill();
+                ctx.restore();
             }
         }
 
+        ctx.restore();
+    }
+
+    /**
+     * Grains de poussière dans les faisceaux. À appeler en coordonnées de la carte, après le décor
+     * posé au sol et AVANT les objets : la poussière ne passe plus devant les meubles ni les joueurs,
+     * et reste dans la zone que le faisceau atteint (pas à travers les murs).
+     */
+    public drawBeamDust(ctx: CanvasRenderingContext2D, view: CameraView, screenWidth: number, screenHeight: number): void {
+        if (!this.enabled || this.beamDust.length === 0) return;
+        const nightFactor = this.getNightFactor();
+        const sun = computeSunBeamParams(this.elapsedSec, nightFactor);
+        if (sun.visibility <= 0.02) return;
+
+        const { r, g, b } = sun.color;
+        const halfW = screenWidth / 2 / view.zoom + BEAM_REACH;
+        const halfH = screenHeight / 2 / view.zoom + BEAM_REACH;
+
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        let clipped = -1;
+        for (const m of this.beamDust) {
+            const beam = this.windowBeams[m.beamIndex];
+            if (!beam) continue;
+            if (Math.abs(beam.ox - view.camX) > halfW || Math.abs(beam.oy - view.camY) > halfH) continue;
+
+            const edgeFade = Math.sin(m.u * Math.PI); // Fondu doux aux extrémités du faisceau
+            const twinkle = 0.5 + 0.5 * Math.sin(this.dustTime * 2.6 + m.phase);
+            const alpha = sun.visibility * edgeFade * twinkle * 0.55;
+            if (alpha <= 0.02) continue;
+
+            if (clipped !== m.beamIndex) {
+                if (clipped !== -1) ctx.restore();
+                ctx.save();
+                const clip = this.beamClips[m.beamIndex];
+                if (clip) {
+                    ctx.beginPath();
+                    for (let i = 0; i < clip.length; i += 2) {
+                        if (i === 0) ctx.moveTo(clip[i], clip[i + 1]);
+                        else ctx.lineTo(clip[i], clip[i + 1]);
+                    }
+                    ctx.closePath();
+                    ctx.clip();
+                }
+                clipped = m.beamIndex;
+            }
+
+            const halfWAtU = beam.baseWidth * 0.5 * (1 + (sun.spreadFactor - 1) * m.u);
+            const worldX = beam.ox + beam.dx * (sun.lengthPx * m.u) + beam.px * (m.v * 2 * halfWAtU);
+            const worldY = beam.oy + beam.dy * (sun.lengthPx * m.u) + beam.py * (m.v * 2 * halfWAtU);
+
+            ctx.fillStyle = `rgba(${r}, ${g}, ${b}, ${alpha.toFixed(3)})`;
+            ctx.beginPath();
+            ctx.arc(worldX, worldY, Math.max(0.5, m.size * 0.5), 0, Math.PI * 2);
+            ctx.fill();
+        }
+        if (clipped !== -1) ctx.restore();
         ctx.restore();
     }
 }

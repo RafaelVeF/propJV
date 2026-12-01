@@ -108,6 +108,8 @@ export interface PropVariant {
    * Absent : le joueur transformé garde un cercle de rayon hitboxRadius.
    */
   collision?: { x: number; y: number; width: number; height: number };
+  /** Pas d'ombre projetée (propriété "ombre" décochée sur l'image dans Tiled) : objet ET joueur transformé */
+  noShadow?: boolean;
 }
 
 export interface PropDefinition {

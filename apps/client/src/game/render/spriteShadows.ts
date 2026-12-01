@@ -1,6 +1,7 @@
 import { HUNTER_HITBOX_RADIUS, type Rectangle } from '@prop-hunt/shared';
 import type { HunterSprites } from '../assets';
-import type { LightSource, LightWallGrid } from '../map/lightParser';
+import type { LightWallGrid } from '../map/lightParser';
+import { getLightStrength, isPointInPolygon, type LightingSystem } from './lightingSystem';
 import type { RenderableCharacter } from './characterRenderer';
 import { getHunterCurrentFrame } from './hunterAnimation';
 
@@ -29,51 +30,6 @@ function getSilhouette(cacheKey: string, img: HTMLImageElement): HTMLCanvasEleme
     return canvas;
 }
 
-function getSafeShadowOrigin(lx: number, ly: number, grid: LightWallGrid): { x: number; y: number } {
-    const col = Math.floor(lx / grid.tileW);
-    const row = Math.floor(ly / grid.tileH);
-    const isSolid = (c: number, r: number) =>
-        c < 0 || r < 0 || c >= grid.width || r >= grid.height || grid.solid[r * grid.width + c] === 1;
-
-    if (!isSolid(col, row)) return { x: lx, y: ly };
-
-    const offsets: Array<[number, number]> = [[0, 1], [0, 2], [0, 3], [1, 0], [-1, 0], [0, -1]];
-    for (const [dc, dr] of offsets) {
-        if (!isSolid(col + dc, row + dr)) {
-            return {
-                x: (col + dc + 0.5) * grid.tileW,
-                y: (row + dr + 0.5) * grid.tileH
-            };
-        }
-    }
-    return { x: lx, y: ly };
-}
-
-function hasLineOfSight(
-    lx: number,
-    ly: number,
-    tx: number,
-    ty: number,
-    grid: LightWallGrid | null
-): boolean {
-    if (!grid) return true;
-    const origin = getSafeShadowOrigin(lx, ly, grid);
-    const dx = tx - origin.x;
-    const dy = ty - origin.y;
-    const dist = Math.hypot(dx, dy);
-    if (dist < grid.tileW) return true;
-
-    const steps = Math.ceil(dist / 16);
-    for (let i = 1; i < steps; i++) {
-        const t = i / steps;
-        const col = Math.floor((origin.x + dx * t) / grid.tileW);
-        const row = Math.floor((origin.y + dy * t) / grid.tileH);
-        if (col < 0 || row < 0 || col >= grid.width || row >= grid.height) return false;
-        if (grid.solid[row * grid.width + col] === 1) return false;
-    }
-    return true;
-}
-
 /** Restreint le dessin des ombres uniquement aux tuiles de sol libre (jamais sur les murs) */
 function clipToFloorTiles(ctx: CanvasRenderingContext2D, grid: LightWallGrid, viewport?: Rectangle): void {
     const minCol = viewport ? Math.max(0, Math.floor(viewport.x / grid.tileW)) : 0;
@@ -86,7 +42,10 @@ function clipToFloorTiles(ctx: CanvasRenderingContext2D, grid: LightWallGrid, vi
         const y = r * grid.tileH;
         let runStart = -1;
         for (let c = minCol; c <= maxCol + 1; c++) {
-            const isFloor = c <= maxCol && grid.solid[r * grid.width + c] === 0;
+            // Sol libre, sauf la rangée collée sous un mur : c'est le bas de la façade (plinthe),
+            // une ombre posée dessus monterait sur le mur
+            const isFloor = c <= maxCol && grid.solid[r * grid.width + c] === 0
+                && !(r > 0 && grid.solid[(r - 1) * grid.width + c] === 1);
             if (isFloor && runStart === -1) {
                 runStart = c;
             } else if (!isFloor && runStart !== -1) {
@@ -115,13 +74,14 @@ export function drawProjectedShadows(
     ctx: CanvasRenderingContext2D,
     characters: RenderableCharacter[],
     propImages: Map<string, HTMLImageElement>,
-    sources: LightSource[],
-    wallGrid: LightWallGrid | null,
-    nightFactor: number,
+    lighting: LightingSystem,
     hunterSprites?: HunterSprites,
     emoteImages?: Map<string, HTMLImageElement>,
     viewport?: Rectangle
 ): void {
+    const sources = lighting.getSources();
+    const wallGrid = lighting.getWallGrid();
+    const nightFactor = lighting.getNightFactor();
     if (sources.length === 0 || characters.length === 0) return;
 
     const ambientWeight = 0.32 + (1 - nightFactor) * 0.95;
@@ -133,6 +93,8 @@ export function drawProjectedShadows(
     }
 
     for (const c of characters) {
+        // Propriété Tiled "ombre" décochée : sur l'objet posé (décor seul) ou sur l'image (décor et joueur transformé)
+        if (c.noShadow || (!c.hunterAnim && c.prop.variants?.[c.variantIndex]?.noShadow)) continue;
         const spriteAlpha = c.alpha ?? 1;
         if (spriteAlpha <= 0.05) continue;
 
@@ -143,9 +105,9 @@ export function drawProjectedShadows(
         // 1. Collecte des lumières actives qui éclairent réellement cette entité
         const contributors: ShadowContributor[] = [];
         for (const src of sources) {
-            const strength = src.kind === 'window'
-                ? src.intensity * (1 - nightFactor)
-                : src.intensity * (0.65 + 0.35 * nightFactor);
+            // Même force que la lumière affichée au sol (avant : 0.65 + 0.35n pour les lampes, d'où
+            // des ombres de lampes en plein jour alors que leur lumière était presque invisible)
+            const strength = getLightStrength(src, nightFactor);
 
             if (strength <= 0.05) continue;
 
@@ -156,7 +118,10 @@ export function drawProjectedShadows(
             if (distSq > maxRange * maxRange || distSq < 16) continue;
 
             const dist = Math.sqrt(distSq);
-            if (!hasLineOfSight(src.x, src.y, footX, footY, wallGrid)) continue;
+            // Ombre seulement si le pied est dans la zone que cette source éclaire vraiment
+            // (murs et anti_light compris, exactement la zone dessinée par l'éclairage)
+            const polygon = lighting.getLightPolygon(src);
+            if (polygon && !isPointInPolygon(polygon, footX, footY)) continue;
 
             const falloff = Math.pow(1 - dist / maxRange, 1.25);
             const weight = strength * falloff;
