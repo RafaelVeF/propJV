@@ -59,7 +59,7 @@ export function registerGameInput(deps: GameInputDeps): void {
     }
 
     // E ouvre ou ferme les roues une seule fois par appui
-    if (e.key.toLowerCase() === 'e' && e.repeat) {
+    if ((e.key ?? '').toLowerCase() === 'e' && e.repeat) {
       e.preventDefault();
       return;
     }
@@ -81,7 +81,8 @@ export function registerGameInput(deps: GameInputDeps): void {
       return;
     }
 
-    const key = e.key.toLowerCase();
+    // e.key est absent pour les événements clavier du remplissage automatique du navigateur
+    const key = (e.key ?? '').toLowerCase();
 
     if (key === 't' && viewGame.classList.contains('active') && !state.isPauseMenuOpen && !state.isFullMapOpen) {
       e.preventDefault();
@@ -141,7 +142,7 @@ export function registerGameInput(deps: GameInputDeps): void {
   });
 
   window.addEventListener('keyup', (e) => {
-    keys[e.key.toLowerCase()] = false;
+    keys[(e.key ?? '').toLowerCase()] = false;
   });
 
   canvas.addEventListener('mousemove', (e) => {
