@@ -7539,7 +7539,7 @@ body {
   min-height: 0;
   border-radius: 0;
   overflow: hidden;
-  background: var(--color-bg) url('/assets/background-lobby-prophunt.png') center 55% / cover no-repeat;
+  background: var(--color-bg) url('/assets/background/background-lobby-prophunt.png') center 55% / cover no-repeat;
   box-shadow: none;
 }
 
