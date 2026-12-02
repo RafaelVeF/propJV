@@ -104,7 +104,7 @@ export class HudController {
       } else if (localPlayerRole === PlayerRole.HUNTER) {
         this.gameControlsBar.textContent = '[ZQSD] Bouger • [1/2/3] Armes • [Clic] Tirer • [T] Chat • [Échap] Menu';
       } else {
-        this.gameControlsBar.textContent = '[ZQSD] Bouger • [T] Chat • [Échap] Menu • [Clic Minimap] Plan';
+        this.gameControlsBar.textContent = '[ZQSD] Bouger • [E] Props • [F] Taunts • [R] Pivoter • [T] Chat • [Échap] Menu';
       }
     }
   }

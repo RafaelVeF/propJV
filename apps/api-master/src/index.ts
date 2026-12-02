@@ -8,6 +8,8 @@ import achievementsRoutes from './routes/achievements.js';
 import internalRoutes from './routes/internal.js';
 import statsRoutes from './routes/stats.js';
 import serversRoutes from './routes/servers.js';
+import shopRoutes from './routes/shop.js';
+import lockerRoutes from './routes/locker.js';
 import { pool } from './db.js';
 import { initMongo } from './mongo.js';
 import { getInternalApiSecret, getJwtSecret, MissingSecretError } from './config/secrets.js';
@@ -60,6 +62,14 @@ app.use('/api/internal', internalRoutes);
 
 // Activation des routes de statistiques
 app.use('/api/stats', statsRoutes);
+
+// Activation de la boutique (/shop et /api/shop)
+app.use('/shop', shopRoutes);
+app.use('/api/shop', shopRoutes);
+
+// Activation du casier et équipement (/locker et /api/locker)
+app.use('/locker', lockerRoutes);
+app.use('/api/locker', lockerRoutes);
 
 // Activation de la route publique des serveurs actifs (MongoDB active_servers)
 app.use('/servers', serversRoutes);

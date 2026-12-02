@@ -1,0 +1,390 @@
+import { Router, Response } from 'express';
+import { PoolConnection, RowDataPacket } from 'mysql2/promise';
+import { pool } from '../db.js';
+import { requireAuth, AuthRequest } from '../middlewares/requireAuth.js';
+import { getAuthenticatedUserId, loadUserCosmeticState } from '../utils/cosmeticHelpers.js';
+import {
+  ShopCatalogResponse,
+  ShopItem,
+  ShopPurchaseResponse,
+  DEFAULT_HUNTER_EMOTES,
+  HunterEmoteDefinition,
+  SHOP_COLOR_CATALOG,
+  SHOP_HAT_CATALOG,
+  getClassIcon,
+  getTauntIcon
+} from '@prop-hunt/shared';
+
+const router: Router = Router();
+
+interface TauntRow extends RowDataPacket {
+  taunt_id: number;
+  internal_name: string;
+  price: number;
+  is_default: number;
+  cooldown: number;
+  asset_path: string;
+  display_name: string | null;
+  is_owned: number;
+}
+
+interface ClassRow extends RowDataPacket {
+  seeker_class_id: number;
+  internal_name: string;
+  price: number;
+  is_default: number;
+  health: number;
+  asset_path: string;
+  display_name: string | null;
+  description: string | null;
+  is_owned: number;
+}
+
+interface OwnedItemCheckRow extends RowDataPacket {
+  id: number;
+}
+
+interface ItemPriceRow extends RowDataPacket {
+  price: number;
+  internal_name: string;
+}
+
+async function recordPurchaseTransaction(
+  connection: PoolConnection,
+  userId: number,
+  price: number,
+  txRef: string,
+  itemId: number
+): Promise<void> {
+  if (price <= 0) return;
+  await connection.query(
+    `INSERT INTO currency_transactions (user_id, amount, transaction_reference, reference_id, created_by) VALUES (?, ?, ?, ?, ?)`,
+    [userId, -price, txRef, itemId, userId]
+  );
+}
+
+interface DbCatalogPurchaseConfig {
+  userId: number;
+  itemId: number;
+  isAdmin: boolean;
+  currentBalance: number;
+  alreadyOwnedMsg: string;
+  notFoundMsg: string;
+  ownedCheckSql: string;
+  priceLookupSql: string;
+  grantOwnershipSql: string;
+  txRef: string;
+  formatSuccessMsg: (internalName: string) => string;
+}
+
+async function executeDbCatalogPurchase(
+  connection: PoolConnection,
+  res: Response,
+  cfg: DbCatalogPurchaseConfig
+): Promise<void> {
+  if (cfg.isAdmin) {
+    await connection.rollback();
+    res.status(400).json({ success: false, message: cfg.alreadyOwnedMsg });
+    return;
+  }
+
+  const [ownedRows] = await connection.query<OwnedItemCheckRow[]>(
+    cfg.ownedCheckSql,
+    [cfg.userId, cfg.itemId]
+  );
+  if (ownedRows.length > 0) {
+    await connection.rollback();
+    res.status(400).json({ success: false, message: cfg.alreadyOwnedMsg });
+    return;
+  }
+
+  const [itemRows] = await connection.query<ItemPriceRow[]>(cfg.priceLookupSql, [cfg.itemId]);
+  if (!itemRows[0]) {
+    await connection.rollback();
+    res.status(404).json({ success: false, message: cfg.notFoundMsg });
+    return;
+  }
+
+  const price = Number(itemRows[0].price);
+  if (cfg.currentBalance < price) {
+    await connection.rollback();
+    res.status(400).json({
+      success: false,
+      message: `Solde insuffisant : ${price} pièces requises (${cfg.currentBalance} en banque).`
+    });
+    return;
+  }
+
+  await connection.query(
+    `UPDATE users SET currency_balance = currency_balance - ? WHERE user_id = ?`,
+    [price, cfg.userId]
+  );
+  await connection.query(cfg.grantOwnershipSql, [cfg.userId, cfg.itemId, cfg.userId]);
+  await recordPurchaseTransaction(connection, cfg.userId, price, cfg.txRef, cfg.itemId);
+  await connection.commit();
+
+  const response: ShopPurchaseResponse = {
+    success: true,
+    message: cfg.formatSuccessMsg(itemRows[0].internal_name),
+    newBalance: cfg.currentBalance - price
+  };
+  res.json(response);
+}
+
+/**
+ * GET /api/shop (ou /shop)
+ * Retourne le catalogue complet des articles achetables avec la monnaie du jeu
+ */
+router.get('/', requireAuth, async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const userId = getAuthenticatedUserId(req, res);
+    if (!userId) return;
+
+    const userState = await loadUserCosmeticState(pool, userId);
+    if (!userState) {
+      res.status(404).json({ success: false, message: 'Joueur introuvable.' });
+      return;
+    }
+
+    const { balance, isAdmin } = userState;
+    const unlockedColors = new Set(userState.unlockedColors);
+    const unlockedHats = new Set(userState.unlockedHats);
+
+    // 2. Couleurs Méthode 2 (Hunter, Drone & Prop)
+    const colorItems: ShopItem[] = SHOP_COLOR_CATALOG.map((c) => ({
+      id: `color_${c.colorId}`,
+      numericId: c.numericId,
+      category: 'COLOR',
+      name: c.name,
+      description: c.description,
+      price: c.price,
+      icon: 'palette',
+      colorId: c.colorId,
+      swatchHex: c.swatchHex,
+      swatchGradient: c.swatchGradient,
+      isOwned: unlockedColors.has(c.colorId),
+      isDefault: false,
+      role: 'Hunter & Prop'
+    }));
+
+    // 3. Chapeaux / Équipements Méthode 2 (Hunter & Canard)
+    const hatItems: ShopItem[] = SHOP_HAT_CATALOG.map((h) => ({
+      id: `hat_${h.hatId}`,
+      numericId: h.numericId,
+      category: 'HAT',
+      name: h.name,
+      description: h.description,
+      price: h.price,
+      icon: 'hat',
+      hatId: h.hatId,
+      isOwned: unlockedHats.has(h.hatId),
+      isDefault: false,
+      role: 'Hunter & Prop'
+    }));
+
+    // 4. Catalogue des Taunts avec statut d'acquisition
+    const [tauntRows] = await pool.query<TauntRow[]>(
+      `SELECT 
+        t.taunt_id, 
+        t.internal_name, 
+        t.price, 
+        t.is_default, 
+        t.cooldown, 
+        t.asset_path,
+        COALESCE(tt.display_name, t.internal_name) AS display_name,
+        CASE WHEN ut.user_taunt_id IS NOT NULL OR t.is_default = 1 THEN 1 ELSE 0 END AS is_owned
+       FROM taunts t
+       LEFT JOIN taunts_translations tt 
+         ON t.taunt_id = tt.taunt_id AND tt.language_id = 2
+       LEFT JOIN users_taunts ut 
+         ON t.taunt_id = ut.taunt_id AND ut.user_id = ?
+       ORDER BY t.price ASC, t.taunt_id ASC`,
+      [userId]
+    );
+
+    const tauntItems: ShopItem[] = tauntRows.map((t) => ({
+      id: `taunt_${t.taunt_id}`,
+      numericId: t.taunt_id,
+      category: 'TAUNT',
+      name: t.display_name || t.internal_name,
+      description: `Sifflement sonore pour narguer les chasseurs en pleine manche. Cooldown : ${t.cooldown}s.`,
+      price: Number(t.price),
+      icon: getTauntIcon(t.internal_name),
+      assetPath: t.asset_path,
+      isOwned: isAdmin || Boolean(t.is_owned),
+      isDefault: Boolean(t.is_default),
+      cooldown: Number(t.cooldown)
+    }));
+
+    // 5. Emotes Chasseurs
+    const emoteItems: ShopItem[] = DEFAULT_HUNTER_EMOTES.map((e: HunterEmoteDefinition, idx: number) => ({
+      id: `emote_${e.id}`,
+      numericId: idx + 1,
+      category: 'EMOTE',
+      name: `Émote : ${e.name}`,
+      description: `Animation expressive cosmétique pour célébrer ou provoquer pendant la traque.`,
+      price: idx === 0 ? 0 : 75 + idx * 25,
+      icon: 'sparkles',
+      assetPath: e.assetPath,
+      isOwned: true,
+      isDefault: true,
+      previewFrame: e.previewFrame
+    }));
+
+    const allItems: ShopItem[] = [...colorItems, ...hatItems, ...tauntItems, ...emoteItems];
+
+    const response: ShopCatalogResponse = {
+      success: true,
+      balance,
+      items: allItems,
+      categories: [
+        { id: 'all', label: 'Tout le Catalogue', count: allItems.length },
+        { id: 'COLOR', label: 'Couleurs', count: colorItems.length },
+        { id: 'HAT', label: 'Chapeaux', count: hatItems.length },
+        { id: 'TAUNT', label: 'Répliques & Taunts', count: tauntItems.length },
+        { id: 'EMOTE', label: 'Émotes Expressives', count: emoteItems.length }
+      ]
+    };
+
+    res.json(response);
+  } catch (err) {
+    console.error('[Shop API] Erreur lors du chargement du catalogue :', err);
+    res.status(500).json({ success: false, message: 'Erreur lors du chargement de la boutique.' });
+  }
+});
+
+/**
+ * POST /api/shop/buy
+ * Effectue un achat transactionnel sécurisé avec débit du solde TiDB
+ */
+router.post('/buy', requireAuth, async (req: AuthRequest, res: Response): Promise<void> => {
+  const connection = await pool.getConnection();
+  try {
+    const userId = getAuthenticatedUserId(req, res);
+    if (!userId) return;
+
+    const { category, numericId } = req.body || {};
+    const itemId = Number(numericId);
+
+    if (!category || !itemId || Number.isNaN(itemId) || itemId <= 0) {
+      res.status(400).json({ success: false, message: 'Paramètres d’achat invalides.' });
+      return;
+    }
+
+    if (category !== 'TAUNT' && category !== 'SEEKER_CLASS' && category !== 'COLOR' && category !== 'HAT') {
+      res.status(400).json({ success: false, message: 'Catégorie d’achat non prise en charge.' });
+      return;
+    }
+
+    await connection.beginTransaction();
+
+    // 1. Verrouillage et lecture du solde joueur
+    const userState = await loadUserCosmeticState(connection, userId, true);
+    if (!userState) {
+      await connection.rollback();
+      res.status(404).json({ success: false, message: 'Joueur introuvable.' });
+      return;
+    }
+
+    const { balance: currentBalance, isAdmin } = userState;
+
+    // 2. Exécution de l'achat selon la catégorie
+    if (category === 'TAUNT') {
+      await executeDbCatalogPurchase(connection, res, {
+        userId,
+        itemId,
+        isAdmin,
+        currentBalance,
+        alreadyOwnedMsg: 'Vous possédez déjà ce taunt.',
+        notFoundMsg: 'Taunt introuvable dans le catalogue.',
+        ownedCheckSql: `SELECT user_taunt_id AS id FROM users_taunts WHERE user_id = ? AND taunt_id = ? LIMIT 1`,
+        priceLookupSql: `SELECT price, internal_name FROM taunts WHERE taunt_id = ? LIMIT 1`,
+        grantOwnershipSql: `INSERT INTO users_taunts (user_id, taunt_id, wheel_slot, created_by) VALUES (?, ?, NULL, ?)`,
+        txRef: 'SHOP_PURCHASE_TAUNT',
+        formatSuccessMsg: (name) => `Achat réussi ! « ${name} » a été ajouté à votre casier.`
+      });
+      return;
+    }
+
+    if (category === 'SEEKER_CLASS') {
+      await executeDbCatalogPurchase(connection, res, {
+        userId,
+        itemId,
+        isAdmin,
+        currentBalance,
+        alreadyOwnedMsg: 'Vous possédez déjà cette classe de chasseur.',
+        notFoundMsg: 'Classe de chasseur introuvable.',
+        ownedCheckSql: `SELECT user_seeker_class_id AS id FROM users_seeker_classes WHERE user_id = ? AND seeker_class_id = ? LIMIT 1`,
+        priceLookupSql: `SELECT price, internal_name FROM seeker_classes WHERE seeker_class_id = ? LIMIT 1`,
+        grantOwnershipSql: `INSERT INTO users_seeker_classes (user_id, seeker_class_id, created_by) VALUES (?, ?, ?)`,
+        txRef: 'SHOP_PURCHASE_SKIN',
+        formatSuccessMsg: (name) => `Classe « ${name} » débloquée avec succès !`
+      });
+      return;
+    }
+
+    if (category === 'COLOR' || category === 'HAT') {
+      const isColor = category === 'COLOR';
+      const catalogItem = isColor
+        ? SHOP_COLOR_CATALOG.find((c) => c.numericId === itemId)
+        : SHOP_HAT_CATALOG.find((h) => h.numericId === itemId);
+
+      if (!catalogItem) {
+        await connection.rollback();
+        res.status(404).json({ success: false, message: 'Article introuvable dans le catalogue.' });
+        return;
+      }
+
+      const unlockedList = isColor ? userState.unlockedColors : userState.unlockedHats;
+      const itemKey = isColor
+        ? (catalogItem as (typeof SHOP_COLOR_CATALOG)[number]).colorId
+        : (catalogItem as (typeof SHOP_HAT_CATALOG)[number]).hatId;
+
+      if ((unlockedList as string[]).includes(itemKey)) {
+        await connection.rollback();
+        res.status(400).json({ success: false, message: `Vous possédez déjà « ${catalogItem.name} ».` });
+        return;
+      }
+
+      if (currentBalance < catalogItem.price) {
+        await connection.rollback();
+        res.status(400).json({
+          success: false,
+          message: `Solde insuffisant : ${catalogItem.price} pièces requises (${currentBalance} en banque).`
+        });
+        return;
+      }
+
+      const nextList = Array.from(new Set([...unlockedList, itemKey]));
+      const jsonPath = isColor ? '$.unlockedColors' : '$.unlockedHats';
+      const txRef = isColor ? 'SHOP_PURCHASE_COLOR' : 'SHOP_PURCHASE_HAT';
+
+      await connection.query(
+        `UPDATE users
+         SET currency_balance = currency_balance - ?,
+             settings = JSON_SET(COALESCE(settings, '{}'), ?, CAST(? AS JSON))
+         WHERE user_id = ?`,
+        [catalogItem.price, jsonPath, JSON.stringify(nextList), userId]
+      );
+
+      await recordPurchaseTransaction(connection, userId, catalogItem.price, txRef, itemId);
+
+      await connection.commit();
+      const response: ShopPurchaseResponse = {
+        success: true,
+        message: `« ${catalogItem.name} » débloqué pour votre Hunter et votre Canard !`,
+        newBalance: currentBalance - catalogItem.price
+      };
+      res.json(response);
+      return;
+    }
+  } catch (err) {
+    await connection.rollback();
+    console.error('[Shop API] Erreur lors de l’achat :', err);
+    res.status(500).json({ success: false, message: 'Erreur lors de la validation de l’achat.' });
+  } finally {
+    connection.release();
+  }
+});
+
+export default router;

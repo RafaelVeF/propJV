@@ -4,7 +4,9 @@ import {
   LobbyPlayerInfo,
   LobbyStatePayload,
   RoundEndPayload,
-  RoundScoreItem
+  RoundScoreItem,
+  type CharacterColorId,
+  type CharacterHatId
 } from '@prop-hunt/shared';
 
 export interface PlayerSession {
@@ -17,6 +19,12 @@ export interface PlayerSession {
   maxHealth: number;
   score: number;
   kills: number;
+  skinId?: number;
+  hunterColor?: CharacterColorId;
+  propColor?: CharacterColorId;
+  droneColor?: CharacterColorId;
+  hunterHat?: CharacterHatId;
+  propHat?: CharacterHatId;
 }
 
 export interface RoundManagerEvents {
@@ -92,7 +100,13 @@ export class RoundManager {
       id: p.id,
       name: p.name,
       isReady: p.isReady,
-      isHost: p.isHost
+      isHost: p.isHost,
+      ...(p.skinId !== undefined ? { skinId: p.skinId } : {}),
+      ...(p.hunterColor !== undefined ? { hunterColor: p.hunterColor } : {}),
+      ...(p.propColor !== undefined ? { propColor: p.propColor } : {}),
+      ...(p.droneColor !== undefined ? { droneColor: p.droneColor } : {}),
+      ...(p.hunterHat !== undefined ? { hunterHat: p.hunterHat } : {}),
+      ...(p.propHat !== undefined ? { propHat: p.propHat } : {})
     }));
 
     return {
@@ -103,7 +117,16 @@ export class RoundManager {
 
   // --- GESTION DU LOBBY ---
 
-  public addPlayer(id: string, name: string): void {
+  public addPlayer(
+    id: string,
+    name: string,
+    skinId?: number,
+    hunterColor?: CharacterColorId,
+    propColor?: CharacterColorId,
+    hunterHat?: CharacterHatId,
+    propHat?: CharacterHatId,
+    droneColor?: CharacterColorId
+  ): void {
     const isFirst = this.players.size === 0;
     const player: PlayerSession = {
       id,
@@ -114,7 +137,13 @@ export class RoundManager {
       health: 100,
       maxHealth: 100,
       score: 0,
-      kills: 0
+      kills: 0,
+      ...(skinId !== undefined ? { skinId } : {}),
+      ...(hunterColor !== undefined ? { hunterColor } : {}),
+      ...(propColor !== undefined ? { propColor } : {}),
+      ...(droneColor !== undefined ? { droneColor } : {}),
+      ...(hunterHat !== undefined ? { hunterHat } : {}),
+      ...(propHat !== undefined ? { propHat } : {})
     };
 
     this.players.set(id, player);

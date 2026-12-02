@@ -137,6 +137,10 @@ export function renderGameView(): string {
           <span class="hud-action-name">Métamorphose</span>
         </div>
         <div class="hud-panel hud-action-slot">
+          <span class="hud-action-key">F</span>
+          <span class="hud-action-name">Taunts</span>
+        </div>
+        <div class="hud-panel hud-action-slot">
           <span class="hud-action-key">R</span>
           <span class="hud-action-name">Orientation</span>
         </div>
@@ -148,7 +152,7 @@ export function renderGameView(): string {
 
       <!-- Barre d'aide des touches (bas gauche) -->
       <div id="game-controls-bar" class="hud-panel" style="position: absolute; bottom: 20px; left: 20px; z-index: 20; pointer-events: none; border-radius: 8px; padding: 6px 12px; font-size: 12px; color: #94a3b8;">
-        [ZQSD] Bouger • [T] Chat • [Échap] Menu • [Clic Minimap] Plan
+        [ZQSD] Bouger • [E] Props • [F] Taunts • [T] Chat • [Échap] Menu
       </div>
     </div>
   `;

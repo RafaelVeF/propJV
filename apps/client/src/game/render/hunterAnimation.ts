@@ -1,8 +1,15 @@
-import { DEFAULT_HUNTER_EMOTES, type HunterEmoteDefinition } from '@prop-hunt/shared';
+import {
+  DEFAULT_HUNTER_EMOTES,
+  type CharacterColorId,
+  type CharacterHatId,
+  type HunterEmoteDefinition
+} from '@prop-hunt/shared';
 import { networkManager } from '../../network/networkManager';
 import { isImageReady, type HunterSpriteKey, type HunterSprites } from '../assets';
 import { forEachActiveHunter, type GameState } from '../state';
+import { drawHatOnHunterFrame } from './hatOverlay';
 import { HUNTER_RENDER_CONFIG, HUNTER_SPRITE_SPECS } from './hunterSpriteSpecs';
+import { getRecoloredSpriteSource } from './paletteSwap';
 
 export const HUNTER_DRAW_SIZE = HUNTER_RENDER_CONFIG.drawSize;
 export const HUNTER_BODY_WIDTH = HUNTER_RENDER_CONFIG.bodyWidth;
@@ -143,14 +150,16 @@ export class HunterAnimator {
 
 function drawGridFrame(
   ctx: CanvasRenderingContext2D,
-  sheet: HTMLImageElement,
+  sheet: CanvasImageSource,
   frameIndex: number,
   cols: number,
   frameWidth: number,
   frameHeight: number,
   posX: number,
   posY: number,
-  radius: number
+  radius: number,
+  hatId: CharacterHatId,
+  animKey: string
 ): void {
   const col = frameIndex % cols;
   const row = Math.floor(frameIndex / cols);
@@ -163,6 +172,7 @@ function drawGridFrame(
   ctx.save();
   ctx.imageSmoothingEnabled = false;
   ctx.drawImage(sheet, col * frameWidth, row * frameHeight, frameWidth, frameHeight, drawX, drawY, drawW, drawH);
+  drawHatOnHunterFrame(ctx, hatId, animKey, frameIndex, drawX, drawY, drawW, frameWidth);
   ctx.restore();
 }
 
@@ -178,9 +188,12 @@ export function drawHunterSprite(
   posY: number,
   radius: number,
   now = Date.now(),
-  emoteImages?: Map<string, HTMLImageElement>
+  emoteImages?: Map<string, HTMLImageElement>,
+  _skinId?: number,
+  hunterColor: CharacterColorId = 'base',
+  hunterHat: CharacterHatId = 'none'
 ): boolean {
-  // 1. Emote en cours : une seule boucle, puis retour à l'idle
+  // 1. Emote en cours : une seule boucle sur la base Hunter recolorée
   if (anim.activeEmote && emoteImages) {
     const { def, startedAt } = anim.activeEmote;
     const emoteSheet = emoteImages.get(def.assetPath);
@@ -190,19 +203,21 @@ export function drawHunterSprite(
     if (frameIndex >= def.frameCount) {
       anim.activeEmote = undefined;
     } else if (isImageReady(emoteSheet)) {
-      drawGridFrame(ctx, emoteSheet, frameIndex, def.cols, def.frameWidth, def.frameHeight, posX, posY, radius);
+      const source = getRecoloredSpriteSource(emoteSheet, 'hunter', hunterColor);
+      drawGridFrame(ctx, source, frameIndex, def.cols, def.frameWidth, def.frameHeight, posX, posY, radius, hunterHat, def.id);
       return true;
     }
   }
 
-  // 2. Animation normale (Idle ou Marche 8 directions) d'après HUNTER_SPRITE_SPECS
+  // 2. Animation normale (Idle ou Marche 8 directions) recolorée via Méthode 2
   const spec = HUNTER_SPRITE_SPECS[anim.currentKey];
   const sheet = sprites[anim.currentKey];
   if (!isImageReady(sheet)) return false;
 
+  const source = getRecoloredSpriteSource(sheet, 'hunter', hunterColor);
   const frameMs = 1000 / (spec.fps || HUNTER_RENDER_CONFIG.defaultFps);
   const frameIndex = Math.floor(Math.max(0, now - anim.animStartedAt) / frameMs) % spec.frameCount;
-  drawGridFrame(ctx, sheet, frameIndex, spec.cols, spec.frameWidth, spec.frameHeight, posX, posY, radius);
+  drawGridFrame(ctx, source, frameIndex, spec.cols, spec.frameWidth, spec.frameHeight, posX, posY, radius, hunterHat, anim.currentKey);
   return true;
 }
 
