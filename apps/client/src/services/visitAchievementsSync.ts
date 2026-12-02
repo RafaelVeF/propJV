@@ -17,8 +17,8 @@ export function syncVisitAchievements(): Promise<string[]> {
     if (pending) return pending;
     pending = reportVisitAchievements(ids)
         .then((res) => res.newlyUnlocked ?? [])
-        .catch((err: unknown) => {
-            console.warn('[Succès] Envoi des succès de visite impossible :', (err as Error).message);
+        .catch(() => {
+            console.warn('[Succès] Envoi des succès de visite impossible');
             return [];
         })
         .finally(() => {

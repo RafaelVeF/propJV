@@ -4,8 +4,9 @@ import {
   claimAchievementReward,
   AchievementsServiceError
 } from '../services/achievementsService';
-import { getSession, onAuthChange, fetchCurrentUser } from '../services/authService';
+import { getSession, onAuthChange, fetchCurrentUser, logout } from '../services/authService';
 import { VISIT_ACHIEVEMENT_PREFIX, type AchievementItem, type AchievementCategory } from '@prop-hunt/shared';
+import { escapeHtml } from '../utils/html';
 import freeplayContent from '../data/freeplayContent.json';
 import { createLocalAchievementStore } from '../game/tour/QuestTracker';
 import type { FreeplayDataset } from '../game/tour/freeplayTypes';
@@ -436,14 +437,13 @@ function renderCard(ach: AchievementItem, isAuthenticated: boolean): string {
         <div class="ach-icon-circle ${isCompleted ? 'glow-gold' : 'dimmed'}">
           <img
             src="${customIconUrl}"
-            alt="${ach.displayName}"
+            alt="${escapeHtml(ach.displayName)}"
             class="ach-custom-icon"
-            onerror="this.style.display='none'; if(this.nextElementSibling) this.nextElementSibling.style.display='inline-block';"
           />
-          <span class="ach-emoji fallback-emoji" style="display: none;">${ach.icon}</span>
+          <span class="ach-emoji fallback-emoji" style="display: none;">${escapeHtml(ach.icon)}</span>
         </div>
-        <h4 class="ach-card-title">${ach.displayName}</h4>
-        <p class="ach-card-desc">${ach.description}</p>
+        <h4 class="ach-card-title">${escapeHtml(ach.displayName)}</h4>
+        <p class="ach-card-desc">${escapeHtml(ach.description)}</p>
       </div>
 
       <div class="ach-card-progress-wrapper">
@@ -499,7 +499,7 @@ function updateAchievementsView(): void {
       grid.innerHTML = `
         <div class="achievements-error-box">
           <span class="error-icon">⚠️</span>
-          <p>${errorMessage}</p>
+          <p>${escapeHtml(errorMessage)}</p>
           <button class="btn retry-btn" id="btn-ach-retry">RÉESSAYER</button>
         </div>
       `;
@@ -511,6 +511,15 @@ function updateAchievementsView(): void {
       `;
     } else {
       grid.innerHTML = filteredList.map((ach) => renderCard(ach, isAuthenticated)).join('');
+      // Icône introuvable : on affiche l'emoji de secours. Écouteur ajouté en JS et non en
+      // attribut onerror="…", que la Content-Security-Policy bloque (script en ligne).
+      grid.querySelectorAll<HTMLImageElement>('img.ach-custom-icon').forEach((img) => {
+        img.addEventListener('error', () => {
+          img.style.display = 'none';
+          const fallback = img.nextElementSibling as HTMLElement | null;
+          if (fallback) fallback.style.display = 'inline-block';
+        }, { once: true });
+      });
     }
   }
 
@@ -604,8 +613,10 @@ export async function loadAchievements(): Promise<void> {
     updateAchievementsView();
   } catch (err) {
     isLoading = false;
-    if (err instanceof AchievementsServiceError && err.status === 401) {
+    if (err instanceof AchievementsServiceError && (err.status === 401 || err.status === 403)) {
       errorMessage = null;
+      logout();
+      return;
     } else {
       errorMessage = (err as Error).message || 'Impossible de récupérer les succès.';
     }
@@ -706,7 +717,17 @@ export function initAchievements(): void {
 
   // Navigation retour au menu principal
   if (btnBackTop) {
-    btnBackTop.addEventListener('click', () => switchView(viewAchievements, viewMain));
+    btnBackTop.addEventListener('click', () => {
+      if (viewAchievements?.classList.contains('lobby-achievements-overlay')) {
+        viewAchievements.classList.remove('active');
+        setTimeout(() => {
+          viewAchievements.classList.add('hidden');
+          viewAchievements.classList.remove('lobby-achievements-overlay');
+        }, 250);
+        return;
+      }
+      switchView(viewAchievements, viewMain);
+    });
   }
 
   // Clic sur l'icône succès dans le menu principal

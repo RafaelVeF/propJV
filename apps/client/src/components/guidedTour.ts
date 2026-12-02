@@ -394,8 +394,9 @@ function mountTourSession(
     if (saveTimer !== null) window.clearTimeout(saveTimer);
     saveTimer = window.setTimeout(() => {
       saveTimer = null;
-      saveVisitProgress(collectProgress()).catch((err: Error) =>
-        console.warn('[TOUR] Sauvegarde de la progression impossible :', err.message)
+      // Message fixe : le texte de l'erreur peut venir du serveur (pas de données externes dans les logs)
+      saveVisitProgress(collectProgress()).catch(() =>
+        console.warn('[TOUR] Sauvegarde de la progression impossible')
       );
     }, SAVE_DELAY_MS);
   };
@@ -421,8 +422,8 @@ function mountTourSession(
     refreshTracker();
     hud.showToast('Progression de la visite remise à zéro', 'quest');
     if (isVisitProgressSaved()) {
-      resetVisitProgress().catch((err: Error) =>
-        console.warn('[TOUR] Remise à zéro sur le compte impossible :', err.message)
+      resetVisitProgress().catch(() =>
+        console.warn('[TOUR] Remise à zéro sur le compte impossible')
       );
     }
   };
@@ -522,8 +523,8 @@ function mountTourSession(
         }
         progressReady = true;
       })
-      .catch((err: Error) => {
-        console.warn('[TOUR] Progression du compte non chargée :', err.message);
+      .catch(() => {
+        console.warn('[TOUR] Progression du compte non chargée');
         hud.showToast('Progression non chargée : elle ne sera pas enregistrée pour cette visite', 'quest');
       });
   }
