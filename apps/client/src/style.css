@@ -7336,6 +7336,8 @@ body {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(56, 189, 248, 0.48) rgba(7, 10, 19, 0.72);
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -7343,6 +7345,27 @@ body {
   font-size: 16px;
   line-height: 1.45;
   color: #f8fafc;
+}
+
+.lobby-chat-messages::-webkit-scrollbar {
+  width: 8px;
+}
+
+.lobby-chat-messages::-webkit-scrollbar-track {
+  background: rgba(7, 10, 19, 0.72);
+}
+
+.lobby-chat-messages::-webkit-scrollbar-thumb {
+  background: rgba(56, 189, 248, 0.42);
+  border: 2px solid rgba(7, 10, 19, 0.72);
+}
+
+.lobby-chat-messages::-webkit-scrollbar-thumb:hover {
+  background: rgba(56, 189, 248, 0.72);
+}
+
+.lobby-chat-messages::-webkit-scrollbar-button {
+  display: none;
 }
 
 .lobby-chat-msg {
