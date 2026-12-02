@@ -1267,6 +1267,10 @@ export interface MatchReportPayload {
   /** Identifiant interne stable de la carte (`map_01_32p`, etc.) */
   mapInternalName: string;
   isFreeplay?: boolean;
+  /** Identifiant unique du rapport : l'API ignore un rapport déjà reçu (renvoi après coupure, pas de double crédit) */
+  reportId?: string;
+  /** Partie où l'hôte a utilisé des commandes de triche : enregistrée, mais sans stats ni pièces */
+  unranked?: boolean;
   startTime: string;
   endTime: string;
   durationSec: number;

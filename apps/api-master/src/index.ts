@@ -12,8 +12,23 @@ import shopRoutes from './routes/shop.js';
 import lockerRoutes from './routes/locker.js';
 import { pool } from './db.js';
 import { initMongo } from './mongo.js';
+import { getInternalApiSecret, getJwtSecret, MissingSecretError } from './config/secrets.js';
+import { assertSecurityMigrationApplied } from './services/sessions.js';
+import { securityHeaders } from './middlewares/securityHeaders.js';
 
 dotenv.config();
+
+// Secrets obligatoires : sans eux, le service refuse de démarrer
+try {
+  getJwtSecret();
+  getInternalApiSecret();
+} catch (error) {
+  if (error instanceof MissingSecretError) {
+    console.error(`[Sécurité] ${error.message}`);
+    process.exit(1);
+  }
+  throw error;
+}
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -22,8 +37,13 @@ const allowedOrigins = (process.env.CORS_ORIGINS ?? 'http://localhost:5173,http:
   .map(origin => origin.trim())
   .filter(Boolean);
 
+// nginx tourne sur la même machine : on lui fait confiance pour l'adresse IP du client
+// (nécessaire pour que les limites de tentatives comptent par joueur et non pour tout le monde)
+app.set('trust proxy', 'loopback');
+app.disable('x-powered-by');
+app.use(securityHeaders);
 app.use(cors({ origin: allowedOrigins }));
-app.use(express.json());
+app.use(express.json({ limit: '1mb' }));
 
 // Activation des routes d'authentification (/auth et /api/auth pour compatibilité)
 app.use('/auth', authRoutes);
@@ -57,9 +77,19 @@ app.use('/api/servers', serversRoutes);
 
 // Test des connexions aux bases de données au démarrage
 pool.getConnection()
-  .then(connection => {
+  .then(async connection => {
     console.log("[TiDB] Connecté avec succès à TiDB !");
     connection.release();
+    try {
+      await assertSecurityMigrationApplied();
+    } catch (err) {
+      const code = (err as { code?: string }).code;
+      if (code === 'ER_NO_SUCH_TABLE' || code === 'ER_BAD_FIELD_ERROR') {
+        console.error("[Sécurité] Migration manquante : exécutez database/sql/migrations/001_securite.sql sur TiDB, puis relancez l'API.");
+        process.exit(1);
+      }
+      console.error("[TiDB] Vérification de la migration 001 impossible :", (err as Error).message);
+    }
   })
   .catch(err => {
     console.error("[TiDB] Erreur de connexion à TiDB :", err.message);
@@ -67,8 +97,26 @@ pool.getConnection()
 
 void initMongo();
 
-app.get('/health', (_req, res) => {
-  res.json({ status: 'ok', app: GAME_NAME, service: 'api-master' });
+// Supervision : /health (et /api/health, joignable à travers nginx).
+// "ok" seulement si la base TiDB répond : un processus vivant mais sans base ne sert à rien.
+app.get(['/health', '/api/health'], async (_req, res) => {
+  let database: 'ok' | 'down' = 'down';
+  try {
+    await Promise.race([
+      pool.query('SELECT 1'),
+      new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 3000)),
+    ]);
+    database = 'ok';
+  } catch {
+    database = 'down';
+  }
+  res.status(database === 'ok' ? 200 : 503).json({
+    status: database === 'ok' ? 'ok' : 'degraded',
+    app: GAME_NAME,
+    service: 'api-master',
+    database,
+    uptimeSec: Math.round(process.uptime()),
+  });
 });
 
 app.listen(PORT, () => {

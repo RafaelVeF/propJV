@@ -23,13 +23,9 @@ class NetworkManager {
     }
 
     try {
-      const token = getToken();
-      let connectUrl = url;
-      if (token) {
-        const separator = connectUrl.includes('?') ? '&' : '?';
-        connectUrl = `${connectUrl}${separator}token=${encodeURIComponent(token)}`;
-      }
-      this.socket = new WebSocket(connectUrl);
+      // Le jeton n'est plus mis dans l'URL (elle est écrite dans les journaux des serveurs) :
+      // il est envoyé dans les messages CREATE_ROOM / JOIN_ROOM, et le serveur le fait vérifier en base.
+      this.socket = new WebSocket(url);
 
       this.socket.onopen = () => {
         console.log('[NetworkManager] Connecté au serveur de jeu WebSocket');

@@ -308,8 +308,17 @@ export async function fetchCurrentUser(): Promise<AuthUser | null> {
   }
 }
 
-/** Déconnexion locale (le JWT côté serveur reste valide jusqu'à expiration). */
+/** Déconnexion : la session est révoquée en base, puis effacée du navigateur. */
 export function logout(): void {
+  const authHeader = getAuthorizationHeader();
+  if (authHeader) {
+    // Sans attendre la réponse : la déconnexion locale ne doit pas dépendre du réseau
+    void fetch(`${AUTH_BASE_URL}/logout`, {
+      method: 'POST',
+      headers: { Authorization: authHeader },
+      keepalive: true
+    }).catch(() => undefined);
+  }
   clearStoredSession();
   notify('logout');
 }

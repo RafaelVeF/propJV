@@ -136,7 +136,7 @@ export class RadialMenu<T> {
   public handleKeyDown(e: KeyboardEvent): boolean {
     if (!this.isOpen) return false;
 
-    const key = e.key.toLowerCase();
+    const key = (e.key ?? '').toLowerCase();
 
     if (this.config.hasPagination) {
       if (key === 'q' || key === 'arrowleft') {
