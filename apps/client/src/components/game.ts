@@ -151,6 +151,7 @@ export function initGame(): void {
 
   registerGameNetworkHandlers({
     state,
+    viewGame,
     weapons,
     effects,
     drones,
@@ -167,6 +168,7 @@ export function initGame(): void {
       minimap.setFullMapOpen(false);
       emoteWheel.close();
       chat.close();
+      chat.clearMessages();
       switchView(viewGame, viewLobby);
     },
     onKicked: (reason) => {

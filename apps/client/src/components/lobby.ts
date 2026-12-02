@@ -19,7 +19,7 @@ import {
 } from '@prop-hunt/shared';
 import { getMapPreview } from '../game/map/mapPreview';
 import { preloadMap } from '../game/map/mapLoader';
-import { ChatManager } from '../game/ui/ChatManager';
+import { LobbyChatManager } from '../game/ui/LobbyChatManager';
 
 /** Styles de l'écran de vote (grille de cartes carrée façon HUD PropJV) */
 const MAP_VOTE_STYLE = `
@@ -262,6 +262,8 @@ export function renderLobby(): string {
           <div class="lobby-loading">Connexion au salon...</div>
         </div>
       </main>
+
+      <aside id="lobby-chat-panel" aria-label="Chat du salon"></aside>
 
       <!-- 3. Barre de commande inférieure -->
       <footer class="lobby-footer">
@@ -671,34 +673,13 @@ export function initLobby(): void {
   let currentRoomName = 'Salon de PropJV';
   let currentRoomMaxPlayers = 12;
   let currentRoomVisibility: RoomVisibility = 'PUBLIC';
-  const lobbyChat = new ChatManager({
+  const lobbyChat = new LobbyChatManager({
     onSendMessage: (text) => networkManager.send(MessageType.CHAT_MESSAGE, { text }),
-    getLocalPlayerId: () => networkManager.localPlayerId,
-    getPlayerNames: () => currentPlayers.map(player => player.name),
-    commandsEnabled: false
+    getLocalPlayerId: () => networkManager.localPlayerId
   });
   if (viewLobby) {
-    lobbyChat.mount(viewLobby);
-    const chatRoot = viewLobby.querySelector<HTMLElement>('#in-game-chat');
-    if (chatRoot) {
-      chatRoot.id = 'lobby-chat';
-      document.body.appendChild(chatRoot);
-    }
-    const chatToggle = viewLobby.querySelector<HTMLButtonElement>('#chat-toggle-btn');
-    if (chatToggle) {
-      const existingBadge = chatToggle.querySelector<HTMLElement>('#chat-unread-badge');
-      chatToggle.className = 'mm-top-btn lobby-top-btn lobby-chat-trigger';
-      chatToggle.title = 'Ouvrir le chat';
-      chatToggle.setAttribute('aria-label', 'Ouvrir le chat');
-      chatToggle.innerHTML = `
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" stroke-linejoin="miter" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V4h18z"/></svg>
-        <span>CHAT</span>
-      `;
-      if (existingBadge) {
-        chatToggle.appendChild(existingBadge);
-      }
-      viewLobby.querySelector('.lobby-toolbar-actions')?.appendChild(chatToggle);
-    }
+    const chatPanel = viewLobby.querySelector<HTMLElement>('#lobby-chat-panel');
+    if (chatPanel) lobbyChat.mount(chatPanel);
   }
   networkManager.on<ChatMessagePayload>(MessageType.CHAT_MESSAGE, (payload) => {
     if (!viewLobby?.classList.contains('active') || viewLobby.classList.contains('hidden')) return;
