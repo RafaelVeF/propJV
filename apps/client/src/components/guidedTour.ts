@@ -8,6 +8,7 @@ import {
   type Rectangle
 } from '@prop-hunt/shared';
 import tourDatasetJson from '../data/tourPoints.json';
+import freeplayDatasetJson from '../data/freeplayContent.json';
 import { musicManager } from '../audio/MusicManager';
 import {
   loadHunterSprites,
@@ -39,8 +40,13 @@ import type {
   TourPhotoSpot,
   TourProgressSnapshot
 } from '../game/tour/tourTypes';
+import { DialogueBox } from '../game/tour/DialogueBox';
+import { DialogueManager } from '../game/tour/DialogueManager';
+import { FreeplayEntity } from '../game/tour/FreeplayEntity';
+import type { FreeplayDataset } from '../game/tour/freeplayTypes';
 import { switchView } from './viewManager';
 
+const FREEPLAY_DATA = freeplayDatasetJson as FreeplayDataset;
 const TOUR_DATA = tourDatasetJson as TourDataset;
 const LOCAL_VISITOR_ID = 'jpo-visitor';
 const MINIMAP_WORLD_VIEW_RADIUS = 520;
@@ -229,10 +235,35 @@ function mountTourSession(
 
   musicManager.start();
 
+  const freeplayEntities: FreeplayEntity[] = FREEPLAY_DATA.entities.map(
+    (def, idx) => new FreeplayEntity(def, idx)
+  );
+  let nearestEntityInRange: FreeplayEntity | null = null;
+
+  const dialogueBox = new DialogueBox({
+    onAdvance: () => dialogueManager.advance(),
+    onSelectChoice: (idx) => dialogueManager.selectChoice(idx),
+    onClose: () => dialogueManager.close()
+  });
+
+  const dialogueManager = new DialogueManager(FREEPLAY_DATA, {
+    onStateChanged: (state) => {
+      if (state) clearMovementKeys();
+      dialogueBox.render(state);
+    }
+  });
+
+  dialogueBox.bind();
+  dialogueManager.startIntroIfConfigured();
+
   function clearMovementKeys(): void {
     for (const k of Object.keys(keys)) {
       keys[k] = false;
     }
+  }
+
+  function isMovementBlocked(): boolean {
+    return hud.isBlockingMovement() || dialogueManager.isOpen();
   }
 
   function movePlayerSafely(desiredX: number, desiredY: number): void {
@@ -477,6 +508,11 @@ function mountTourSession(
     (e) => {
       if (!viewTour.classList.contains('active')) return;
 
+      if (dialogueManager.isOpen()) {
+        dialogueBox.handleKeyDown(e);
+        return;
+      }
+
       if (e.key === 'Escape') {
         e.preventDefault();
         if (hud.isLightboxOpen()) {
@@ -525,14 +561,20 @@ function mountTourSession(
           manager.closeActivePoint();
           return;
         }
-        if (!hud.isBlockingMovement() && nearestPhotoSpotInRange) {
+        if (!isMovementBlocked() && nearestEntityInRange) {
+          e.preventDefault();
+          clearMovementKeys();
+          dialogueManager.interactWithEntity(nearestEntityInRange.def);
+          return;
+        }
+        if (!isMovementBlocked() && nearestPhotoSpotInRange) {
           e.preventDefault();
           clearMovementKeys();
           const { spot } = nearestPhotoSpotInRange;
           hud.openLightbox(spot.imageUrl, spot.title, spot.caption);
           return;
         }
-        if (!hud.isBlockingMovement() && nearestPointInRange) {
+        if (!isMovementBlocked() && nearestPointInRange) {
           e.preventDefault();
           manager.openPoint(
             nearestPointInRange.point.id,
@@ -559,7 +601,7 @@ function mountTourSession(
         return;
       }
 
-      if (!hud.isBlockingMovement()) {
+      if (!isMovementBlocked()) {
         keys[lower] = true;
       }
     },
@@ -591,6 +633,7 @@ function mountTourSession(
     () => {
       mouse.inside = false;
       for (const ip of infoPoints) ip.setHovered(false);
+      for (const entity of freeplayEntities) entity.setHovered(false);
     },
     { signal }
   );
@@ -598,13 +641,24 @@ function mountTourSession(
   canvas?.addEventListener(
     'mousedown',
     (e) => {
-      if (e.button !== 0 || hud.isBlockingMovement() || !canvas) return;
+      if (e.button !== 0 || isMovementBlocked() || !canvas) return;
       const rect = canvas.getBoundingClientRect();
       const world = screenToWorldCoords(e.clientX - rect.left, e.clientY - rect.top);
       const elapsedSec = performance.now() * 0.001;
 
       if (import.meta.env.DEV && debugCoordsEnabled) {
         logDebugCoordinates('Monde (clic)', world.x, world.y);
+      }
+
+      const currentFlags = dialogueManager.getFlags();
+      for (const entity of freeplayEntities) {
+        if (!entity.isVisible(currentFlags)) continue;
+        if (entity.containsWorldPoint(world.x, world.y)) {
+          e.preventDefault();
+          clearMovementKeys();
+          dialogueManager.interactWithEntity(entity.def);
+          return;
+        }
       }
 
       for (const marker of photoSpotMarkers) {
@@ -639,7 +693,7 @@ function mountTourSession(
 
     let vx = 0;
     let vy = 0;
-    if (!hud.isBlockingMovement()) {
+    if (!isMovementBlocked()) {
       if (keys['z'] || keys['w'] || keys['arrowup']) vy -= 1;
       if (keys['s'] || keys['arrowdown']) vy += 1;
       if (keys['q'] || keys['a'] || keys['arrowleft']) vx -= 1;
@@ -666,6 +720,7 @@ function mountTourSession(
 
     nearestPointInRange = null;
     nearestPhotoSpotInRange = null;
+    nearestEntityInRange = null;
     let bestDistSq = Number.POSITIVE_INFINITY;
     const mouseWorld = mouse.inside ? screenToWorldCoords(mouse.x, mouse.y) : null;
     let anyHovered = false;
@@ -676,10 +731,11 @@ function mountTourSession(
         bestDistSq = distSq;
         nearestPointInRange = ip;
         nearestPhotoSpotInRange = null;
+        nearestEntityInRange = null;
       }
 
       const hovered =
-        !hud.isBlockingMovement() &&
+        !isMovementBlocked() &&
         mouseWorld !== null &&
         ip.containsWorldPoint(mouseWorld.x, mouseWorld.y, elapsedSec);
       ip.setHovered(hovered);
@@ -692,13 +748,36 @@ function mountTourSession(
         bestDistSq = distSq;
         nearestPhotoSpotInRange = marker;
         nearestPointInRange = null;
+        nearestEntityInRange = null;
       }
 
       const hovered =
-        !hud.isBlockingMovement() &&
+        !isMovementBlocked() &&
         mouseWorld !== null &&
         marker.containsWorldPoint(mouseWorld.x, mouseWorld.y, elapsedSec);
       marker.setHovered(hovered);
+      if (hovered) anyHovered = true;
+    }
+
+    const currentFlags = dialogueManager.getFlags();
+    for (const entity of freeplayEntities) {
+      if (!entity.isVisible(currentFlags)) {
+        entity.setHovered(false);
+        continue;
+      }
+      const distSq = entity.checkProximity(playerPos.x, playerPos.y);
+      if (distSq !== null && distSq < bestDistSq) {
+        bestDistSq = distSq;
+        nearestEntityInRange = entity;
+        nearestPointInRange = null;
+        nearestPhotoSpotInRange = null;
+      }
+
+      const hovered =
+        !isMovementBlocked() &&
+        mouseWorld !== null &&
+        entity.containsWorldPoint(mouseWorld.x, mouseWorld.y);
+      entity.setHovered(hovered);
       if (hovered) anyHovered = true;
     }
 
@@ -708,13 +787,16 @@ function mountTourSession(
     for (const marker of photoSpotMarkers) {
       marker.updatePromptFade(dtSec, marker === nearestPhotoSpotInRange);
     }
+    for (const entity of freeplayEntities) {
+      entity.updatePromptFade(dtSec, entity === nearestEntityInRange);
+    }
 
     if (canvas) {
       canvas.style.cursor = anyHovered
         ? 'pointer'
         : debugCoordsEnabled
-        ? 'crosshair'
-        : 'default';
+          ? 'crosshair'
+          : 'default';
     }
 
     if (import.meta.env.DEV && debugCoordsEnabled) {
@@ -745,6 +827,8 @@ function mountTourSession(
         nearestPointInRange,
         photoSpotMarkers,
         nearestPhotoSpotInRange,
+        freeplayEntities,
+        currentFlags,
         playerPos,
         viewTransform,
         elapsedSec
@@ -801,6 +885,7 @@ function mountTourSession(
       photoSpotMarkers.forEach((m) => m.destroy());
       manager.destroy();
       hud.destroy();
+      dialogueBox.destroy();
       hunterAnimator.clear();
       musicManager.stop(true);
     }
@@ -819,6 +904,8 @@ function renderTourWorld(
   nearestPointInRange: InfoPoint | null,
   photoSpotMarkers: readonly PhotoSpotMarker[],
   nearestPhotoSpotInRange: PhotoSpotMarker | null,
+  freeplayEntities: readonly FreeplayEntity[],
+  flags: Readonly<Record<string, boolean | string | number>>,
   playerPos: { x: number; y: number },
   viewTransform: { camX: number; camY: number; zoom: number },
   elapsedSec: number
@@ -843,6 +930,10 @@ function renderTourWorld(
   }
   for (const marker of photoSpotMarkers) {
     marker.drawGroundZone(ctx, elapsedSec);
+  }
+  for (const entity of freeplayEntities) {
+    if (!entity.isVisible(flags)) continue;
+    entity.drawGroundZone(ctx, elapsedSec);
   }
 
   const halfW = canvas.width / 2 / zoom + 128;
@@ -899,6 +990,12 @@ function renderTourWorld(
     drawCharacter(ctx, r, propImages, false, hunterSprites);
   }
 
+  const nowMs = Date.now();
+  for (const entity of freeplayEntities) {
+    if (!entity.isVisible(flags)) continue;
+    entity.drawBody(ctx, hunterSprites, nowMs);
+  }
+
   map.drawAbove(ctx, playerPos.x, playerPos.y - 16);
 
   for (const ip of infoPoints) {
@@ -906,6 +1003,10 @@ function renderTourWorld(
   }
   for (const marker of photoSpotMarkers) {
     marker.drawFloatingMarker(ctx, elapsedSec, marker === nearestPhotoSpotInRange);
+  }
+  for (const entity of freeplayEntities) {
+    if (!entity.isVisible(flags)) continue;
+    entity.drawFloatingPrompt(ctx, elapsedSec);
   }
 
   ctx.restore();

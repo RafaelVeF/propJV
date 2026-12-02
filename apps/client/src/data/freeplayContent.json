@@ -1,0 +1,1199 @@
+{
+    "introDialogueId": "intro_visite",
+    "entities": [
+        {
+            "id": "pnj_tp1",
+            "name": "Lucas (Salle TP1)",
+            "kind": "npc",
+            "position": {
+                "x": 2833,
+                "y": 2440
+            },
+            "facing": "WEST",
+            "defaultDialogue": "dlg_tp1"
+        },
+        {
+            "id": "pnj_couloir_1",
+            "name": "Inès (Étudiante)",
+            "kind": "npc",
+            "position": {
+                "x": 2825,
+                "y": 2036
+            },
+            "facing": "WEST",
+            "defaultDialogue": "dlg_couloir_1"
+        },
+        {
+            "id": "pnj_couloir_panneau",
+            "name": "Théo (Couloir)",
+            "kind": "npc",
+            "position": {
+                "x": 2488,
+                "y": 2028
+            },
+            "facing": "NORTH",
+            "defaultDialogue": "dlg_couloir_panneau"
+        },
+        {
+            "id": "pnj_couloir_est",
+            "name": "Camille (Étudiante)",
+            "kind": "npc",
+            "position": {
+                "x": 2092,
+                "y": 2314
+            },
+            "facing": "EAST",
+            "defaultDialogue": "dlg_couloir_est"
+        },
+        {
+            "id": "pnj_debug",
+            "name": "Nathan (En plein debug)",
+            "kind": "npc",
+            "position": {
+                "x": 986,
+                "y": 2507
+            },
+            "facing": "NORTH",
+            "conditionalDialogues": [
+                {
+                    "if": {
+                        "debug_solved": true
+                    },
+                    "dialogueId": "dlg_debug_done"
+                }
+            ],
+            "defaultDialogue": "dlg_debug_start"
+        },
+        {
+            "id": "pnj_manger",
+            "name": "Manon (Pause midi)",
+            "kind": "npc",
+            "position": {
+                "x": 1029,
+                "y": 1739
+            },
+            "facing": "SOUTH",
+            "defaultDialogue": "dlg_manger"
+        },
+        {
+            "id": "pnj_poubelles",
+            "name": "Léo (Éco-délégué)",
+            "kind": "npc",
+            "position": {
+                "x": 727,
+                "y": 2130
+            },
+            "facing": "WEST",
+            "defaultDialogue": "dlg_poubelles"
+        },
+        {
+            "id": "pnj_debat_java",
+            "name": "Maxime (Team Java)",
+            "kind": "npc",
+            "position": {
+                "x": 308,
+                "y": 2064
+            },
+            "facing": "EAST",
+            "ambientBubbles": {
+                "lines": [
+                    "Java tourne sur 3 milliards d'appareils !",
+                    "",
+                    "La JVM c'est intouchable !",
+                    ""
+                ],
+                "intervalSec": 3.2,
+                "offsetSec": 0
+            },
+            "conditionalDialogues": [
+                {
+                    "if": {
+                        "lang_choice": "java"
+                    },
+                    "dialogueId": "dlg_java_happy"
+                },
+                {
+                    "if": {
+                        "lang_choice": "csharp"
+                    },
+                    "dialogueId": "dlg_java_salty"
+                }
+            ],
+            "defaultDialogue": "dlg_debat_langage"
+        },
+        {
+            "id": "pnj_debat_csharp",
+            "name": "Hugo (Team C#)",
+            "kind": "npc",
+            "position": {
+                "x": 358,
+                "y": 2059
+            },
+            "facing": "WEST",
+            "ambientBubbles": {
+                "lines": [
+                    "",
+                    "C# + LINQ écrase Java tous les jours !",
+                    "",
+                    "Unity, .NET, async/await... avoue !"
+                ],
+                "intervalSec": 3.2,
+                "offsetSec": 0
+            },
+            "conditionalDialogues": [
+                {
+                    "if": {
+                        "lang_choice": "csharp"
+                    },
+                    "dialogueId": "dlg_csharp_happy"
+                },
+                {
+                    "if": {
+                        "lang_choice": "java"
+                    },
+                    "dialogueId": "dlg_csharp_salty"
+                }
+            ],
+            "defaultDialogue": "dlg_debat_langage"
+        },
+        {
+            "id": "pnj_pipi",
+            "name": "Étudiant (Toilettes)",
+            "kind": "npc",
+            "position": {
+                "x": 710,
+                "y": 1809
+            },
+            "facing": "NORTH",
+            "defaultDialogue": "dlg_pipi"
+        },
+        {
+            "id": "pnj_miroir",
+            "name": "Enzo (Devant le miroir)",
+            "kind": "npc",
+            "position": {
+                "x": 555,
+                "y": 1821
+            },
+            "facing": "WEST",
+            "defaultDialogue": "dlg_miroir"
+        },
+        {
+            "id": "pnj_photocopieuse",
+            "name": "Claire (Photocopieuse)",
+            "kind": "npc",
+            "position": {
+                "x": 237,
+                "y": 1227
+            },
+            "facing": "EAST",
+            "conditionalDialogues": [
+                {
+                    "if": {
+                        "quest_printer_done": true
+                    },
+                    "dialogueId": "dlg_printer_done"
+                },
+                {
+                    "if": {
+                        "has_papier": true,
+                        "has_encre": true
+                    },
+                    "dialogueId": "dlg_printer_complete"
+                },
+                {
+                    "if": {
+                        "has_papier": true
+                    },
+                    "dialogueId": "dlg_printer_only_papier"
+                },
+                {
+                    "if": {
+                        "has_encre": true
+                    },
+                    "dialogueId": "dlg_printer_only_encre"
+                }
+            ],
+            "defaultDialogue": "dlg_printer_start"
+        },
+        {
+            "id": "pnj_fenetre",
+            "name": "Chloé (Devant la fenêtre)",
+            "kind": "npc",
+            "position": {
+                "x": 43,
+                "y": 465
+            },
+            "facing": "WEST",
+            "defaultDialogue": "dlg_fenetre"
+        },
+        {
+            "id": "pnj_attente_prof",
+            "name": "Yanis (Attend un prof)",
+            "kind": "npc",
+            "position": {
+                "x": 257,
+                "y": 225
+            },
+            "facing": "WEST",
+            "conditionalDialogues": [
+                {
+                    "if": {
+                        "prof_notified": true
+                    },
+                    "dialogueId": "dlg_attente_done"
+                }
+            ],
+            "defaultDialogue": "dlg_attente_start"
+        },
+        {
+            "id": "pnj_reserve",
+            "name": "Kévin (Paumé)",
+            "kind": "npc",
+            "position": {
+                "x": 2370,
+                "y": 1362
+            },
+            "facing": "WEST",
+            "defaultDialogue": "dlg_reserve"
+        },
+        {
+            "id": "pnj_mr_loge",
+            "name": "M. Loge",
+            "kind": "npc",
+            "position": {
+                "x": 3390,
+                "y": 1946
+            },
+            "facing": "NORTH",
+            "defaultDialogue": "dlg_mr_loge"
+        },
+        {
+            "id": "pnj_mr_brassart",
+            "name": "M. Brassart",
+            "kind": "npc",
+            "position": {
+                "x": 3262,
+                "y": 2017
+            },
+            "facing": "EAST",
+            "defaultDialogue": "dlg_mr_brassart"
+        },
+        {
+            "id": "pnj_graphes",
+            "name": "Sarah (Théorie des graphes)",
+            "kind": "npc",
+            "position": {
+                "x": 2773,
+                "y": 1295
+            },
+            "facing": "NORTH",
+            "conditionalDialogues": [
+                {
+                    "if": {
+                        "graphes_helped": true
+                    },
+                    "dialogueId": "dlg_graphes_done"
+                }
+            ],
+            "defaultDialogue": "dlg_graphes_start"
+        },
+        {
+            "id": "pnj_nosql",
+            "name": "M. Moreau (Prof BDD)",
+            "kind": "npc",
+            "position": {
+                "x": 3291,
+                "y": 1084
+            },
+            "facing": "EAST",
+            "defaultDialogue": "dlg_nosql"
+        },
+        {
+            "id": "pnj_entretien",
+            "name": "Marc (Agent d'entretien)",
+            "kind": "npc",
+            "position": {
+                "x": 2781,
+                "y": 794
+            },
+            "facing": "EAST",
+            "defaultDialogue": "dlg_entretien"
+        },
+        {
+            "id": "pnj_cartes",
+            "name": "Baptiste (Magicien)",
+            "kind": "npc",
+            "position": {
+                "x": 3030,
+                "y": 209
+            },
+            "facing": "EAST",
+            "defaultDialogue": "dlg_cartes"
+        },
+        {
+            "id": "pnj_technicien",
+            "name": "Julien (Technicien réseau)",
+            "kind": "npc",
+            "position": {
+                "x": 2545,
+                "y": 131
+            },
+            "facing": "NORTH",
+            "defaultDialogue": "dlg_technicien"
+        },
+        {
+            "id": "pnj_stress_1",
+            "name": "Romain (En révision)",
+            "kind": "npc",
+            "position": {
+                "x": 2060,
+                "y": 649
+            },
+            "facing": "WEST",
+            "ambientBubbles": {
+                "lines": [
+                    "Tu as révisé le CM 4 ?",
+                    "",
+                    "",
+                    "On est cuits..."
+                ],
+                "intervalSec": 3.0,
+                "offsetSec": 0
+            },
+            "defaultDialogue": "dlg_stress"
+        },
+        {
+            "id": "pnj_stress_2",
+            "name": "Léa (En révision)",
+            "kind": "npc",
+            "position": {
+                "x": 2105,
+                "y": 673
+            },
+            "facing": "EAST",
+            "ambientBubbles": {
+                "lines": [
+                    "",
+                    "Nan et toi ?!",
+                    "",
+                    ""
+                ],
+                "intervalSec": 3.0,
+                "offsetSec": 0
+            },
+            "defaultDialogue": "dlg_stress"
+        },
+        {
+            "id": "pnj_stress_3",
+            "name": "Tom (En révision)",
+            "kind": "npc",
+            "position": {
+                "x": 2106,
+                "y": 625
+            },
+            "facing": "WEST",
+            "ambientBubbles": {
+                "lines": [
+                    "",
+                    "",
+                    "Y'avait un CM 4 ?!",
+                    ""
+                ],
+                "intervalSec": 3.0,
+                "offsetSec": 0
+            },
+            "defaultDialogue": "dlg_stress"
+        },
+        {
+            "id": "pnj_stress_4",
+            "name": "Jade (En révision)",
+            "kind": "npc",
+            "position": {
+                "x": 1995,
+                "y": 984
+            },
+            "facing": "NORTH",
+            "ambientBubbles": {
+                "lines": [
+                    "Allez, encore 3 chapitres...",
+                    "",
+                    "Pourquoi j'ai pas commencé hier..."
+                ],
+                "intervalSec": 3.5,
+                "offsetSec": 1.2
+            },
+            "defaultDialogue": "dlg_stress"
+        },
+        {
+            "id": "pnj_prof_reunion",
+            "name": "M. Lefèvre (Salle réunion)",
+            "kind": "npc",
+            "position": {
+                "x": 1500,
+                "y": 978
+            },
+            "facing": "WEST",
+            "conditionalDialogues": [
+                {
+                    "if": {
+                        "quest_prof_started": true,
+                        "prof_notified": false
+                    },
+                    "dialogueId": "dlg_prof_reunion_quest"
+                }
+            ],
+            "defaultDialogue": "dlg_prof_reunion_normal"
+        },
+        {
+            "id": "pnj_surveillant",
+            "name": "Surveillant d'examen",
+            "kind": "npc",
+            "position": {
+                "x": 2438,
+                "y": 293
+            },
+            "facing": "WEST",
+            "defaultDialogue": "dlg_surveillant"
+        },
+        {
+            "id": "pnj_destin",
+            "name": "Arthur (Salle d'examen)",
+            "kind": "npc",
+            "position": {
+                "x": 988,
+                "y": 141
+            },
+            "facing": "EAST",
+            "defaultDialogue": "dlg_destin"
+        },
+        {
+            "id": "pnj_regie",
+            "name": "Paul (Régie)",
+            "kind": "npc",
+            "position": {
+                "x": 428,
+                "y": 199
+            },
+            "facing": "SOUTH",
+            "conditionalDialogues": [
+                {
+                    "if": {
+                        "quest_lunettes_done": true
+                    },
+                    "dialogueId": "dlg_regie_done"
+                },
+                {
+                    "if": {
+                        "has_lunettes": true
+                    },
+                    "dialogueId": "dlg_regie_give"
+                }
+            ],
+            "defaultDialogue": "dlg_regie_start"
+        },
+        {
+            "id": "obj_papier",
+            "name": "Ramette de papier",
+            "kind": "object",
+            "position": {
+                "x": 2321,
+                "y": 1746
+            },
+            "interactionRadius": 80,
+            "sprite": "/assets/interactibles/papier.png",
+            "spriteSize": {
+                "width": 32,
+                "height": 32
+            },
+            "hideIfFlags": {
+                "has_papier": true
+            },
+            "onInteractSetFlags": {
+                "has_papier": true
+            },
+            "defaultDialogue": "dlg_obj_papier"
+        },
+        {
+            "id": "obj_encre",
+            "name": "Cartouche d'encre",
+            "kind": "object",
+            "position": {
+                "x": 1888,
+                "y": 921
+            },
+            "interactionRadius": 80,
+            "sprite": "/assets/interactibles/encre.png",
+            "spriteSize": {
+                "width": 32,
+                "height": 32
+            },
+            "hideIfFlags": {
+                "has_encre": true
+            },
+            "onInteractSetFlags": {
+                "has_encre": true
+            },
+            "defaultDialogue": "dlg_obj_encre"
+        },
+        {
+            "id": "obj_lunettes",
+            "name": "Paire de lunettes",
+            "kind": "object",
+            "position": {
+                "x": 469,
+                "y": 255
+            },
+            "interactionRadius": 80,
+            "sprite": "/assets/interactibles/lunettes.png",
+            "spriteSize": {
+                "width": 32,
+                "height": 32
+            },
+            "hideIfFlags": {
+                "has_lunettes": true
+            },
+            "onInteractSetFlags": {
+                "has_lunettes": true
+            },
+            "defaultDialogue": "dlg_obj_lunettes"
+        }
+    ],
+    "dialogues": {
+        "intro_visite": {
+            "start": "n1",
+            "nodes": {
+                "n1": {
+                    "speaker": "Accueil — Département Informatique",
+                    "text": "Bienvenue dans le bâtiment ! Appuie sur [Espace] pour faire défiler les dialogues.",
+                    "next": "n2"
+                },
+                "n2": {
+                    "speaker": "Accueil — Département Informatique",
+                    "text": "Explore librement avec ZQSD / Flèches et appuie sur [E] près des étudiants, profs ou objets pour discuter et les aider !",
+                    "next": null
+                }
+            }
+        },
+        "dlg_tp1": {
+            "start": "n1",
+            "nodes": {
+                "n1": {
+                    "speaker": "Lucas (TP1)",
+                    "text": "Bienvenue en TP1 ! C'est ici qu'on passe une bonne partie de la semaine à coder nos projets en C, Java et Web.",
+                    "next": "n2"
+                },
+                "n2": {
+                    "speaker": "Lucas (TP1)",
+                    "text": "Le secret pour survivre ? Faire des commits Git réguliers… et ne jamais oublier son point-virgule.",
+                    "next": null
+                }
+            }
+        },
+        "dlg_couloir_1": {
+            "start": "n1",
+            "nodes": {
+                "n1": {
+                    "speaker": "Inès",
+                    "text": "Salut ! Si tu cherches les salles de TP, elles longent le couloir principal. L'ambiance est super cool ici.",
+                    "next": null
+                }
+            }
+        },
+        "dlg_couloir_panneau": {
+            "start": "n1",
+            "nodes": {
+                "n1": {
+                    "speaker": "Théo",
+                    "text": "Attends… l'emploi du temps sur mon téléphone dit TP4, mais le panneau d'affichage dit TP2. Je vais encore arriver dans le mauvais cours.",
+                    "next": null
+                }
+            }
+        },
+        "dlg_couloir_est": {
+            "start": "n1",
+            "nodes": {
+                "n1": {
+                    "speaker": "Camille",
+                    "text": "Tu fais la visite du département ? Pense à aller voir les profs et les salles au fond, il se passe toujours plein de trucs !",
+                    "next": null
+                }
+            }
+        },
+        "dlg_debug_start": {
+            "start": "n1",
+            "nodes": {
+                "n1": {
+                    "speaker": "Nathan",
+                    "text": "Au secours ! Ça fait 40 minutes que ma boucle `for (let i = 0; i <= tab.length; i++)` plante avec `undefined` à la fin. Tu vois d'où ça vient ?",
+                    "choices": [
+                        {
+                            "label": "Remplace `<=` par `<` !",
+                            "next": "win",
+                            "setFlags": {
+                                "debug_solved": true
+                            }
+                        },
+                        {
+                            "label": "Redémarre le PC, ça devrait passer.",
+                            "next": "fail"
+                        },
+                        {
+                            "label": "Supprime le tableau, plus de tableau = plus de bug.",
+                            "next": "joke"
+                        }
+                    ]
+                },
+                "win": {
+                    "speaker": "Nathan",
+                    "text": "OH ! L'index commence à 0 donc `tab.length` dépasse d'un cran ! Merci, tu viens de sauver mon TP !",
+                    "next": null
+                },
+                "fail": {
+                    "speaker": "Nathan",
+                    "text": "J'ai déjà tenté deux fois, le bug est toujours là… regarde bien la condition de ma boucle !",
+                    "next": null
+                },
+                "joke": {
+                    "speaker": "Nathan",
+                    "text": "Hahaha, pas sûr que le prof valide cette approche à la soutenance !",
+                    "next": null
+                }
+            }
+        },
+        "dlg_debug_done": {
+            "start": "n1",
+            "nodes": {
+                "n1": {
+                    "speaker": "Nathan",
+                    "text": "Tout compile et mes tests passent au vert grâce à toi. Encore merci !",
+                    "next": null
+                }
+            }
+        },
+        "dlg_manger": {
+            "start": "n1",
+            "nodes": {
+                "n1": {
+                    "speaker": "Manon",
+                    "text": "Rien de mieux qu'une bonne pause déjeuner entre deux séances d'algorithmique. Bon appétit si tu passes à table !",
+                    "next": null
+                }
+            }
+        },
+        "dlg_poubelles": {
+            "start": "n1",
+            "nodes": {
+                "n1": {
+                    "speaker": "Léo",
+                    "text": "N'oublie pas : plastique et papier dans le bac jaune, le reste dans le bac gris !",
+                    "next": "n2"
+                },
+                "n2": {
+                    "speaker": "Léo",
+                    "text": "On passe nos journées à trier des tableaux en code, on peut bien trier nos déchets aussi !",
+                    "next": null
+                }
+            }
+        },
+        "dlg_debat_langage": {
+            "start": "n1",
+            "nodes": {
+                "n1": {
+                    "speaker": "Maxime & Hugo",
+                    "text": "Hé toi ! Tranche entre nous : quel est le meilleur langage orienté objet ?",
+                    "choices": [
+                        {
+                            "label": "Java, évidemment !",
+                            "next": "pick_java",
+                            "setFlags": {
+                                "lang_choice": "java"
+                            }
+                        },
+                        {
+                            "label": "C#, sans hésiter !",
+                            "next": "pick_csharp",
+                            "setFlags": {
+                                "lang_choice": "csharp"
+                            }
+                        },
+                        {
+                            "label": "Aucun des deux, vive TypeScript !",
+                            "next": "pick_ts"
+                        }
+                    ]
+                },
+                "pick_java": {
+                    "speaker": "Maxime (Team Java)",
+                    "text": "BINGO ! Enfin quelqu'un de sensé ! Tu vois Hugo, la JVM gagne toujours !",
+                    "next": null
+                },
+                "pick_csharp": {
+                    "speaker": "Hugo (Team C#)",
+                    "text": "MERCI ! .NET, LINQ, Unity… il n'y a même pas débat !",
+                    "next": null
+                },
+                "pick_ts": {
+                    "speaker": "Maxime & Hugo",
+                    "text": "… Ok, on est au moins d'accord sur un truc : tu aimes vivre dangereusement.",
+                    "next": null
+                }
+            }
+        },
+        "dlg_java_happy": {
+            "start": "n1",
+            "nodes": {
+                "n1": {
+                    "speaker": "Maxime (Team Java)",
+                    "text": "Content d'avoir un allié dans la Team Java !",
+                    "next": null
+                }
+            }
+        },
+        "dlg_java_salty": {
+            "start": "n1",
+            "nodes": {
+                "n1": {
+                    "speaker": "Maxime (Team Java)",
+                    "text": "Trahison… je ne te pardonne pas d'avoir choisi C#.",
+                    "next": null
+                }
+            }
+        },
+        "dlg_csharp_happy": {
+            "start": "n1",
+            "nodes": {
+                "n1": {
+                    "speaker": "Hugo (Team C#)",
+                    "text": "Team C# en force ! Excellent choix.",
+                    "next": null
+                }
+            }
+        },
+        "dlg_csharp_salty": {
+            "start": "n1",
+            "nodes": {
+                "n1": {
+                    "speaker": "Hugo (Team C#)",
+                    "text": "Pff, encore un fan de `System.out.println`…",
+                    "next": null
+                }
+            }
+        },
+        "dlg_pipi": {
+            "start": "n1",
+            "nodes": {
+                "n1": {
+                    "speaker": "Étudiant gêné",
+                    "text": "Euh… tu veux bien me laisser un peu d'intimité s'il te plaît ?!",
+                    "next": null
+                }
+            }
+        },
+        "dlg_miroir": {
+            "start": "n1",
+            "nodes": {
+                "n1": {
+                    "speaker": "Enzo",
+                    "text": "Nickel la coupe. Faut être présentable, j'ai ma soutenance de projet dans dix minutes !",
+                    "next": null
+                }
+            }
+        },
+        "dlg_printer_start": {
+            "start": "n1",
+            "nodes": {
+                "n1": {
+                    "speaker": "Claire",
+                    "text": "La photocopieuse est complètement à sec ! Il me manque une ramette de papier ET une cartouche d'encre.",
+                    "next": "n2"
+                },
+                "n2": {
+                    "speaker": "Claire",
+                    "text": "Si tu croises du papier et de l'encre dans le bâtiment, tu pourrais me les rapporter ?",
+                    "next": null
+                }
+            }
+        },
+        "dlg_printer_only_papier": {
+            "start": "n1",
+            "nodes": {
+                "n1": {
+                    "speaker": "Claire",
+                    "text": "Super, tu as trouvé le papier ! Il ne manque plus que la cartouche d'encre pour relancer les impressions.",
+                    "next": null
+                }
+            }
+        },
+        "dlg_printer_only_encre": {
+            "start": "n1",
+            "nodes": {
+                "n1": {
+                    "speaker": "Claire",
+                    "text": "Génial, tu as l'encre ! Il me manque juste une ramette de papier maintenant.",
+                    "next": null
+                }
+            }
+        },
+        "dlg_printer_complete": {
+            "start": "n1",
+            "nodes": {
+                "n1": {
+                    "speaker": "Claire",
+                    "text": "Le papier ET l'encre ! Tu es un ange, la photocopieuse repart au quart de tour. Merci beaucoup !",
+                    "setFlags": {
+                        "quest_printer_done": true
+                    },
+                    "next": null
+                }
+            }
+        },
+        "dlg_printer_done": {
+            "start": "n1",
+            "nodes": {
+                "n1": {
+                    "speaker": "Claire",
+                    "text": "Les impressions tournent à plein régime grâce à toi !",
+                    "next": null
+                }
+            }
+        },
+        "dlg_fenetre": {
+            "start": "n1",
+            "nodes": {
+                "n1": {
+                    "speaker": "Chloé",
+                    "text": "Un peu d'air et de lumière entre deux lignes de code, ça fait un bien fou…",
+                    "next": null
+                }
+            }
+        },
+        "dlg_attente_start": {
+            "start": "n1",
+            "nodes": {
+                "n1": {
+                    "speaker": "Yanis",
+                    "text": "Salut ! J'attends M. Lefèvre devant son bureau depuis un moment pour signer ma convention de stage.",
+                    "next": "n2"
+                },
+                "n2": {
+                    "speaker": "Yanis",
+                    "text": "Si tu le croises en train de préparer sa réunion, tu peux lui dire que je l'attends ici ?",
+                    "setFlags": {
+                        "quest_prof_started": true
+                    },
+                    "next": null
+                }
+            }
+        },
+        "dlg_attente_done": {
+            "start": "n1",
+            "nodes": {
+                "n1": {
+                    "speaker": "Yanis",
+                    "text": "Il arrive dans deux minutes ? Trop bien, merci de l'avoir prévenu !",
+                    "next": null
+                }
+            }
+        },
+        "dlg_reserve": {
+            "start": "n1",
+            "nodes": {
+                "n1": {
+                    "speaker": "Kévin",
+                    "text": "Euh… j'ai voulu aller en salle de TD, j'ai pris un couloir, puis une porte, et je me retrouve dans la réserve.",
+                    "next": "n2"
+                },
+                "n2": {
+                    "speaker": "Kévin",
+                    "text": "Honnêtement je ne sais même plus comment je suis arrivé là. Ne dis à personne que tu m'as vu.",
+                    "next": null
+                }
+            }
+        },
+        "dlg_mr_loge": {
+            "start": "n1",
+            "nodes": {
+                "n1": {
+                    "speaker": "M. Loge",
+                    "text": "Où ai-je bien pu ranger mes copies et ma clé USB… Ah, bonjour ! Bienvenue au département Informatique.",
+                    "next": null
+                }
+            }
+        },
+        "dlg_mr_brassart": {
+            "start": "n1",
+            "nodes": {
+                "n1": {
+                    "speaker": "M. Brassart",
+                    "text": "Bonjour ! Excuse-moi, je suis plongé dans quelques impératifs administratifs — emplois du temps, jurys, conventions…",
+                    "next": "n2"
+                },
+                "n2": {
+                    "speaker": "M. Brassart",
+                    "text": "N'hésite pas à visiter tout l'étage pour découvrir nos salles et nos projets !",
+                    "next": null
+                }
+            }
+        },
+        "dlg_graphes_start": {
+            "start": "n1",
+            "nodes": {
+                "n1": {
+                    "speaker": "Sarah",
+                    "text": "Je ne comprends rien à la théorie des graphes… Pour trouver le plus court chemin dans un graphe à poids positifs, on utilise quel algorithme déjà ?",
+                    "choices": [
+                        {
+                            "label": "L'algorithme de Dijkstra",
+                            "next": "win",
+                            "setFlags": {
+                                "graphes_helped": true
+                            }
+                        },
+                        {
+                            "label": "Le tri à bulles",
+                            "next": "fail"
+                        },
+                        {
+                            "label": "Un `SELECT * FROM graphe`",
+                            "next": "joke"
+                        }
+                    ]
+                },
+                "win": {
+                    "speaker": "Sarah",
+                    "text": "Mais oui, Dijkstra ! Et avec un parcours en largeur (BFS) quand il n'y a pas de poids. Tout s'éclaire, merci !",
+                    "next": null
+                },
+                "fail": {
+                    "speaker": "Sarah",
+                    "text": "Hmm, ça c'est pour trier des tableaux, pas pour les graphes…",
+                    "next": null
+                },
+                "joke": {
+                    "speaker": "Sarah",
+                    "text": "Si seulement on pouvait tout régler en SQL, je serais déjà major de promo !",
+                    "next": null
+                }
+            }
+        },
+        "dlg_graphes_done": {
+            "start": "n1",
+            "nodes": {
+                "n1": {
+                    "speaker": "Sarah",
+                    "text": "Dijkstra, sommets, arêtes, matrices d'adjacence… je suis prête pour le DS maintenant !",
+                    "next": null
+                }
+            }
+        },
+        "dlg_nosql": {
+            "start": "n1",
+            "nodes": {
+                "n1": {
+                    "speaker": "M. Moreau",
+                    "text": "Ah, tu t'intéresses aux bases de données ? Le relationnel c'est très bien, mais parlons un peu du NoSQL !",
+                    "next": "n2"
+                },
+                "n2": {
+                    "speaker": "M. Moreau",
+                    "text": "Modèles documents comme MongoDB, graphes, clé-valeur… scalabilité horizontale et schémas flexibles, c'est indispensable aujourd'hui !",
+                    "next": null
+                }
+            }
+        },
+        "dlg_entretien": {
+            "start": "n1",
+            "nodes": {
+                "n1": {
+                    "speaker": "Marc (Entretien)",
+                    "text": "Bonjour ! Attention, le sol vient juste d'être lavé, ne glissez pas !",
+                    "next": null
+                }
+            }
+        },
+        "dlg_cartes": {
+            "start": "n1",
+            "nodes": {
+                "n1": {
+                    "speaker": "Baptiste",
+                    "text": "Hé, tu veux voir un tour de magie ? Pense très fort à une carte parmi celles-ci, je vais la deviner sans tricher !",
+                    "choices": [
+                        {
+                            "label": "7 de Cœur",
+                            "next": "c_7c"
+                        },
+                        {
+                            "label": "As de Pique",
+                            "next": "c_ap"
+                        },
+                        {
+                            "label": "Dame de Carreau",
+                            "next": "c_dc"
+                        },
+                        {
+                            "label": "Roi de Trèfle",
+                            "next": "c_rt"
+                        }
+                    ]
+                },
+                "c_7c": {
+                    "speaker": "Baptiste",
+                    "text": "Je me concentre… c'est le 7 de Cœur ! Boum ! Et je jure que je ne triche jamais.",
+                    "next": null
+                },
+                "c_ap": {
+                    "speaker": "Baptiste",
+                    "text": "Laisse-moi lire dans tes pensées… l'As de Pique ! Incroyable non ? Zéro triche, pur talent.",
+                    "next": null
+                },
+                "c_dc": {
+                    "speaker": "Baptiste",
+                    "text": "Facile… la Dame de Carreau ! Je ne triche jamais, c'est juste de la psychologie.",
+                    "next": null
+                },
+                "c_rt": {
+                    "speaker": "Baptiste",
+                    "text": "C'est le Roi de Trèfle ! 100 % de réussite et pas l'ombre d'une triche, parole de magicien.",
+                    "next": null
+                }
+            }
+        },
+        "dlg_technicien": {
+            "start": "n1",
+            "nodes": {
+                "n1": {
+                    "speaker": "Julien (Technicien)",
+                    "text": "Encore un switch capricieux et un serveur qui fait la tête… ah les joies de l'infra !",
+                    "next": "n2"
+                },
+                "n2": {
+                    "speaker": "Julien (Technicien)",
+                    "text": "Bon, je me plains, mais quand on voit les pannes mondiales chez Microsoft en ce moment, on s'en sort plutôt bien ici !",
+                    "next": null
+                }
+            }
+        },
+        "dlg_stress": {
+            "start": "n1",
+            "nodes": {
+                "n1": {
+                    "speaker": "Groupe en révision",
+                    "text": "Pas le temps de parler ! On a contrôle dans 15 minutes et on découvre des chapitres qu'on n'avait jamais vus !",
+                    "next": null
+                }
+            }
+        },
+        "dlg_prof_reunion_normal": {
+            "start": "n1",
+            "nodes": {
+                "n1": {
+                    "speaker": "M. Lefèvre",
+                    "text": "Bonjour ! Je peaufine mes slides pour la réunion pédagogique qui démarre bientôt. Bonne visite !",
+                    "next": null
+                }
+            }
+        },
+        "dlg_prof_reunion_quest": {
+            "start": "n1",
+            "nodes": {
+                "n1": {
+                    "speaker": "M. Lefèvre",
+                    "text": "Oh ! Yanis m'attend devant mon bureau pour sa convention ? Merci de m'avoir prévenu, j'y file tout de suite après avoir sauvegardé mes slides !",
+                    "setFlags": {
+                        "prof_notified": true
+                    },
+                    "next": null
+                }
+            }
+        },
+        "dlg_surveillant": {
+            "start": "n1",
+            "nodes": {
+                "n1": {
+                    "speaker": "Surveillant d'examen",
+                    "text": "Bonjour ! Une évaluation commence dans quelques minutes dans cette salle. Merci de bien vouloir quitter les lieux et laisser les étudiants se concentrer.",
+                    "next": null
+                }
+            }
+        },
+        "dlg_destin": {
+            "start": "n1",
+            "nodes": {
+                "n1": {
+                    "speaker": "Arthur",
+                    "text": "J'ai relu le sujet trois fois. J'ai fait la paix avec mon destin. Cette feuille blanche est d'une sérénité remarquable.",
+                    "next": null
+                }
+            }
+        },
+        "dlg_regie_start": {
+            "start": "n1",
+            "nodes": {
+                "n1": {
+                    "speaker": "Paul (Régie)",
+                    "text": "Aïe… j'ai posé mes lunettes quelque part pas loin dans la régie et je n'y vois plus rien pour régler la console !",
+                    "next": "n2"
+                },
+                "n2": {
+                    "speaker": "Paul (Régie)",
+                    "text": "Si tu les vois par terre dans le coin, tu pourrais me les ramener ?",
+                    "next": null
+                }
+            }
+        },
+        "dlg_regie_give": {
+            "start": "n1",
+            "nodes": {
+                "n1": {
+                    "speaker": "Paul (Régie)",
+                    "text": "Mes lunettes ! Ah, je retrouve enfin la 4K ! Merci infiniment !",
+                    "setFlags": {
+                        "quest_lunettes_done": true
+                    },
+                    "next": null
+                }
+            }
+        },
+        "dlg_regie_done": {
+            "start": "n1",
+            "nodes": {
+                "n1": {
+                    "speaker": "Paul (Régie)",
+                    "text": "Tout est net sur les écrans maintenant, merci encore !",
+                    "next": null
+                }
+            }
+        },
+        "dlg_obj_papier": {
+            "start": "n1",
+            "nodes": {
+                "n1": {
+                    "speaker": "Objet récupéré",
+                    "text": "Tu as ramassé une ramette de papier ! Quelqu'un devant la photocopieuse en a sûrement besoin.",
+                    "next": null
+                }
+            }
+        },
+        "dlg_obj_encre": {
+            "start": "n1",
+            "nodes": {
+                "n1": {
+                    "speaker": "Objet récupéré",
+                    "text": "Tu as ramassé une cartouche d'encre ! Parfait pour dépanner la photocopieuse.",
+                    "next": null
+                }
+            }
+        },
+        "dlg_obj_lunettes": {
+            "start": "n1",
+            "nodes": {
+                "n1": {
+                    "speaker": "Objet récupéré",
+                    "text": "Tu as trouvé une paire de lunettes ! Elles doivent appartenir à l'étudiant dans la régie.",
+                    "next": null
+                }
+            }
+        }
+    }
+}

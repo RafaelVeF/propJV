@@ -4,6 +4,7 @@ import type {
   TourMetadata,
   TourProgressSnapshot
 } from './tourTypes.js';
+import { renderDialogueBoxTemplate } from './DialogueBox.js';
 
 export interface TourHudCallbacks {
   onExitTour: () => void;
@@ -202,6 +203,8 @@ export function renderGuidedTourTemplate(meta: TourMetadata): string {
         </div>
       </div>
 
+      ${renderDialogueBoxTemplate()}
+
       <!-- Badge Debug coordonnées (dev uniquement : F9 ou ?debugTour=1) -->
       <div id="tour-debug-badge" class="tour-debug-badge" hidden></div>
     </div>
@@ -219,7 +222,7 @@ export class TourHud {
   private currentPoiImageUrl: string | null = null;
   private currentPoiTitle = '';
 
-  constructor(private readonly callbacks: TourHudCallbacks) {}
+  constructor(private readonly callbacks: TourHudCallbacks) { }
 
   public bind(): void {
     this.destroy();
@@ -645,8 +648,8 @@ export class TourHud {
           p.id === 'tp_rooms' && p.extraMarkers.length > 0
             ? ` (TP 1 à TP ${p.extraMarkers.length + 1})`
             : p.extraMarkers.length > 0
-            ? ` (${p.extraMarkers.length + 1} emplacements)`
-            : '';
+              ? ` (${p.extraMarkers.length + 1} emplacements)`
+              : '';
 
         const hasPhoto =
           Boolean(p.imageUrl?.trim()) ||
