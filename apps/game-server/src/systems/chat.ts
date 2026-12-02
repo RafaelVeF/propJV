@@ -16,6 +16,7 @@ export interface ChatContext {
   playerId: string;
   roomKey: string;
   isHost: boolean;
+  commandsEnabled: boolean;
   players: Map<string, Player>;
   broadcastToRoom: (roomKey: string, msg: NetworkMessage) => void;
   killTarget: (targetId: string) => void;
@@ -27,7 +28,14 @@ export interface ChatContext {
   kickTarget: (targetId: string, kickerName: string) => boolean;
   adjustTime: (deltaSeconds: number) => { timeRemaining: number } | null;
   endMatch: () => boolean;
+  /** Appelé quand l'hôte utilise une commande qui fausse la partie (la partie devient non classée) */
+  onCheatCommand?: (commandName: string) => void;
 }
+
+/** Commandes d'hôte qui changent le résultat d'une partie : leur usage la rend non classée. */
+export const CHEAT_COMMANDS = new Set([
+  'kill', 'damage', 'health', 'tp', 'speed', 'timeadd', 'timesubs', 'swap', 'end', 'god'
+]);
 
 function buildSystemPayload(text: string): ChatMessagePayload {
   return {
@@ -107,7 +115,7 @@ export function handleChatMessage(payload: unknown, ctx: ChatContext): void {
     return target;
   };
 
-  if (trimmed.startsWith('/')) {
+  if (ctx.commandsEnabled && trimmed.startsWith('/')) {
     const parts = trimmed.slice(1).split(/\s+/).filter(Boolean);
     if (parts.length === 0) {
       sendSystemMessage('Tapez /help pour afficher les commandes disponibles.');
@@ -124,6 +132,10 @@ export function handleChatMessage(payload: unknown, ctx: ChatContext): void {
     if (def.adminOnly && !isHost) {
       sendSystemMessage(`Commande /${def.name} réservée à l'hôte de la partie.`);
       return;
+    }
+
+    if (CHEAT_COMMANDS.has(def.name)) {
+      ctx.onCheatCommand?.(def.name);
     }
 
     switch (def.name) {

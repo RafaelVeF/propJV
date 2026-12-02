@@ -13,6 +13,8 @@ export enum MessageType {
   LIST_ROOMS = 'LIST_ROOMS',
   ROOMS_LIST = 'ROOMS_LIST',
   ROOM_ERROR = 'ROOM_ERROR',
+  UPDATE_ROOM_SETTINGS = 'UPDATE_ROOM_SETTINGS',
+  ROOM_SETTINGS_UPDATED = 'ROOM_SETTINGS_UPDATED',
   KICK_PLAYER = 'KICK_PLAYER',
   MAP_VOTE_START = 'MAP_VOTE_START',
   MAP_VOTE_CAST = 'MAP_VOTE_CAST',
@@ -129,7 +131,7 @@ export const DEFAULT_PROPS: PropDefinition[] = [
     internalName: 'prop_human',
     displayName: 'Humain',
     health: 100,
-    hitboxRadius: 15,
+    hitboxRadius: 13,
     variants: [
       { assetPath: '', width: 24, height: 48, orientationName: 'Face' }
     ],
@@ -635,6 +637,19 @@ export interface CreateRoomPayload {
   isFreeplay?: boolean;
 }
 
+export type RoomVisibility = 'PUBLIC' | 'PRIVATE';
+
+export interface RoomSettingsPayload {
+  roomName: string;
+  maxPlayers: number;
+  visibility: RoomVisibility;
+}
+
+export interface RoomSettingsUpdatedPayload {
+  success: boolean;
+  message?: string;
+}
+
 export interface JoinRoomPayload {
   roomKey: string;
   playerName?: string;
@@ -645,12 +660,14 @@ export interface RoomErrorPayload {
 }
 
 export interface PublicRoomInfo {
-  roomKey: string;
+  roomKey?: string;
+  roomName: string;
   hostName: string;
   map: string;
   status: 'WAITING' | 'IN_GAME';
   playersCount: number;
   maxPlayers: number;
+  visibility: RoomVisibility;
 }
 
 export interface RoomsListPayload {
@@ -667,6 +684,9 @@ export interface KickedPayload {
 
 export interface LobbyStatePayload {
   roomKey?: string;
+  roomName?: string;
+  maxPlayers?: number;
+  visibility?: RoomVisibility;
   players: LobbyPlayerInfo[];
   canStart?: boolean;
 }
@@ -970,6 +990,10 @@ export interface MatchReportPayload {
   /** Identifiant interne stable de la carte (`map_01_32p`, etc.) */
   mapInternalName: string;
   isFreeplay?: boolean;
+  /** Identifiant unique du rapport : l'API ignore un rapport déjà reçu (renvoi après coupure, pas de double crédit) */
+  reportId?: string;
+  /** Partie où l'hôte a utilisé des commandes de triche : enregistrée, mais sans stats ni pièces */
+  unranked?: boolean;
   startTime: string;
   endTime: string;
   durationSec: number;

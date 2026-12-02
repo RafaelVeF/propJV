@@ -37,6 +37,7 @@ import type { VisualEffectsManager } from '../ui/VisualEffects';
 
 export interface GameNetworkDeps {
   state: GameState;
+  viewGame: HTMLElement;
   weapons: WeaponController;
   effects: CombatEffects;
   hunterAnimator: HunterAnimator;
@@ -55,7 +56,7 @@ export interface GameNetworkDeps {
 
 /** Abonne l'écran de jeu à tous les messages du serveur */
 export function registerGameNetworkHandlers(deps: GameNetworkDeps): void {
-  const { state, weapons, effects, drones, hunterAnimator, vfx, chat, spectator, roundHud, updateStatus, returnToLobby, onKicked } = deps;
+  const { state, viewGame, weapons, effects, drones, hunterAnimator, vfx, chat, spectator, roundHud, updateStatus, returnToLobby, onKicked } = deps;
   const { player, otherPlayers } = state;
 
   networkManager.onOpen(updateStatus);
@@ -65,6 +66,7 @@ export function registerGameNetworkHandlers(deps: GameNetworkDeps): void {
   // --- CHAT & ADMINISTRATION ---
 
   networkManager.on<ChatMessagePayload>(MessageType.CHAT_MESSAGE, (payload) => {
+    if (!viewGame.classList.contains('active') || viewGame.classList.contains('hidden')) return;
     chat.addMessage(payload);
   });
 

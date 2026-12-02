@@ -56,6 +56,51 @@ export interface MatchReportPersistResult {
     mapInternalName: string;
     persistedPlayersCount: number;
     telemetryStored: boolean;
+    /** Rapport déjà reçu (même reportId) : rien n'a été recrédité */
+    duplicate?: boolean;
+}
+
+// Plafonds d'un rapport de partie. Même avec le secret interne, un rapport ne peut
+// pas créditer plus que ce que le barème du serveur de jeu permet en une partie.
+export const REPORT_LIMITS = {
+    maxPlayers: 32,
+    maxEvents: 5000,
+    maxDurationSec: 2 * 60 * 60,
+    // 10 participation + 25 victoire + 10 survie + 15 taunts + 15 temps (chasseur : 10 destructions)
+    // + 15 par élimination, au plus une élimination par autre joueur
+    maxCurrencyBase: 75,
+    currencyPerElimination: 15,
+    maxScore: 50_000,
+    maxStat: 100_000,
+} as const;
+
+/** Ramène les valeurs d'un joueur dans des bornes possibles pour une partie. */
+export function clampReportPlayer<T extends Partial<MatchReportPlayerPayload>>(p: T, playersCount: number, durationSec: number): T {
+    const int = (v: unknown, max: number) => Math.min(max, Math.max(0, Math.round(Number(v) || 0)));
+    const maxEliminations = Math.max(0, playersCount - 1);
+    const eliminations = int(p.eliminations, maxEliminations);
+    return {
+        ...p,
+        survivalTimeSec: int(p.survivalTimeSec, durationSec),
+        eliminations,
+        scoreEarned: int(p.scoreEarned, REPORT_LIMITS.maxScore),
+        currencyEarned: int(
+            p.currencyEarned,
+            REPORT_LIMITS.maxCurrencyBase + eliminations * REPORT_LIMITS.currencyPerElimination
+        ),
+        transformationsCount: int(p.transformationsCount, REPORT_LIMITS.maxStat),
+        tauntsUsed: int(p.tauntsUsed, REPORT_LIMITS.maxStat),
+        propsDestroyed: int(p.propsDestroyed, REPORT_LIMITS.maxStat),
+        damageDealt: int(p.damageDealt, REPORT_LIMITS.maxStat),
+        damageTaken: int(p.damageTaken, REPORT_LIMITS.maxStat),
+        shotsFired: int(p.shotsFired, REPORT_LIMITS.maxStat),
+        shotsHit: int(p.shotsHit, REPORT_LIMITS.maxStat),
+    };
+}
+
+/** reportId accepté : lettres, chiffres et tirets (UUID), sinon ignoré */
+export function sanitizeReportId(raw: unknown): string | null {
+    return typeof raw === 'string' && /^[A-Za-z0-9-]{8,64}$/.test(raw) ? raw : null;
 }
 
 const PARIS_DATETIME_FORMATTER = new Intl.DateTimeFormat('en-GB', {
@@ -118,11 +163,18 @@ export async function persistMatchReport(
         body.winningTeam === 'HIDER' || body.winningTeam === 'SEEKER' || body.winningTeam === 'DRAW'
             ? body.winningTeam
             : 'DRAW';
-    const players = Array.isArray(body.players) ? body.players : [];
-    const events = Array.isArray(body.events) ? body.events : [];
+    const durationSec = Math.min(
+        REPORT_LIMITS.maxDurationSec,
+        Math.max(0, Math.round(Number(body.durationSec) || 0))
+    );
+    const rawPlayers = Array.isArray(body.players) ? body.players.slice(0, REPORT_LIMITS.maxPlayers) : [];
+    const players = rawPlayers.map((p) => clampReportPlayer(p, rawPlayers.length, durationSec));
+    const events = Array.isArray(body.events) ? body.events.slice(0, REPORT_LIMITS.maxEvents) : [];
+    // Partie avec commandes de triche de l'hôte : enregistrée, mais sans stats ni pièces
+    const unranked = body.unranked === true;
+    const reportId = sanitizeReportId(body.reportId);
 
     const now = new Date();
-    const durationSec = Math.max(0, Math.round(Number(body.durationSec) || 0));
     const endDate = body.endTime ? new Date(body.endTime) : now;
     const startDate = body.startTime
         ? new Date(body.startTime)
@@ -137,6 +189,23 @@ export async function persistMatchReport(
     let resolvedMapInternalName = mapInternalName;
 
     try {
+        // Rapport déjà reçu (renvoi après une coupure) : on ne crédite pas deux fois
+        if (reportId) {
+            const [dupRows] = await connection.query<Array<RowDataPacket & { match_id: number }>>(
+                `SELECT match_id FROM matches WHERE report_id = ? LIMIT 1`,
+                [reportId]
+            );
+            if (dupRows.length > 0) {
+                return {
+                    matchId: Number(dupRows[0].match_id),
+                    mapInternalName,
+                    persistedPlayersCount: 0,
+                    telemetryStored: false,
+                    duplicate: true,
+                };
+            }
+        }
+
         await connection.beginTransaction();
 
         // 1. Résolution de map_id via internal_name (avec repli propre si la carte n'est pas encore synchronisée)
@@ -177,9 +246,9 @@ export async function persistMatchReport(
 
         // 2. Insertion de la partie dans matches
         const [matchInsert] = await connection.query<ResultSetHeader>(
-            `INSERT INTO matches (server_id, start_time, end_time, duration_seconds, winning_team, map_id)
-             VALUES (?, ?, ?, ?, ?, ?)`,
-            [serverId, startMysql, endMysql, durationSec, winningTeam, mapId]
+            `INSERT INTO matches (server_id, start_time, end_time, duration_seconds, winning_team, map_id, report_id)
+             VALUES (?, ?, ?, ?, ?, ?, ?)`,
+            [serverId, startMysql, endMysql, durationSec, winningTeam, mapId, reportId]
         );
         matchId = Number(matchInsert.insertId);
 
@@ -201,12 +270,15 @@ export async function persistMatchReport(
         }
 
         // Filtrage des joueurs authentifiés (userId SQL valide)
-        const authPlayers = players.filter(
+        const authPlayers = unranked ? [] : players.filter(
             (p): p is IncomingMatchReportPlayer & { userId: number } =>
                 typeof p.userId === 'number' && Number.isInteger(p.userId) && p.userId > 0
         );
+        if (unranked) {
+            warn(`[Internal] Match #${matchId} non classé (commandes de l'hôte utilisées) : stats et pièces ignorées.`);
+        }
 
-        if (authPlayers.length === 0 && players.length > 0) {
+        if (!unranked && authPlayers.length === 0 && players.length > 0) {
             warn(
                 `[Internal] Match #${matchId} reçu avec ${players.length} joueur(s) mais aucun userId SQL authentifié (tous invités ou JWT non résolu côté game-server).`
             );
@@ -390,6 +462,7 @@ export async function persistMatchReport(
         await db.collection('match_telemetry').insertOne({
             matchId,
             serverId,
+            unranked,
             map: resolvedMapInternalName,
             durationSec,
             winnerTeam: winningTeam,
