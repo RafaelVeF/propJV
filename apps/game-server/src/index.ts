@@ -85,6 +85,7 @@ import {
     computeMineLanding,
     shouldMineDetonate,
     resolveExplosion,
+    explosionHitsDecorProp,
     getAttackOrigin
 } from './systems/combat.js';
 import {
@@ -251,6 +252,7 @@ interface ActiveZap {
     damageAcc: number;
     lastHitId: string | null;
     hitAnyProp: boolean;
+    hitAnyDecorProp: boolean;
 }
 
 interface ActiveMine {
@@ -507,12 +509,22 @@ function closeMapVote(room: GameRoom) {
  * Un rectangle d'objet qui contient déjà le point de départ du tir est ignoré : l'arme d'un chasseur
  * collé juste sous un objet se trouve au-dessus de son pied, et sinon tous ses tirs s'y arrêteraient.
  */
-function getAttackObstacles(room: GameRoom, hunter: Player): Rectangle[] {
-    if (room.decorColliders.length === 0) return room.movementObstacles;
+/**
+ * Retourne les rectangles des objets/props du décor (hors murs) éligibles à bloquer un tir.
+ * Un rectangle d'objet qui contient déjà le point de départ du tir est ignoré pour ne pas
+ * bloquer le chasseur s'il est collé juste sous un objet.
+ */
+function getAttackDecorProps(room: GameRoom, hunter: Player): Rectangle[] {
+    if (room.decorColliders.length === 0) return [];
     const origin = getAttackOrigin(hunter);
-    const decor = room.decorColliders.filter(r =>
+    return room.decorColliders.filter(r =>
         !(origin.x > r.x && origin.x < r.x + r.width && origin.y > r.y && origin.y < r.y + r.height)
     );
+}
+
+function getAttackObstacles(room: GameRoom, hunter: Player): Rectangle[] {
+    const decor = getAttackDecorProps(room, hunter);
+    if (decor.length === 0) return room.movementObstacles;
     return room.movementObstacles.concat(decor);
 }
 
@@ -697,7 +709,7 @@ function handleHunterAttack(room: GameRoom, hunterId: string, payload: HunterSho
         });
     } else if (weapon === WeaponType.ZAP) {
         const duration = WEAPONS[WeaponType.ZAP].durationMs ?? 3000;
-        const beam = resolveZapBeam(hunter, aim, players, getAttackObstacles(room, hunter));
+        const beam = resolveZapBeam(hunter, aim, players, room.movementObstacles, getAttackDecorProps(room, hunter));
         room.activeZaps.set(hunterId, {
             hunterId,
             aimX: aim.x,
@@ -705,7 +717,8 @@ function handleHunterAttack(room: GameRoom, hunterId: string, payload: HunterSho
             endsAt: now + duration,
             damageAcc: 0,
             lastHitId: beam.hitPlayerId,
-            hitAnyProp: Boolean(beam.hitPlayerId)
+            hitAnyProp: Boolean(beam.hitPlayerId),
+            hitAnyDecorProp: beam.impactKind === 'decor_prop'
         });
 
         broadcastToRoom(room.key, {
@@ -731,9 +744,10 @@ function handleHunterAttack(room: GameRoom, hunterId: string, payload: HunterSho
             } satisfies ZapStatePayload
         });
     } else {
+        const decorProps = getAttackDecorProps(room, hunter);
         const result = weapon === WeaponType.PISTOL
-            ? resolvePistolShot(hunter, aim, players, getAttackObstacles(room, hunter))
-            : resolveMeleeHit(hunter, aim, players, getAttackObstacles(room, hunter));
+            ? resolvePistolShot(hunter, aim, players, room.movementObstacles, decorProps)
+            : resolveMeleeHit(hunter, aim, players, room.movementObstacles, decorProps);
 
         broadcastToRoom(room.key, {
             type: MessageType.HUNTER_SHOOT,
@@ -747,8 +761,8 @@ function handleHunterAttack(room: GameRoom, hunterId: string, payload: HunterSho
 
         if (result.hits.length > 0) {
             result.hits.forEach(hit => applyDamage(room, hit.playerId, hit.damage, hunterId, weapon));
-        } else {
-            // Tir dans le vide, sur un mur ou sur un faux prop : pénalité autoritaire sur les PV du Seeker
+        } else if (result.impactKind === 'decor_prop') {
+            // Pénalité uniquement lorsqu'un objet/prop du décor (non joueur) est touché (jamais sur mur/sol/vide)
             applySeekerMissPenalty(room, hunterId, weapon);
         }
     }
@@ -770,16 +784,22 @@ function updateZaps(room: GameRoom, now: number, deltaTime: number) {
     room.activeZaps.forEach((zap, hunterId) => {
         const hunter = room.players.get(hunterId);
         if (!hunter || !isAlive(hunter) || hunter.role !== PlayerRole.HUNTER || now >= zap.endsAt) {
-            const missedCompletely = Boolean(hunter && isAlive(hunter) && hunter.role === PlayerRole.HUNTER && now >= zap.endsAt && !zap.hitAnyProp);
+            const hitOnlyDecorProp = Boolean(
+                hunter && isAlive(hunter) && hunter.role === PlayerRole.HUNTER &&
+                now >= zap.endsAt && !zap.hitAnyProp && zap.hitAnyDecorProp
+            );
             stopHunterZap(room, hunterId);
-            if (missedCompletely) {
+            if (hitOnlyDecorProp) {
                 applySeekerMissPenalty(room, hunterId, WeaponType.ZAP);
             }
             sendWeaponState(room, hunterId, now);
             return;
         }
 
-        const beam = resolveZapBeam(hunter, { x: zap.aimX, y: zap.aimY }, room.players.values(), getAttackObstacles(room, hunter));
+        const beam = resolveZapBeam(hunter, { x: zap.aimX, y: zap.aimY }, room.players.values(), room.movementObstacles, getAttackDecorProps(room, hunter));
+        if (beam.impactKind === 'decor_prop') {
+            zap.hitAnyDecorProp = true;
+        }
         broadcastToRoom(room.key, {
             type: MessageType.ZAP_STATE,
             payload: {
@@ -880,7 +900,7 @@ function updateGrenades(room: GameRoom, now: number) {
         });
         if (hits.length > 0) {
             hits.forEach(hit => applyDamage(room, hit.playerId, hit.damage, grenade.hunterId, WeaponType.GRENADE));
-        } else {
+        } else if (explosionHitsDecorProp(grenade, room.movementObstacles, room.decorColliders, WeaponType.GRENADE)) {
             applySeekerMissPenalty(room, grenade.hunterId, WeaponType.GRENADE);
         }
     }
