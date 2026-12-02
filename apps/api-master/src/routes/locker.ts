@@ -7,7 +7,16 @@ import {
   EquippedTauntSlot,
   ShopItem,
   LockerActionResponse,
-  DEFAULT_HUNTER_EMOTES
+  DEFAULT_HUNTER_EMOTES,
+  isValidCharacterColorId,
+  normalizeCharacterColorId,
+  isValidCharacterHatId,
+  normalizeCharacterHatId,
+  parseUserSettingsJson,
+  resolveUnlockedColors,
+  resolveUnlockedHats,
+  type CharacterColorId,
+  type CharacterHatId
 } from '@prop-hunt/shared';
 
 const router: Router = Router();
@@ -79,17 +88,9 @@ router.get('/', requireAuth, async (req: AuthRequest, res: Response): Promise<vo
     const isAdmin = Boolean(
       Number(balanceRows[0]?.admin_flag) === 1 || balanceRows[0]?.admin_flag === true
     );
-    let parsedSettings: Record<string, unknown> = {};
-    const rawSettings = balanceRows[0]?.settings;
-    if (typeof rawSettings === 'string') {
-      try {
-        parsedSettings = JSON.parse(rawSettings) as Record<string, unknown>;
-      } catch {
-        parsedSettings = {};
-      }
-    } else if (rawSettings && typeof rawSettings === 'object') {
-      parsedSettings = rawSettings as Record<string, unknown>;
-    }
+    const parsedSettings = parseUserSettingsJson(balanceRows[0]?.settings);
+    const unlockedColors = resolveUnlockedColors(parsedSettings, isAdmin);
+    const unlockedHats = resolveUnlockedHats(parsedSettings, isAdmin);
     const savedClassId = Number(parsedSettings.activeSeekerClassId);
 
     // 2. Taunts possédés par le joueur et leurs slots d'équipement (wheel_slot 1..5)
@@ -221,6 +222,16 @@ router.get('/', requireAuth, async (req: AuthRequest, res: Response): Promise<vo
       });
     }
 
+    const rawHunterColor = normalizeCharacterColorId(parsedSettings.hunterColor);
+    const rawPropColor = normalizeCharacterColorId(parsedSettings.propColor);
+    const rawHunterHat = normalizeCharacterHatId(parsedSettings.hunterHat);
+    const rawPropHat = normalizeCharacterHatId(parsedSettings.propHat);
+
+    const hunterColor = unlockedColors.includes(rawHunterColor) ? rawHunterColor : 'base';
+    const propColor = unlockedColors.includes(rawPropColor) ? rawPropColor : 'base';
+    const hunterHat = unlockedHats.includes(rawHunterHat) ? rawHunterHat : 'none';
+    const propHat = unlockedHats.includes(rawPropHat) ? rawPropHat : 'none';
+
     const response: LockerOverviewResponse = {
       success: true,
       balance,
@@ -229,6 +240,12 @@ router.get('/', requireAuth, async (req: AuthRequest, res: Response): Promise<vo
       ownedTaunts: ownedTauntItems,
       ownedClasses,
       activeClassId: resolvedActiveClassId,
+      hunterColor,
+      propColor,
+      hunterHat,
+      propHat,
+      unlockedColors,
+      unlockedHats,
       ownedEmotes
     };
 
@@ -464,6 +481,167 @@ router.put('/classes/active', requireAuth, async (req: AuthRequest, res: Respons
   } catch (err) {
     console.error('[Locker API] Erreur lors du choix de classe :', err);
     res.status(500).json({ success: false, message: 'Erreur lors du choix de classe.' });
+  }
+});
+
+type AllowedCustomizationKey = 'hunterColor' | 'propColor' | 'hunterHat' | 'propHat';
+
+async function saveUserCustomizationFields(
+  userId: number,
+  updates: Array<[AllowedCustomizationKey, string]>
+): Promise<void> {
+  const jsonPairs = updates.map(([key]) => `'$.${key}', ?`).join(', ');
+  const params: (string | number)[] = [...updates.map(([, value]) => value), userId];
+  await pool.query(
+    `UPDATE users SET settings = JSON_SET(COALESCE(settings, '{}'), ${jsonPairs}) WHERE user_id = ?`,
+    params
+  );
+}
+
+async function getUserUnlockContext(
+  userId: number
+): Promise<{ unlockedColors: CharacterColorId[]; unlockedHats: CharacterHatId[] }> {
+  const [rows] = await pool.query<UserBalanceRow[]>(
+    `SELECT settings, admin_flag FROM users WHERE user_id = ? LIMIT 1`,
+    [userId]
+  );
+  const isAdmin = Boolean(Number(rows[0]?.admin_flag) === 1 || rows[0]?.admin_flag === true);
+  const parsed = parseUserSettingsJson(rows[0]?.settings);
+  return {
+    unlockedColors: resolveUnlockedColors(parsed, isAdmin),
+    unlockedHats: resolveUnlockedHats(parsed, isAdmin)
+  };
+}
+
+/**
+ * PUT /api/locker/colors
+ * Sauvegarde les couleurs équipées du Hunter et/ou du Prop (Canard) dans users.settings
+ */
+router.put('/colors', requireAuth, async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const userId = Number((req.user as any)?.userId);
+    if (!userId || Number.isNaN(userId)) {
+      res.status(401).json({ success: false, message: 'Utilisateur non authentifié.' });
+      return;
+    }
+
+    const body = (req.body || {}) as { hunterColor?: unknown; propColor?: unknown };
+    const hasHunter = body.hunterColor !== undefined;
+    const hasProp = body.propColor !== undefined;
+
+    if (!hasHunter && !hasProp) {
+      res.status(400).json({ success: false, message: 'Aucune couleur fournie.' });
+      return;
+    }
+    if (hasHunter && !isValidCharacterColorId(body.hunterColor)) {
+      res.status(400).json({ success: false, message: 'Couleur Hunter invalide.' });
+      return;
+    }
+    if (hasProp && !isValidCharacterColorId(body.propColor)) {
+      res.status(400).json({ success: false, message: 'Couleur Prop invalide.' });
+      return;
+    }
+
+    const { unlockedColors } = await getUserUnlockContext(userId);
+    if (
+      (hasHunter && !unlockedColors.includes(body.hunterColor as CharacterColorId)) ||
+      (hasProp && !unlockedColors.includes(body.propColor as CharacterColorId))
+    ) {
+      res.status(403).json({
+        success: false,
+        message: "Débloquez cette couleur dans la Boutique avant de l'équiper."
+      });
+      return;
+    }
+
+    const updates: Array<[AllowedCustomizationKey, string]> = [];
+    const responsePayload: LockerActionResponse = {
+      success: true,
+      message: 'Couleur enregistrée !'
+    };
+
+    if (hasHunter) {
+      const hunterColor = body.hunterColor as CharacterColorId;
+      updates.push(['hunterColor', hunterColor]);
+      responsePayload.hunterColor = hunterColor;
+    }
+    if (hasProp) {
+      const propColor = body.propColor as CharacterColorId;
+      updates.push(['propColor', propColor]);
+      responsePayload.propColor = propColor;
+    }
+
+    await saveUserCustomizationFields(userId, updates);
+    res.json(responsePayload);
+  } catch (err) {
+    console.error('[Locker API] Erreur lors de la sauvegarde des couleurs :', err);
+    res.status(500).json({ success: false, message: 'Erreur lors de la sauvegarde des couleurs.' });
+  }
+});
+
+/**
+ * PUT /api/locker/equipment
+ * Sauvegarde les chapeaux / équipements du Hunter et/ou du Prop (Canard) dans users.settings
+ */
+router.put('/equipment', requireAuth, async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const userId = Number((req.user as any)?.userId);
+    if (!userId || Number.isNaN(userId)) {
+      res.status(401).json({ success: false, message: 'Utilisateur non authentifié.' });
+      return;
+    }
+
+    const body = (req.body || {}) as { hunterHat?: unknown; propHat?: unknown };
+    const hasHunter = body.hunterHat !== undefined;
+    const hasProp = body.propHat !== undefined;
+
+    if (!hasHunter && !hasProp) {
+      res.status(400).json({ success: false, message: 'Aucun équipement fourni.' });
+      return;
+    }
+    if (hasHunter && !isValidCharacterHatId(body.hunterHat)) {
+      res.status(400).json({ success: false, message: 'Équipement Hunter invalide.' });
+      return;
+    }
+    if (hasProp && !isValidCharacterHatId(body.propHat)) {
+      res.status(400).json({ success: false, message: 'Équipement Prop invalide.' });
+      return;
+    }
+
+    const { unlockedHats } = await getUserUnlockContext(userId);
+    if (
+      (hasHunter && !unlockedHats.includes(body.hunterHat as CharacterHatId)) ||
+      (hasProp && !unlockedHats.includes(body.propHat as CharacterHatId))
+    ) {
+      res.status(403).json({
+        success: false,
+        message: "Débloquez cet équipement dans la Boutique avant de l'équiper."
+      });
+      return;
+    }
+
+    const updates: Array<[AllowedCustomizationKey, string]> = [];
+    const responsePayload: LockerActionResponse = {
+      success: true,
+      message: 'Équipement enregistré !'
+    };
+
+    if (hasHunter) {
+      const hunterHat = body.hunterHat as CharacterHatId;
+      updates.push(['hunterHat', hunterHat]);
+      responsePayload.hunterHat = hunterHat;
+    }
+    if (hasProp) {
+      const propHat = body.propHat as CharacterHatId;
+      updates.push(['propHat', propHat]);
+      responsePayload.propHat = propHat;
+    }
+
+    await saveUserCustomizationFields(userId, updates);
+    res.json(responsePayload);
+  } catch (err) {
+    console.error('[Locker API] Erreur lors de la sauvegarde équipement :', err);
+    res.status(500).json({ success: false, message: "Erreur lors de la sauvegarde de l'équipement." });
   }
 });
 

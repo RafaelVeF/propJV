@@ -5,6 +5,7 @@ import {
   PlayerRole,
   WeaponType,
   getPlayerHurtbox,
+  resolveTauntAudioPath,
   type GrenadeExplodedPayload,
   type HunterEmotePayload,
   type HitboxTogglePayload,
@@ -15,6 +16,7 @@ import {
   type PlayerDiedPayload,
   type PlayerHitPayload,
   type PropDefinition,
+  type PropWhistlePayload,
   type RoundEndPayload,
   type RoundStartPayload,
   type RoundTimerTickPayload,
@@ -92,6 +94,10 @@ export function registerGameNetworkHandlers(deps: GameNetworkDeps): void {
     player.maxHealth = payload.player.maxHealth ?? player.currentProp.health;
     player.lastHitTimestamp = payload.player.lastHitTimestamp ?? 0;
     player.skinId = payload.player.skinId;
+    if (payload.player.hunterColor) player.hunterColor = payload.player.hunterColor;
+    if (payload.player.propColor) player.propColor = payload.player.propColor;
+    if (payload.player.hunterHat) player.hunterHat = payload.player.hunterHat;
+    if (payload.player.propHat) player.propHat = payload.player.propHat;
     console.log('[WS] Bienvenue ! Mon ID joueur :', networkManager.localPlayerId, `(HP: ${player.health}/${player.maxHealth})`);
   });
 
@@ -110,7 +116,11 @@ export function registerGameNetworkHandlers(deps: GameNetworkDeps): void {
       currentProp: propDef,
       variantIndex: ('variantIndex' in newP && newP.variantIndex !== undefined) ? newP.variantIndex : 0,
       role: newP.role,
-      skinId: newP.skinId
+      skinId: newP.skinId,
+      hunterColor: newP.hunterColor,
+      propColor: newP.propColor,
+      hunterHat: newP.hunterHat,
+      propHat: newP.propHat
     });
     console.log('[WS] Nouveau joueur rejoint :', newP.id);
   });
@@ -199,6 +209,10 @@ export function registerGameNetworkHandlers(deps: GameNetworkDeps): void {
         player.targetY = p.y;
         if (p.name) state.localPlayerName = p.name;
         if (p.skinId !== undefined) player.skinId = p.skinId;
+        if (p.hunterColor !== undefined) player.hunterColor = p.hunterColor;
+        if (p.propColor !== undefined) player.propColor = p.propColor;
+        if (p.hunterHat !== undefined) player.hunterHat = p.hunterHat;
+        if (p.propHat !== undefined) player.propHat = p.propHat;
         if (p.health !== undefined) player.health = p.health;
         if ('maxHealth' in p && p.maxHealth !== undefined) player.maxHealth = p.maxHealth;
         if ('lastHitTimestamp' in p && p.lastHitTimestamp !== undefined) player.lastHitTimestamp = p.lastHitTimestamp;
@@ -236,6 +250,10 @@ export function registerGameNetworkHandlers(deps: GameNetworkDeps): void {
           op.variantIndex = pVariantIndex;
           op.role = p.role;
           if (p.skinId !== undefined) op.skinId = p.skinId;
+          if (p.hunterColor !== undefined) op.hunterColor = p.hunterColor;
+          if (p.propColor !== undefined) op.propColor = p.propColor;
+          if (p.hunterHat !== undefined) op.hunterHat = p.hunterHat;
+          if (p.propHat !== undefined) op.propHat = p.propHat;
         } else {
           otherPlayers.set(p.id, {
             x: p.x,
@@ -249,7 +267,11 @@ export function registerGameNetworkHandlers(deps: GameNetworkDeps): void {
             currentProp: propDef,
             variantIndex: pVariantIndex,
             role: p.role,
-            skinId: p.skinId
+            skinId: p.skinId,
+            hunterColor: p.hunterColor,
+            propColor: p.propColor,
+            hunterHat: p.hunterHat,
+            propHat: p.propHat
           });
         }
       }
@@ -301,6 +323,21 @@ export function registerGameNetworkHandlers(deps: GameNetworkDeps): void {
     if (payload.playerId && payload.playerId !== networkManager.localPlayerId) {
       hunterAnimator.playEmote(payload.playerId, payload.emoteId);
     }
+  });
+
+  networkManager.on<PropWhistlePayload>(MessageType.PROP_WHISTLE, (payload) => {
+    const isSelf = payload.playerId === networkManager.localPlayerId;
+    const emitter = isSelf ? player : otherPlayers.get(payload.playerId);
+    const px = emitter ? emitter.x : state.view.camX;
+    const py = emitter ? emitter.y : state.view.camY;
+    vfx.spawnTauntWave(px, py);
+
+    const dist = Math.hypot(px - state.view.camX, py - state.view.camY);
+    const audio = new Audio(resolveTauntAudioPath(payload.soundKey));
+    audio.volume = Math.max(0.08, Math.min(0.65, 1 - dist / 900));
+    void audio.play().catch(() => {
+      // Lecture audio bloquée ou indisponible dans l'environnement courant
+    });
   });
 
   networkManager.on<GrenadeExplodedPayload>(MessageType.GRENADE_EXPLODED, (payload) => {

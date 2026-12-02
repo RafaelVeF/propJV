@@ -86,6 +86,92 @@ export const GAMEPLAY_CONFIG: GameplayConfig = {
   regeneration_amount: 1           // +1 PV
 };
 
+export type CharacterColorId = 'base' | 'red' | 'black' | 'violet';
+
+export interface CharacterColorOption {
+  id: CharacterColorId;
+  label: string;
+  hunterBaseLabel: string;
+  propBaseLabel: string;
+  swatchHex: string;
+  propSwatchHex?: string;
+}
+
+export const CHARACTER_COLOR_OPTIONS: CharacterColorOption[] = [
+  {
+    id: 'base',
+    label: 'Base',
+    hunterBaseLabel: 'Gris (Base)',
+    propBaseLabel: 'Jaune (Base)',
+    swatchHex: '#94a3b8',
+    propSwatchHex: '#facc15'
+  },
+  {
+    id: 'red',
+    label: 'Rouge',
+    hunterBaseLabel: 'Rouge',
+    propBaseLabel: 'Rouge',
+    swatchHex: '#dc2626'
+  },
+  {
+    id: 'black',
+    label: 'Noir',
+    hunterBaseLabel: 'Noir',
+    propBaseLabel: 'Noir',
+    swatchHex: '#1f2937'
+  },
+  {
+    id: 'violet',
+    label: 'Violet',
+    hunterBaseLabel: 'Violet (Fuchsia)',
+    propBaseLabel: 'Violet (Fuchsia)',
+    swatchHex: '#d946ef'
+  }
+];
+
+export function isValidCharacterColorId(value: unknown): value is CharacterColorId {
+  return value === 'base' || value === 'red' || value === 'black' || value === 'violet';
+}
+
+export function normalizeCharacterColorId(
+  value: unknown,
+  fallback: CharacterColorId = 'base'
+): CharacterColorId {
+  return isValidCharacterColorId(value) ? value : fallback;
+}
+
+export type CharacterHatId = 'none' | 'cowboy';
+
+export interface CharacterHatOption {
+  id: CharacterHatId;
+  name: string;
+  description: string;
+}
+
+export const CHARACTER_HAT_OPTIONS: CharacterHatOption[] = [
+  {
+    id: 'none',
+    name: 'Aucun',
+    description: 'Tête libre sans couvre-chef'
+  },
+  {
+    id: 'cowboy',
+    name: 'Chapeau Cowboy',
+    description: 'Calque pixel-art cowboy'
+  }
+];
+
+export function isValidCharacterHatId(value: unknown): value is CharacterHatId {
+  return value === 'none' || value === 'cowboy';
+}
+
+export function normalizeCharacterHatId(
+  value: unknown,
+  fallback: CharacterHatId = 'none'
+): CharacterHatId {
+  return isValidCharacterHatId(value) ? value : fallback;
+}
+
 export interface BasePlayer {
   id: string;
   name: string;
@@ -95,6 +181,10 @@ export interface BasePlayer {
   maxHealth?: number;
   lastHitTimestamp?: number; // Timestamp du dernier hit reçu
   skinId?: number; // ID de la tenue sélectionnée dans le Casier (1 = Hunter, 3 = Black_Hunter, 4 = Cowboy_Hunter)
+  hunterColor?: CharacterColorId;
+  propColor?: CharacterColorId;
+  hunterHat?: CharacterHatId;
+  propHat?: CharacterHatId;
 }
 
 /** Retourne le dossier d'assets du Chasseur correspondant à l'ID de tenue */
@@ -644,6 +734,10 @@ export interface LobbyPlayerInfo {
   isReady: boolean;
   isHost: boolean;
   skinId?: number;
+  hunterColor?: CharacterColorId;
+  propColor?: CharacterColorId;
+  hunterHat?: CharacterHatId;
+  propHat?: CharacterHatId;
 }
 
 export interface CreateRoomPayload {
@@ -914,10 +1008,104 @@ export interface ClaimAchievementResponse {
 // BOUTIQUE (SHOP) & CASIER (LOCKER)
 // =========================================================================
 
-export type ShopItemCategory = 'TAUNT' | 'SEEKER_CLASS' | 'EMOTE';
+export type ShopItemCategory = 'TAUNT' | 'SEEKER_CLASS' | 'EMOTE' | 'COLOR' | 'HAT';
+
+export interface ShopColorDefinition {
+  numericId: number;
+  colorId: Exclude<CharacterColorId, 'base'>;
+  name: string;
+  description: string;
+  price: number;
+  swatchHex: string;
+}
+
+export const SHOP_COLOR_CATALOG: ShopColorDefinition[] = [
+  {
+    numericId: 1,
+    colorId: 'red',
+    name: 'Couleur Rouge',
+    description: 'Débloque le coloris Rouge pour votre Hunter et votre Canard.',
+    price: 100,
+    swatchHex: '#dc2626'
+  },
+  {
+    numericId: 2,
+    colorId: 'black',
+    name: 'Couleur Noir',
+    description: 'Débloque le coloris Noir furtif pour votre Hunter et votre Canard.',
+    price: 150,
+    swatchHex: '#1f2937'
+  },
+  {
+    numericId: 3,
+    colorId: 'violet',
+    name: 'Couleur Violet (Fuchsia)',
+    description: 'Débloque le coloris Violet Fuchsia pour votre Hunter et votre Canard.',
+    price: 200,
+    swatchHex: '#d946ef'
+  }
+];
+
+export interface ShopHatDefinition {
+  numericId: number;
+  hatId: Exclude<CharacterHatId, 'none'>;
+  name: string;
+  description: string;
+  price: number;
+}
+
+export const SHOP_HAT_CATALOG: ShopHatDefinition[] = [
+  {
+    numericId: 1,
+    hatId: 'cowboy',
+    name: 'Chapeau Cowboy',
+    description: 'Débloque le calque Chapeau Cowboy pixel-art pour votre Hunter et votre Canard.',
+    price: 250
+  }
+];
+
+export function parseUserSettingsJson(raw: unknown): Record<string, unknown> {
+  if (typeof raw === 'string') {
+    try {
+      const parsed = JSON.parse(raw);
+      return parsed && typeof parsed === 'object' ? (parsed as Record<string, unknown>) : {};
+    } catch {
+      return {};
+    }
+  }
+  return raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
+}
+
+export function resolveUnlockedColors(
+  settings: Record<string, unknown>,
+  isAdmin = false
+): CharacterColorId[] {
+  if (isAdmin) return CHARACTER_COLOR_OPTIONS.map((c) => c.id);
+  const owned = new Set<CharacterColorId>(['base']);
+  if (Array.isArray(settings.unlockedColors)) {
+    settings.unlockedColors.forEach((entry) => {
+      if (isValidCharacterColorId(entry)) owned.add(entry);
+    });
+  }
+  return Array.from(owned);
+}
+
+export function resolveUnlockedHats(
+  settings: Record<string, unknown>,
+  isAdmin = false
+): CharacterHatId[] {
+  if (isAdmin) return CHARACTER_HAT_OPTIONS.map((h) => h.id);
+  const owned = new Set<CharacterHatId>(['none']);
+  if (Array.isArray(settings.unlockedHats)) {
+    settings.unlockedHats.forEach((entry) => {
+      if (isValidCharacterHatId(entry)) owned.add(entry);
+    });
+  }
+  return Array.from(owned);
+}
 
 export interface ShopItem {
-  id: string; // Ex: 'taunt_1', 'class_2', 'emote_dance'
+  id: string; // Ex: 'taunt_1', 'color_red', 'hat_cowboy', 'emote_dance'
   numericId: number;
   category: ShopItemCategory;
   name: string;
@@ -925,6 +1113,9 @@ export interface ShopItem {
   price: number;
   icon: string;
   assetPath?: string;
+  colorId?: CharacterColorId;
+  hatId?: CharacterHatId;
+  swatchHex?: string;
   isOwned: boolean;
   isDefault?: boolean;
   cooldown?: number;
@@ -964,6 +1155,20 @@ export interface EquippedTauntSlot {
   cooldown: number;
 }
 
+export function resolveTauntAudioPath(soundKeyOrPath?: string): string {
+  const key = (soundKeyOrPath || '').toLowerCase();
+  if (key.includes('chicken') || key.includes('poule')) {
+    return '/assets/audio/chicken.ogg';
+  }
+  if (key.includes('laugh') || key.includes('rire')) {
+    return '/assets/audio/evil_laugh.ogg';
+  }
+  if (key.startsWith('/assets/audio/') && key.endsWith('.ogg')) {
+    return soundKeyOrPath as string;
+  }
+  return '/assets/audio/whistle.ogg';
+}
+
 export interface LockerOverviewResponse {
   success: boolean;
   balance: number;
@@ -972,6 +1177,12 @@ export interface LockerOverviewResponse {
   ownedTaunts: ShopItem[];
   ownedClasses: ShopItem[];
   activeClassId: number;
+  hunterColor?: CharacterColorId;
+  propColor?: CharacterColorId;
+  hunterHat?: CharacterHatId;
+  propHat?: CharacterHatId;
+  unlockedColors?: CharacterColorId[];
+  unlockedHats?: CharacterHatId[];
   ownedEmotes: ShopItem[];
 }
 
@@ -987,12 +1198,26 @@ export interface SelectSeekerClassPayload {
   classId: number;
 }
 
+export interface UpdateCharacterColorsPayload {
+  hunterColor?: CharacterColorId;
+  propColor?: CharacterColorId;
+}
+
+export interface UpdateCharacterEquipmentPayload {
+  hunterHat?: CharacterHatId;
+  propHat?: CharacterHatId;
+}
+
 export interface LockerActionResponse {
   success: boolean;
   message: string;
   equippedTauntSlots?: (EquippedTauntSlot | null)[];
   equippedEmoteSlots?: (string | null)[];
   activeClassId?: number;
+  hunterColor?: CharacterColorId;
+  propColor?: CharacterColorId;
+  hunterHat?: CharacterHatId;
+  propHat?: CharacterHatId;
   errors?: unknown[];
 }
 

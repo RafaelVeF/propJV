@@ -1,3 +1,7 @@
+import type { CharacterColorId, CharacterHatId } from '@prop-hunt/shared';
+import { drawHatOnDuckFrame } from './hatOverlay';
+import { getRecoloredSpriteSource } from './paletteSwap';
+
 /** Animation du personnage joueur dessiné dans les sources Aseprite propPlayer_*. */
 type DuckAnimation =
   | 'frontMove' | 'frontStatic' | 'backMove' | 'backStatic' | 'leftMove' | 'rightMove' | 'rightStatic'
@@ -105,7 +109,9 @@ export function drawPlayerDuck(
   y: number,
   radius: number,
   now: number,
-  alpha: number
+  alpha: number,
+  colorId: CharacterColorId = 'base',
+  hatId: CharacterHatId = 'none'
 ): boolean {
   let state = states.get(characterId);
   if (!state) {
@@ -147,6 +153,7 @@ export function drawPlayerDuck(
   const image = getImage(animation);
   if (!image.complete || image.naturalWidth < FRAME_SIZE * FRAME_COUNTS[animation]) return false;
 
+  const source = getRecoloredSpriteSource(image, 'duck', colorId);
   const frameDuration = FRAME_DURATIONS[animation];
   const frame = moving
     ? Math.floor(Math.max(0, now - state.animationStartedAt) / frameDuration) % FRAME_COUNTS[animation]
@@ -162,9 +169,11 @@ export function drawPlayerDuck(
     // Il n'existe pas de feuille d'attente gauche : miroir de la pose droite.
     ctx.translate(x, 0);
     ctx.scale(-1, 1);
-    ctx.drawImage(image, sourceX, 0, FRAME_SIZE, FRAME_SIZE, -DRAW_SIZE / 2, drawY, DRAW_SIZE, DRAW_SIZE);
+    ctx.drawImage(source, sourceX, 0, FRAME_SIZE, FRAME_SIZE, -DRAW_SIZE / 2, drawY, DRAW_SIZE, DRAW_SIZE);
+    drawHatOnDuckFrame(ctx, hatId, animation, frame, -DRAW_SIZE / 2, drawY, DRAW_SIZE, FRAME_SIZE);
   } else {
-    ctx.drawImage(image, sourceX, 0, FRAME_SIZE, FRAME_SIZE, drawX, drawY, DRAW_SIZE, DRAW_SIZE);
+    ctx.drawImage(source, sourceX, 0, FRAME_SIZE, FRAME_SIZE, drawX, drawY, DRAW_SIZE, DRAW_SIZE);
+    drawHatOnDuckFrame(ctx, hatId, animation, frame, drawX, drawY, DRAW_SIZE, FRAME_SIZE);
   }
   ctx.restore();
   return true;

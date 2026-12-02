@@ -3,7 +3,15 @@ import assert from 'node:assert';
 import {
   ShopItem,
   EquippedTauntSlot,
-  DEFAULT_HUNTER_EMOTES
+  DEFAULT_HUNTER_EMOTES,
+  CHARACTER_COLOR_OPTIONS,
+  CHARACTER_HAT_OPTIONS,
+  SHOP_COLOR_CATALOG,
+  SHOP_HAT_CATALOG,
+  normalizeCharacterColorId,
+  normalizeCharacterHatId,
+  resolveUnlockedColors,
+  resolveUnlockedHats
 } from '@prop-hunt/shared';
 
 describe('Shop & Locker - Tests de la Logique Métier', () => {
@@ -43,5 +51,52 @@ describe('Shop & Locker - Tests de la Logique Métier', () => {
     assert.ok(emoteNames.includes('dance'));
     assert.ok(emoteNames.includes('love'));
     assert.ok(emoteNames.includes('aura'));
+  });
+
+  it('6. Validation et normalisation des couleurs Hunter / Prop du casier', () => {
+    assert.deepStrictEqual(
+      CHARACTER_COLOR_OPTIONS.map((c) => c.id),
+      ['base', 'red', 'black', 'violet']
+    );
+    assert.strictEqual(normalizeCharacterColorId('red'), 'red');
+    assert.strictEqual(normalizeCharacterColorId('black'), 'black');
+    assert.strictEqual(normalizeCharacterColorId('violet'), 'violet');
+    assert.strictEqual(normalizeCharacterColorId('unknown-color'), 'base');
+  });
+
+  it('7. Validation et normalisation des chapeaux / équipements du casier', () => {
+    assert.deepStrictEqual(
+      CHARACTER_HAT_OPTIONS.map((h) => h.id),
+      ['none', 'cowboy']
+    );
+    assert.strictEqual(normalizeCharacterHatId('cowboy'), 'cowboy');
+    assert.strictEqual(normalizeCharacterHatId('none'), 'none');
+    assert.strictEqual(normalizeCharacterHatId('invalid-hat'), 'none');
+  });
+
+  it('8. Catalogue Boutique (couleurs et chapeau) et déblocage universel', () => {
+    assert.deepStrictEqual(
+      SHOP_COLOR_CATALOG.map((c) => c.colorId),
+      ['red', 'black', 'violet']
+    );
+    assert.deepStrictEqual(
+      SHOP_HAT_CATALOG.map((h) => h.hatId),
+      ['cowboy']
+    );
+
+    assert.deepStrictEqual(resolveUnlockedColors({}, false), ['base']);
+    assert.deepStrictEqual(resolveUnlockedColors({ unlockedColors: ['red', 'violet'] }, false), [
+      'base',
+      'red',
+      'violet'
+    ]);
+    assert.deepStrictEqual(resolveUnlockedColors({}, true), ['base', 'red', 'black', 'violet']);
+
+    assert.deepStrictEqual(resolveUnlockedHats({}, false), ['none']);
+    assert.deepStrictEqual(resolveUnlockedHats({ unlockedHats: ['cowboy'] }, false), [
+      'none',
+      'cowboy'
+    ]);
+    assert.deepStrictEqual(resolveUnlockedHats({}, true), ['none', 'cowboy']);
   });
 });

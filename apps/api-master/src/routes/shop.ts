@@ -7,7 +7,12 @@ import {
   ShopItem,
   ShopPurchaseResponse,
   DEFAULT_HUNTER_EMOTES,
-  HunterEmoteDefinition
+  HunterEmoteDefinition,
+  SHOP_COLOR_CATALOG,
+  SHOP_HAT_CATALOG,
+  parseUserSettingsJson,
+  resolveUnlockedColors,
+  resolveUnlockedHats
 } from '@prop-hunt/shared';
 
 const router: Router = Router();
@@ -51,6 +56,7 @@ interface ClassRow extends RowDataPacket {
 interface UserBalanceRow extends RowDataPacket {
   currency_balance: number;
   admin_flag?: number | boolean;
+  settings?: unknown;
 }
 
 interface OwnedItemCheckRow extends RowDataPacket {
@@ -74,17 +80,51 @@ router.get('/', requireAuth, async (req: AuthRequest, res: Response): Promise<vo
       return;
     }
 
-    // 1. Solde et statut admin du joueur
+    // 1. Solde, statut admin et déblocages du joueur
     const [balanceRows] = await pool.query<UserBalanceRow[]>(
-      `SELECT currency_balance, admin_flag FROM users WHERE user_id = ? LIMIT 1`,
+      `SELECT currency_balance, admin_flag, settings FROM users WHERE user_id = ? LIMIT 1`,
       [userId]
     );
     const balance = Number(balanceRows[0]?.currency_balance ?? 0);
     const isAdmin = Boolean(
       Number(balanceRows[0]?.admin_flag) === 1 || balanceRows[0]?.admin_flag === true
     );
+    const parsedSettings = parseUserSettingsJson(balanceRows[0]?.settings);
+    const unlockedColors = new Set(resolveUnlockedColors(parsedSettings, isAdmin));
+    const unlockedHats = new Set(resolveUnlockedHats(parsedSettings, isAdmin));
 
-    // 2. Catalogue des Taunts avec statut d'acquisition
+    // 2. Couleurs Méthode 2 (Hunter & Canard)
+    const colorItems: ShopItem[] = SHOP_COLOR_CATALOG.map((c) => ({
+      id: `color_${c.colorId}`,
+      numericId: c.numericId,
+      category: 'COLOR',
+      name: c.name,
+      description: c.description,
+      price: c.price,
+      icon: 'palette',
+      colorId: c.colorId,
+      swatchHex: c.swatchHex,
+      isOwned: unlockedColors.has(c.colorId),
+      isDefault: false,
+      role: 'Hunter & Prop'
+    }));
+
+    // 3. Chapeaux / Équipements Méthode 2 (Hunter & Canard)
+    const hatItems: ShopItem[] = SHOP_HAT_CATALOG.map((h) => ({
+      id: `hat_${h.hatId}`,
+      numericId: h.numericId,
+      category: 'HAT',
+      name: h.name,
+      description: h.description,
+      price: h.price,
+      icon: 'hat',
+      hatId: h.hatId,
+      isOwned: unlockedHats.has(h.hatId),
+      isDefault: false,
+      role: 'Hunter & Prop'
+    }));
+
+    // 4. Catalogue des Taunts avec statut d'acquisition
     const [tauntRows] = await pool.query<TauntRow[]>(
       `SELECT 
         t.taunt_id, 
@@ -118,57 +158,22 @@ router.get('/', requireAuth, async (req: AuthRequest, res: Response): Promise<vo
       cooldown: Number(t.cooldown)
     }));
 
-    // 3. Catalogue des Classes Seeker
-    const [classRows] = await pool.query<ClassRow[]>(
-      `SELECT 
-        sc.seeker_class_id, 
-        sc.internal_name, 
-        sc.price, 
-        sc.is_default, 
-        sc.health, 
-        sc.asset_path,
-        COALESCE(sct.display_name, sc.internal_name) AS display_name,
-        sct.description,
-        CASE WHEN usc.user_seeker_class_id IS NOT NULL OR sc.is_default = 1 OR ? = 1 THEN 1 ELSE 0 END AS is_owned
-       FROM seeker_classes sc
-       LEFT JOIN seeker_classes_translations sct 
-         ON sc.seeker_class_id = sct.seeker_class_id AND sct.language_id = 2
-       LEFT JOIN users_seeker_classes usc 
-         ON sc.seeker_class_id = usc.seeker_class_id AND usc.user_id = ?
-       ORDER BY sc.price ASC, sc.seeker_class_id ASC`,
-      [isAdmin ? 1 : 0, userId]
-    );
-
-    const classItems: ShopItem[] = classRows.map((c) => ({
-      id: `class_${c.seeker_class_id}`,
-      numericId: c.seeker_class_id,
-      category: 'SEEKER_CLASS',
-      name: c.display_name || c.internal_name,
-      description: 'Apparence cosmétique de Chasseur — purement esthétique, aucun bonus en jeu.',
-      price: Number(c.price),
-      icon: getClassIcon(c.internal_name),
-      assetPath: c.asset_path,
-      isOwned: Boolean(c.is_owned),
-      isDefault: Boolean(c.is_default),
-      role: 'Cosmétique (aucun bonus)'
-    }));
-
-    // 4. Emotes Chasseurs
+    // 5. Emotes Chasseurs
     const emoteItems: ShopItem[] = DEFAULT_HUNTER_EMOTES.map((e: HunterEmoteDefinition, idx: number) => ({
       id: `emote_${e.id}`,
       numericId: idx + 1,
       category: 'EMOTE',
       name: `Émote : ${e.name}`,
-      description: `Animation expressive cosmétique pour narguer ou célébrer pendant la traque.`,
+      description: `Animation expressive cosmétique pour célébrer ou provoquer pendant la traque.`,
       price: idx === 0 ? 0 : 75 + idx * 25,
       icon: 'sparkles',
       assetPath: e.assetPath,
-      isOwned: true, // Disponibles pour tous les joueurs en V1
+      isOwned: true,
       isDefault: true,
       previewFrame: e.previewFrame
     }));
 
-    const allItems: ShopItem[] = [...tauntItems, ...classItems, ...emoteItems];
+    const allItems: ShopItem[] = [...colorItems, ...hatItems, ...tauntItems, ...emoteItems];
 
     const response: ShopCatalogResponse = {
       success: true,
@@ -176,8 +181,9 @@ router.get('/', requireAuth, async (req: AuthRequest, res: Response): Promise<vo
       items: allItems,
       categories: [
         { id: 'all', label: 'Tout le Catalogue', count: allItems.length },
+        { id: 'COLOR', label: 'Couleurs', count: colorItems.length },
+        { id: 'HAT', label: 'Chapeaux', count: hatItems.length },
         { id: 'TAUNT', label: 'Répliques & Taunts', count: tauntItems.length },
-        { id: 'SEEKER_CLASS', label: 'Tenues Cosmétiques', count: classItems.length },
         { id: 'EMOTE', label: 'Émotes Expressives', count: emoteItems.length }
       ]
     };
@@ -210,7 +216,7 @@ router.post('/buy', requireAuth, async (req: AuthRequest, res: Response): Promis
       return;
     }
 
-    if (category !== 'TAUNT' && category !== 'SEEKER_CLASS') {
+    if (category !== 'TAUNT' && category !== 'SEEKER_CLASS' && category !== 'COLOR' && category !== 'HAT') {
       res.status(400).json({ success: false, message: 'Catégorie d’achat non prise en charge.' });
       return;
     }
@@ -219,7 +225,7 @@ router.post('/buy', requireAuth, async (req: AuthRequest, res: Response): Promis
 
     // 1. Verrouillage et lecture du solde joueur
     const [userRows] = await connection.query<UserBalanceRow[]>(
-      `SELECT currency_balance, admin_flag FROM users WHERE user_id = ? FOR UPDATE`,
+      `SELECT currency_balance, admin_flag, settings FROM users WHERE user_id = ? FOR UPDATE`,
       [userId]
     );
 
@@ -363,6 +369,70 @@ router.post('/buy', requireAuth, async (req: AuthRequest, res: Response): Promis
         success: true,
         message: `Classe « ${classRows[0].internal_name} » débloquée avec succès !`,
         newBalance
+      };
+      res.json(response);
+      return;
+    }
+
+    if (category === 'COLOR' || category === 'HAT') {
+      const parsedSettings = parseUserSettingsJson(userRows[0].settings);
+      const isColor = category === 'COLOR';
+      const catalogItem = isColor
+        ? SHOP_COLOR_CATALOG.find((c) => c.numericId === itemId)
+        : SHOP_HAT_CATALOG.find((h) => h.numericId === itemId);
+
+      if (!catalogItem) {
+        await connection.rollback();
+        res.status(404).json({ success: false, message: 'Article introuvable dans le catalogue.' });
+        return;
+      }
+
+      const unlockedList = isColor
+        ? resolveUnlockedColors(parsedSettings, isAdmin)
+        : resolveUnlockedHats(parsedSettings, isAdmin);
+      const itemKey = isColor
+        ? (catalogItem as (typeof SHOP_COLOR_CATALOG)[number]).colorId
+        : (catalogItem as (typeof SHOP_HAT_CATALOG)[number]).hatId;
+
+      if ((unlockedList as string[]).includes(itemKey)) {
+        await connection.rollback();
+        res.status(400).json({ success: false, message: `Vous possédez déjà « ${catalogItem.name} ».` });
+        return;
+      }
+
+      if (currentBalance < catalogItem.price) {
+        await connection.rollback();
+        res.status(400).json({
+          success: false,
+          message: `Solde insuffisant : ${catalogItem.price} pièces requises (${currentBalance} en banque).`
+        });
+        return;
+      }
+
+      const nextList = Array.from(new Set([...unlockedList, itemKey]));
+      const jsonPath = isColor ? '$.unlockedColors' : '$.unlockedHats';
+      const txRef = isColor ? 'SHOP_PURCHASE_COLOR' : 'SHOP_PURCHASE_HAT';
+
+      await connection.query(
+        `UPDATE users
+         SET currency_balance = currency_balance - ?,
+             settings = JSON_SET(COALESCE(settings, '{}'), ?, CAST(? AS JSON))
+         WHERE user_id = ?`,
+        [catalogItem.price, jsonPath, JSON.stringify(nextList), userId]
+      );
+
+      if (catalogItem.price > 0) {
+        await connection.query(
+          `INSERT INTO currency_transactions (user_id, amount, transaction_reference, reference_id, created_by) VALUES (?, ?, ?, ?, ?)`,
+          [userId, -catalogItem.price, txRef, itemId, userId]
+        );
+      }
+
+      await connection.commit();
+      const response: ShopPurchaseResponse = {
+        success: true,
+        message: `« ${catalogItem.name} » débloqué pour votre Hunter et votre Canard !`,
+        newBalance: currentBalance - catalogItem.price
       };
       res.json(response);
       return;

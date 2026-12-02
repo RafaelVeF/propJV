@@ -1,7 +1,18 @@
+import {
+    isValidCharacterColorId,
+    isValidCharacterHatId,
+    type CharacterColorId,
+    type CharacterHatId
+} from '@prop-hunt/shared';
+
 export interface AuthenticatedPlayerIdentity {
     userId: number;
     username: string;
     skinId?: number;
+    hunterColor?: CharacterColorId;
+    propColor?: CharacterColorId;
+    hunterHat?: CharacterHatId;
+    propHat?: CharacterHatId;
 }
 
 interface AuthMeResponse {
@@ -11,6 +22,14 @@ interface AuthMeResponse {
         username?: unknown;
         settings?: unknown;
     };
+}
+
+interface RawUserSettings {
+    activeSeekerClassId?: unknown;
+    hunterColor?: unknown;
+    propColor?: unknown;
+    hunterHat?: unknown;
+    propHat?: unknown;
 }
 
 /** Validate the JWT through api-master and use the current database username. */
@@ -42,22 +61,37 @@ export async function fetchAuthenticatedPlayerIdentity(
             return null;
         }
 
-        let skinId: number | undefined;
+        let parsedSettings: RawUserSettings | null = null;
         const rawSettings = data.user?.settings;
         if (typeof rawSettings === 'string') {
             try {
-                const parsed = JSON.parse(rawSettings) as { activeSeekerClassId?: unknown };
-                const id = Number(parsed?.activeSeekerClassId);
-                if (Number.isInteger(id) && id > 0) skinId = id;
+                parsedSettings = JSON.parse(rawSettings) as RawUserSettings;
             } catch {
-                // ignore
+                parsedSettings = null;
             }
         } else if (rawSettings && typeof rawSettings === 'object') {
-            const id = Number((rawSettings as { activeSeekerClassId?: unknown }).activeSeekerClassId);
-            if (Number.isInteger(id) && id > 0) skinId = id;
+            parsedSettings = rawSettings as RawUserSettings;
         }
 
-        return skinId !== undefined ? { userId, username, skinId } : { userId, username };
+        const identity: AuthenticatedPlayerIdentity = { userId, username };
+        if (parsedSettings) {
+            const id = Number(parsedSettings.activeSeekerClassId);
+            if (Number.isInteger(id) && id > 0) identity.skinId = id;
+            if (isValidCharacterColorId(parsedSettings.hunterColor)) {
+                identity.hunterColor = parsedSettings.hunterColor;
+            }
+            if (isValidCharacterColorId(parsedSettings.propColor)) {
+                identity.propColor = parsedSettings.propColor;
+            }
+            if (isValidCharacterHatId(parsedSettings.hunterHat)) {
+                identity.hunterHat = parsedSettings.hunterHat;
+            }
+            if (isValidCharacterHatId(parsedSettings.propHat)) {
+                identity.propHat = parsedSettings.propHat;
+            }
+        }
+
+        return identity;
     } catch {
         return null;
     }

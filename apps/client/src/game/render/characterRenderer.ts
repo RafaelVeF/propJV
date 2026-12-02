@@ -3,11 +3,12 @@ import {
   HUNTER_HITBOX_RADIUS,
   PlayerRole,
   DEFAULT_PROPS,
-  getHunterSkinFolder,
   getPlayerHurtbox,
   getCircleWallRect,
   getPropCollisionRect,
   getPropWallRect,
+  type CharacterColorId,
+  type CharacterHatId,
   type DecorObject,
   type PropDefinition,
   type Rectangle
@@ -41,6 +42,10 @@ export interface RenderableCharacter {
   playerCharacter?: boolean;
   hunterAnim?: HunterAnimState;
   skinId?: number;
+  hunterColor?: CharacterColorId;
+  propColor?: CharacterColorId;
+  hunterHat?: CharacterHatId;
+  propHat?: CharacterHatId;
   /** Identifiant pour la transparence de proximité (absent = jamais estompé, ex : joueur local) */
   fadeKey?: string;
   /** Opacité du sprite (1 = opaque), calculée par applyProximityFade */
@@ -75,7 +80,11 @@ export function collectCharacters(state: GameState, hunterAnimator?: HunterAnima
       label: state.localPlayerRole === PlayerRole.HUNTER ? 'Moi : Chasseur' : `Moi : ${player.currentProp.displayName}`,
       playerCharacter: state.localPlayerRole !== PlayerRole.HUNTER && player.currentProp.internalName === 'prop_human',
       hunterAnim: localAnim,
-      skinId: player.skinId
+      skinId: player.skinId,
+      hunterColor: player.hunterColor,
+      propColor: player.propColor,
+      hunterHat: player.hunterHat,
+      propHat: player.propHat
     });
   }
 
@@ -100,7 +109,11 @@ export function collectCharacters(state: GameState, hunterAnimator?: HunterAnima
       label: `${isSpectated ? '👁 ' : ''}${op.name || 'Joueur'} : ${op.role === PlayerRole.HUNTER ? 'Chasseur' : propToDraw.displayName}`,
       playerCharacter: op.role === PlayerRole.PROP && propToDraw.internalName === 'prop_human',
       hunterAnim: remoteAnim,
-      skinId: op.skinId
+      skinId: op.skinId,
+      hunterColor: op.hunterColor,
+      propColor: op.propColor,
+      hunterHat: op.hunterHat,
+      propHat: op.propHat
     });
   });
 
@@ -216,7 +229,7 @@ export function drawCharacter(
 ): void {
   const {
     characterId, playerCharacter, x: posX, y: posY, prop, variantIndex, health, maxHealth,
-    lastHitTimestamp, bodyColor, glowColor, label, hunterAnim, skinId
+    lastHitTimestamp, bodyColor, glowColor, label, hunterAnim, skinId, hunterColor, propColor, hunterHat, propHat
   } = character;
 
   const variants = prop.variants || [];
@@ -254,18 +267,18 @@ export function drawCharacter(
     ctx.restore();
   }
 
-  // B. Rendu du Chasseur animé ou du Prop (Texture PNG ou forme de repli)
+  // B. Rendu du Chasseur animé ou du Prop (Méthode 2 sur les bases Hunter & Duck)
   const propImg = getImage(propImages, assetPath);
   const drewPlayerCharacter = Boolean(
     playerCharacter && !hunterAnim?.activeEmote && characterId &&
-    drawPlayerDuck(ctx, characterId, posX, posY, radius, Date.now(), spriteAlpha)
+    drawPlayerDuck(ctx, characterId, posX, posY, radius, Date.now(), spriteAlpha, propColor ?? 'base', propHat ?? 'none')
   );
   const resolvedHunterSprites = hunterSprites instanceof Map
-    ? (hunterSprites.get(getHunterSkinFolder(skinId)) ?? hunterSprites.get('Hunter'))
+    ? hunterSprites.get('Hunter')
     : hunterSprites;
   const drewHunter = Boolean(
     !drewPlayerCharacter && hunterAnim && resolvedHunterSprites &&
-    drawHunterSprite(ctx, resolvedHunterSprites, hunterAnim, posX, posY, radius, Date.now(), emoteImages, skinId)
+    drawHunterSprite(ctx, resolvedHunterSprites, hunterAnim, posX, posY, radius, Date.now(), emoteImages, skinId, hunterColor ?? 'base', hunterHat ?? 'none')
   );
   if (drewPlayerCharacter) {
     // Joueur humain animé à partir des spritesheets Aseprite du canard.

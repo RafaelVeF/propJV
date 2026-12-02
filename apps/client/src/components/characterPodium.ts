@@ -2,9 +2,19 @@ import {
   DEFAULT_HUNTER_EMOTES,
   getHunterEmoteAssetPath,
   getHunterSkinFolder,
+  type CharacterColorId,
+  type CharacterHatId,
   type HunterEmoteDefinition
 } from '@prop-hunt/shared';
 import { HUNTER_SPRITE_SPECS } from '../game/render/hunterSpriteSpecs';
+import { drawHatOnDuckFrame, drawHatOnHunterFrame } from '../game/render/hatOverlay';
+import { getRecoloredSpriteSource } from '../game/render/paletteSwap';
+
+export type PodiumCharacterMode = 'hunter' | 'duck';
+export type PodiumGlowTheme = 'cyan' | 'purple' | 'gold' | 'coral';
+
+type DuckFacingKey = 'front' | 'right' | 'back' | 'left';
+const DUCK_FACING_ORDER: DuckFacingKey[] = ['front', 'right', 'back', 'left'];
 
 // Cache global d'images pour éviter les rechargements réseau
 const imageCache = new Map<string, HTMLImageElement>();
@@ -27,7 +37,10 @@ export interface PodiumOptions {
   canvas: HTMLCanvasElement;
   initialClassId?: number;
   initialFacing?: 1 | -1;
-  glowColor?: string; // 'cyan' | 'purple' | 'gold'
+  initialMode?: PodiumCharacterMode;
+  initialColor?: CharacterColorId;
+  initialHat?: CharacterHatId;
+  glowColor?: PodiumGlowTheme;
   showFloorGrid?: boolean;
 }
 
@@ -39,17 +52,22 @@ export class CharacterPodium {
   private startTime = 0;
 
   // État du personnage sur le podium
-  private classId = 1; // 1 = Recrue, 2 = Colosse
-  private facing: 1 | -1 = 1; // 1 = regarde à droite, -1 = regarde à gauche
+  private classId = 1; // Compatibilité Boutique (1 = Hunter base, 3 = Black, 4 = Cowboy)
+  private characterMode: PodiumCharacterMode = 'hunter';
+  private colorId: CharacterColorId = 'base';
+  private hatId: CharacterHatId = 'none';
+  private facing: 1 | -1 = 1; // Hunter : 1 = droite, -1 = gauche
+  private duckFacingIdx = 0;   // Canard : 0=face, 1=droite, 2=dos, 3=gauche
   private activeEmoteDef: HunterEmoteDefinition | null = null;
   private emoteStartTime = 0;
 
-  // Thème de couleur du podium (Façon Fortnite Rareté)
-  private glowTheme: 'cyan' | 'purple' | 'gold' = 'purple';
+  // Thème de couleur du podium
+  private glowTheme: PodiumGlowTheme = 'purple';
 
-  // Sprites par dossier de skin
+  // Sprites Hunter (base + skins boutique legacy) et Duck (base Prop)
   private skinSheets = new Map<string, { right: HTMLImageElement; left: HTMLImageElement }>();
   private emoteSheets = new Map<string, HTMLImageElement>();
+  private duckSheets: Record<'front' | 'right' | 'back', HTMLImageElement>;
 
   constructor(options: PodiumOptions) {
     this.canvas = options.canvas;
@@ -59,10 +77,13 @@ export class CharacterPodium {
     }
     this.ctx = context;
     this.classId = options.initialClassId ?? 1;
+    this.characterMode = options.initialMode ?? 'hunter';
+    this.colorId = options.initialColor ?? 'base';
+    this.hatId = options.initialHat ?? 'none';
     this.facing = options.initialFacing ?? 1;
-    this.glowTheme = (options.glowColor as any) ?? 'purple';
+    this.glowTheme = options.glowColor ?? 'purple';
 
-    // Chargement des spritesheets Seeker pour chaque skin
+    // Chargement des spritesheets Hunter
     ['Hunter', 'Black_Hunter', 'Cowboy_Hunter'].forEach((folder) => {
       this.skinSheets.set(folder, {
         right: loadSprite(`/assets/characters/${folder}/IdleHuntRight.png`),
@@ -70,7 +91,7 @@ export class CharacterPodium {
       });
     });
 
-    // Pré-chargement des émotes pour chaque skin disponible (base + Black_Hunter + Cowboy_Hunter)
+    // Pré-chargement des émotes Hunter
     const skinIds = [1, 3, 4];
     DEFAULT_HUNTER_EMOTES.forEach((emote) => {
       skinIds.forEach((skinId) => {
@@ -80,6 +101,13 @@ export class CharacterPodium {
         }
       });
     });
+
+    // Chargement des spritesheets de repos du Canard (Prop de base)
+    this.duckSheets = {
+      front: loadSprite('/assets/characters/Duck/frontStatic.png'),
+      right: loadSprite('/assets/characters/Duck/rightStatic.png'),
+      back: loadSprite('/assets/characters/Duck/backStatic.png')
+    };
 
     this.resizeCanvas();
     window.addEventListener('resize', this.onResize);
@@ -105,18 +133,41 @@ export class CharacterPodium {
   public setClass(classId: number): void {
     this.classId = classId;
     if (classId === 2) {
-      this.glowTheme = 'gold'; // Colosse = Thème Légendaire Doré
+      this.glowTheme = 'gold';
     } else {
       this.glowTheme = 'cyan';
     }
   }
 
-  public setGlowTheme(theme: 'cyan' | 'purple' | 'gold'): void {
+  public setCharacterMode(mode: PodiumCharacterMode): void {
+    this.characterMode = mode;
+    if (mode === 'duck') {
+      this.activeEmoteDef = null;
+      this.glowTheme = 'cyan';
+    } else {
+      this.glowTheme = 'coral';
+    }
+  }
+
+  public setColor(colorId: CharacterColorId): void {
+    this.colorId = colorId;
+  }
+
+  public setHat(hatId: CharacterHatId): void {
+    this.hatId = hatId;
+  }
+
+  public setGlowTheme(theme: PodiumGlowTheme): void {
     this.glowTheme = theme;
   }
 
-  public toggleFacing(): void {
-    this.facing = this.facing === 1 ? -1 : 1;
+  public toggleFacing(step: 1 | -1 = 1): void {
+    if (this.characterMode === 'duck') {
+      const len = DUCK_FACING_ORDER.length;
+      this.duckFacingIdx = (this.duckFacingIdx + step + len) % len;
+    } else {
+      this.facing = this.facing === 1 ? -1 : 1;
+    }
   }
 
   public setEmote(emoteId: string | null): void {
@@ -210,6 +261,9 @@ export class CharacterPodium {
     } else if (this.glowTheme === 'purple') {
       primaryColor = 'rgba(170, 91, 240,';
       secondaryColor = 'rgba(56, 189, 248,';
+    } else if (this.glowTheme === 'coral') {
+      primaryColor = 'rgba(248, 113, 113,';
+      secondaryColor = 'rgba(251, 146, 60,';
     }
 
     // Gradient radial derrière le personnage
@@ -252,6 +306,8 @@ export class CharacterPodium {
       strokeColor = '#fbbf24';
     } else if (this.glowTheme === 'purple') {
       strokeColor = '#aa5bf0';
+    } else if (this.glowTheme === 'coral') {
+      strokeColor = '#fca5a5';
     }
 
     // Cylindre inférieur (épaisseur du piédestal)
@@ -320,11 +376,44 @@ export class CharacterPodium {
     ctx.save();
     ctx.imageSmoothingEnabled = false;
 
-    // Facteur d'échelle uniforme (skins purement cosmétiques, aucun bonus de taille ou stats)
+    // Mode Prop : Canard 32x32 recoloré en RAM (Méthode 2)
+    if (this.characterMode === 'duck') {
+      const dir = DUCK_FACING_ORDER[this.duckFacingIdx] ?? 'front';
+      const rawSheet = dir === 'left' ? this.duckSheets.right : this.duckSheets[dir];
+      if (isImageReady(rawSheet)) {
+        const source = getRecoloredSpriteSource(rawSheet, 'duck', this.colorId);
+        const frameCount = 4;
+        const frameIndex = Math.floor(elapsed / 125) % frameCount;
+        const fw = 32;
+        const fh = 32;
+        const scale = 4.6;
+        const drawW = Math.round(fw * scale);
+        const drawH = Math.round(fh * scale);
+        const drawY = Math.round(cy - drawH + 14);
+
+        if (dir === 'left') {
+          ctx.translate(cx, 0);
+          ctx.scale(-1, 1);
+          ctx.drawImage(source, frameIndex * fw, 0, fw, fh, -drawW / 2, drawY, drawW, drawH);
+          drawHatOnDuckFrame(ctx, this.hatId, 'rightStatic', frameIndex, -drawW / 2, drawY, drawW, fw);
+        } else {
+          const drawX = Math.round(cx - drawW / 2);
+          ctx.drawImage(source, frameIndex * fw, 0, fw, fh, drawX, drawY, drawW, drawH);
+          drawHatOnDuckFrame(ctx, this.hatId, `${dir}Static`, frameIndex, drawX, drawY, drawW, fw);
+        }
+      } else {
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.2)';
+        ctx.fillRect(cx - 32, cy - 110, 64, 110);
+      }
+      ctx.restore();
+      return;
+    }
+
+    // Mode Hunter : skin de base (ou boutique legacy pour Shop) + recolorisation Méthode 2
     const isColosse = this.classId === 2;
     const scale = 3.0;
 
-    // 1. CAS A : Le personnage joue une émote (ex: Danse, Aura, Démon...)
+    // 1. CAS A : Le Hunter joue une émote
     if (this.activeEmoteDef) {
       const skinEmotePath = getHunterEmoteAssetPath(this.activeEmoteDef.assetPath, this.classId);
       const skinEmoteImg = this.emoteSheets.get(skinEmotePath);
@@ -332,6 +421,7 @@ export class CharacterPodium {
         ? skinEmoteImg
         : this.emoteSheets.get(this.activeEmoteDef.assetPath);
       if (isImageReady(emoteImg)) {
+        const source = getRecoloredSpriteSource(emoteImg, 'hunter', this.colorId);
         const emoteElapsed = performance.now() - this.emoteStartTime;
         const fps = this.activeEmoteDef.fps ?? 10;
         const frameMs = 1000 / fps;
@@ -346,27 +436,29 @@ export class CharacterPodium {
         const drawW = Math.round(fw * scale);
         const drawH = Math.round(fh * scale);
         const drawX = Math.round(cx - drawW / 2);
-        const drawY = Math.round(cy - drawH + 12); // reposé sur le podium
+        const drawY = Math.round(cy - drawH + 12);
 
-        // Aura cosmétique dorée pour la tenue Colosse
         if (isColosse) {
           ctx.shadowColor = '#fbbf24';
           ctx.shadowBlur = 18;
         }
 
-        ctx.drawImage(emoteImg, col * fw, row * fh, fw, fh, drawX, drawY, drawW, drawH);
+        ctx.drawImage(source, col * fw, row * fh, fw, fh, drawX, drawY, drawW, drawH);
+        drawHatOnHunterFrame(ctx, this.hatId, this.activeEmoteDef.id, frameIndex, drawX, drawY, drawW, fw);
         ctx.restore();
         return;
       }
     }
 
-    // 2. CAS B : Le personnage est en Idle (respiration vivante)
+    // 2. CAS B : Le Hunter est en Idle
     const folder = getHunterSkinFolder(this.classId);
     const sheets = this.skinSheets.get(folder) ?? this.skinSheets.get('Hunter');
     const idleSheet = sheets ? (this.facing === 1 ? sheets.right : sheets.left) : undefined;
-    const spec = this.facing === 1 ? HUNTER_SPRITE_SPECS.idle_right : HUNTER_SPRITE_SPECS.idle_left;
+    const idleKey = this.facing === 1 ? 'idle_right' : 'idle_left';
+    const spec = HUNTER_SPRITE_SPECS[idleKey];
 
     if (isImageReady(idleSheet)) {
+      const source = getRecoloredSpriteSource(idleSheet, 'hunter', this.colorId);
       const fps = spec.fps ?? 8;
       const frameMs = 1000 / fps;
       const frameIndex = Math.floor(elapsed / frameMs) % spec.frameCount;
@@ -380,15 +472,14 @@ export class CharacterPodium {
       const drawX = Math.round(cx - drawW / 2);
       const drawY = Math.round(cy - drawH + 12);
 
-      // Aura cosmétique dorée pour la tenue Colosse
       if (isColosse) {
         ctx.shadowColor = '#fbbf24';
         ctx.shadowBlur = 20;
       }
 
-      ctx.drawImage(idleSheet, col * fw, row * fh, fw, fh, drawX, drawY, drawW, drawH);
+      ctx.drawImage(source, col * fw, row * fh, fw, fh, drawX, drawY, drawW, drawH);
+      drawHatOnHunterFrame(ctx, this.hatId, idleKey, frameIndex, drawX, drawY, drawW, fw);
     } else {
-      // Fallback silhouette de chargement
       ctx.fillStyle = 'rgba(255, 255, 255, 0.2)';
       ctx.fillRect(cx - 30, cy - 120, 60, 120);
     }

@@ -4,7 +4,9 @@ import {
   LobbyPlayerInfo,
   LobbyStatePayload,
   RoundEndPayload,
-  RoundScoreItem
+  RoundScoreItem,
+  type CharacterColorId,
+  type CharacterHatId
 } from '@prop-hunt/shared';
 
 export interface PlayerSession {
@@ -18,6 +20,10 @@ export interface PlayerSession {
   score: number;
   kills: number;
   skinId?: number;
+  hunterColor?: CharacterColorId;
+  propColor?: CharacterColorId;
+  hunterHat?: CharacterHatId;
+  propHat?: CharacterHatId;
 }
 
 export interface RoundManagerEvents {
@@ -94,7 +100,11 @@ export class RoundManager {
       name: p.name,
       isReady: p.isReady,
       isHost: p.isHost,
-      ...(p.skinId !== undefined ? { skinId: p.skinId } : {})
+      ...(p.skinId !== undefined ? { skinId: p.skinId } : {}),
+      ...(p.hunterColor !== undefined ? { hunterColor: p.hunterColor } : {}),
+      ...(p.propColor !== undefined ? { propColor: p.propColor } : {}),
+      ...(p.hunterHat !== undefined ? { hunterHat: p.hunterHat } : {}),
+      ...(p.propHat !== undefined ? { propHat: p.propHat } : {})
     }));
 
     return {
@@ -105,7 +115,15 @@ export class RoundManager {
 
   // --- GESTION DU LOBBY ---
 
-  public addPlayer(id: string, name: string, skinId?: number): void {
+  public addPlayer(
+    id: string,
+    name: string,
+    skinId?: number,
+    hunterColor?: CharacterColorId,
+    propColor?: CharacterColorId,
+    hunterHat?: CharacterHatId,
+    propHat?: CharacterHatId
+  ): void {
     const isFirst = this.players.size === 0;
     const player: PlayerSession = {
       id,
@@ -117,7 +135,11 @@ export class RoundManager {
       maxHealth: 100,
       score: 0,
       kills: 0,
-      ...(skinId !== undefined ? { skinId } : {})
+      ...(skinId !== undefined ? { skinId } : {}),
+      ...(hunterColor !== undefined ? { hunterColor } : {}),
+      ...(propColor !== undefined ? { propColor } : {}),
+      ...(hunterHat !== undefined ? { hunterHat } : {}),
+      ...(propHat !== undefined ? { propHat } : {})
     };
 
     this.players.set(id, player);

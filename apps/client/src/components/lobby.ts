@@ -3,7 +3,8 @@ import { networkManager } from '../network/networkManager';
 import { showLocalRoomNotice } from './localGame';
 import {
   MessageType,
-  getHunterSkinFolder,
+  normalizeCharacterColorId,
+  normalizeCharacterHatId,
   type LobbyPlayerInfo,
   type LobbyStatePayload,
   type StartCountdownPayload,
@@ -14,6 +15,8 @@ import {
   type MapVoteStartPayload,
   type MapVoteUpdatePayload
 } from '@prop-hunt/shared';
+import { drawHatOnHunterFrame } from '../game/render/hatOverlay';
+import { getRecoloredSpriteSource } from '../game/render/paletteSwap';
 import { getMapPreview } from '../game/map/mapPreview';
 import { preloadMap } from '../game/map/mapLoader';
 
@@ -315,30 +318,20 @@ export function initLobby(): void {
   let currentPlayers: LobbyPlayerInfo[] = [];
   let animFrame = 0;
 
-  // Chargement des spritesheets IdleHuntLeft pour chaque skin (grille 3x3, 8 frames actives)
-  const lobbySkinSprites = new Map<string, HTMLImageElement>();
+  // Spritesheet de base du Chasseur (recolorisé dynamiquement via Méthode 2)
   const hunterSprite = new Image();
   hunterSprite.src = '/assets/characters/Hunter/IdleHuntLeft.png';
-  lobbySkinSprites.set('Hunter', hunterSprite);
-
-  const blackHunterSprite = new Image();
-  blackHunterSprite.src = '/assets/characters/Black_Hunter/IdleHuntLeft.png';
-  lobbySkinSprites.set('Black_Hunter', blackHunterSprite);
-
-  const cowboyHunterSprite = new Image();
-  cowboyHunterSprite.src = '/assets/characters/Cowboy_Hunter/IdleHuntLeft.png';
-  lobbySkinSprites.set('Cowboy_Hunter', cowboyHunterSprite);
 
   function drawLobbyAvatars(): void {
     const canvases = document.querySelectorAll<HTMLCanvasElement>('.lobby-avatar-canvas');
     canvases.forEach((canvas, idx) => {
-      const skinId = Number(canvas.dataset.skinId) || 1;
-      const folder = getHunterSkinFolder(skinId);
-      const sprite = lobbySkinSprites.get(folder) ?? hunterSprite;
-      if (!sprite.complete || sprite.naturalWidth === 0) return;
+      if (!hunterSprite.complete || hunterSprite.naturalWidth === 0) return;
 
-      const frameW = sprite.width / 3;
-      const frameH = sprite.height / 3;
+      const hunterColor = normalizeCharacterColorId(canvas.dataset.hunterColor);
+      const hunterHat = normalizeCharacterHatId(canvas.dataset.hunterHat);
+      const source = getRecoloredSpriteSource(hunterSprite, 'hunter', hunterColor);
+      const frameW = hunterSprite.width / 3;
+      const frameH = hunterSprite.height / 3;
 
       const ctx = canvas.getContext('2d');
       if (!ctx) return;
@@ -350,7 +343,7 @@ export function initLobby(): void {
       const row = Math.floor(frameIndex / 3);
 
       ctx.drawImage(
-        sprite,
+        source,
         col * frameW,
         row * frameH,
         frameW,
@@ -360,6 +353,7 @@ export function initLobby(): void {
         canvas.width,
         canvas.height
       );
+      drawHatOnHunterFrame(ctx, hunterHat, 'idle_left', frameIndex, 0, 0, canvas.width, frameW);
     });
   }
 
@@ -501,7 +495,7 @@ export function initLobby(): void {
           ${statusIcon}
           ${kickHtml}
         </div>
-        <canvas class="lobby-avatar-canvas" width="144" height="144" data-skin-id="${p.skinId ?? 1}"></canvas>
+        <canvas class="lobby-avatar-canvas" width="144" height="144" data-hunter-color="${p.hunterColor ?? 'base'}" data-hunter-hat="${p.hunterHat ?? 'none'}"></canvas>
         <div class="lobby-pedestal"></div>
       </div>
     `;

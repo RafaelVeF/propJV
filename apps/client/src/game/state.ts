@@ -2,6 +2,8 @@ import {
   DEFAULT_PROPS,
   GamePhase,
   PlayerRole,
+  type CharacterColorId,
+  type CharacterHatId,
   type DecorObject,
   type MapLayoutPayload,
   type PropDefinition,
@@ -24,6 +26,10 @@ export interface LocalPlayerState {
   variantIndex: number;
   speed: number;
   skinId?: number;
+  hunterColor?: CharacterColorId;
+  propColor?: CharacterColorId;
+  hunterHat?: CharacterHatId;
+  propHat?: CharacterHatId;
 }
 
 export interface RemotePlayerState {
@@ -39,6 +45,10 @@ export interface RemotePlayerState {
   variantIndex?: number;
   role?: PlayerRole;
   skinId?: number;
+  hunterColor?: CharacterColorId;
+  propColor?: CharacterColorId;
+  hunterHat?: CharacterHatId;
+  propHat?: CharacterHatId;
 }
 
 export interface SpectatorState {

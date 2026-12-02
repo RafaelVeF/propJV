@@ -32,3 +32,38 @@ test('invalid API sessions do not produce an authenticated lobby identity', asyn
 
     assert.equal(identity, null);
 });
+
+test('player identity extracts valid hunterColor and propColor from settings', async () => {
+    const identity = await fetchAuthenticatedPlayerIdentity(
+        'signed.jwt.token',
+        'http://localhost:3000',
+        async () =>
+            new Response(
+                JSON.stringify({
+                    success: true,
+                    user: {
+                        userId: 12,
+                        username: 'CanardRouge',
+                        settings: JSON.stringify({
+                            activeSeekerClassId: 1,
+                            hunterColor: 'violet',
+                            propColor: 'red',
+                            hunterHat: 'cowboy',
+                            propHat: 'cowboy'
+                        })
+                    }
+                }),
+                { status: 200, headers: { 'Content-Type': 'application/json' } }
+            )
+    );
+
+    assert.deepEqual(identity, {
+        userId: 12,
+        username: 'CanardRouge',
+        skinId: 1,
+        hunterColor: 'violet',
+        propColor: 'red',
+        hunterHat: 'cowboy',
+        propHat: 'cowboy'
+    });
+});
