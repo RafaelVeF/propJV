@@ -1,4 +1,5 @@
 import './style.css';
+import './fortnite-theme.css';
 import { GAME_NAME } from '@prop-hunt/shared';
 
 // Import des Composants UI (Template + Contrôleur)
@@ -7,6 +8,8 @@ import { renderLocalGame, initLocalGame } from './components/localGame';
 import { renderLobby, initLobby } from './components/lobby';
 import { renderSettings, initSettings } from './components/settings';
 import { renderProfile, initProfile } from './components/profile';
+import { renderLocker, initLocker } from './components/locker';
+import { renderShop, initShop } from './components/shop';
 import { renderHowToPlay, initHowToPlay } from './components/howToPlay';
 import { renderFriends, initFriends } from './components/friends';
 import { renderStats, initStats } from './components/stats';
@@ -23,6 +26,8 @@ if (uiLayer) {
     renderLobby(),
     renderSettings(),
     renderProfile(),
+    renderLocker(),
+    renderShop(),
     renderHowToPlay(),
     renderFriends(),
     renderStats(),
@@ -44,6 +49,8 @@ initLocalGame();
 initLobby();
 initSettings();
 initProfile();
+initLocker();
+initShop();
 initHowToPlay();
 initFriends();
 initStats();

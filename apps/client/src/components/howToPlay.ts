@@ -130,7 +130,7 @@ export function renderHowToPlay(): string {
               <div class="howto-point-item">
                 <span class="howto-point-num blue-text">03</span>
                 <div class="howto-point-body">
-                  <h3 class="howto-point-title">PROVOCATION &amp; BONUS D'OR (<kbd class="keycap">R</kbd>)</h3>
+                  <h3 class="howto-point-title">PROVOCATION &amp; BONUS D'OR (<kbd class="keycap">F</kbd>)</h3>
                   <p class="howto-point-desc">
                     Déclenchez vos <strong>Taunts</strong> en pleine chasse pour narguer les Hunters : chaque provocation réussie augmente votre gain de <strong>pièces d'or</strong> en fin de manche !
                   </p>

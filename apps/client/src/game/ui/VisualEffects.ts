@@ -64,7 +64,7 @@ export class VisualEffectsManager {
     this.damageFlashAlpha = 0.45;
   }
 
-  /** Met à jour et dessine les effets en espace monde (particules + dégâts flottants). */
+  /** Met à jour et dessine les effets en espace monde (particules, textes). */
   public updateAndDrawWorld(ctx: CanvasRenderingContext2D, dt: number): void {
     // 1. Particules
     for (let i = this.particles.length - 1; i >= 0; i--) {

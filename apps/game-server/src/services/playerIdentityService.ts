@@ -1,6 +1,19 @@
+import {
+    isValidCharacterColorId,
+    isValidCharacterHatId,
+    type CharacterColorId,
+    type CharacterHatId
+} from '@prop-hunt/shared';
+
 export interface AuthenticatedPlayerIdentity {
     userId: number;
     username: string;
+    skinId?: number;
+    hunterColor?: CharacterColorId;
+    propColor?: CharacterColorId;
+    droneColor?: CharacterColorId;
+    hunterHat?: CharacterHatId;
+    propHat?: CharacterHatId;
 }
 
 interface AuthMeResponse {
@@ -8,7 +21,17 @@ interface AuthMeResponse {
     user?: {
         userId?: unknown;
         username?: unknown;
+        settings?: unknown;
     };
+}
+
+interface RawUserSettings {
+    activeSeekerClassId?: unknown;
+    hunterColor?: unknown;
+    propColor?: unknown;
+    droneColor?: unknown;
+    hunterHat?: unknown;
+    propHat?: unknown;
 }
 
 /** Validate the JWT through api-master and use the current database username. */
@@ -40,7 +63,40 @@ export async function fetchAuthenticatedPlayerIdentity(
             return null;
         }
 
-        return { userId, username };
+        let parsedSettings: RawUserSettings | null = null;
+        const rawSettings = data.user?.settings;
+        if (typeof rawSettings === 'string') {
+            try {
+                parsedSettings = JSON.parse(rawSettings) as RawUserSettings;
+            } catch {
+                parsedSettings = null;
+            }
+        } else if (rawSettings && typeof rawSettings === 'object') {
+            parsedSettings = rawSettings as RawUserSettings;
+        }
+
+        const identity: AuthenticatedPlayerIdentity = { userId, username };
+        if (parsedSettings) {
+            const id = Number(parsedSettings.activeSeekerClassId);
+            if (Number.isInteger(id) && id > 0) identity.skinId = id;
+            if (isValidCharacterColorId(parsedSettings.hunterColor)) {
+                identity.hunterColor = parsedSettings.hunterColor;
+            }
+            if (isValidCharacterColorId(parsedSettings.propColor)) {
+                identity.propColor = parsedSettings.propColor;
+            }
+            if (isValidCharacterColorId(parsedSettings.droneColor)) {
+                identity.droneColor = parsedSettings.droneColor;
+            }
+            if (isValidCharacterHatId(parsedSettings.hunterHat)) {
+                identity.hunterHat = parsedSettings.hunterHat;
+            }
+            if (isValidCharacterHatId(parsedSettings.propHat)) {
+                identity.propHat = parsedSettings.propHat;
+            }
+        }
+
+        return identity;
     } catch {
         return null;
     }

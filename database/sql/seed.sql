@@ -77,7 +77,10 @@ ON DUPLICATE KEY UPDATE
 INSERT INTO taunts (internal_name, price, is_default, cooldown, asset_path) VALUES
 ('taunt_chicken',      0, TRUE,  4.0, '/assets/audio/chicken.ogg'),
 ('taunt_evil_laugh', 150, FALSE, 8.0, '/assets/audio/evil_laugh.ogg'),
-('taunt_whistle',    100, FALSE, 5.0, '/assets/audio/whistle.ogg')
+('taunt_whistle',    100, FALSE, 5.0, '/assets/audio/whistle.ogg'),
+('taunt_horn',       120, FALSE, 5.0, '/assets/audio/horn.wav'),
+('taunt_boing',      140, FALSE, 4.5, '/assets/audio/boing.wav'),
+('taunt_quack',      180, FALSE, 4.0, '/assets/audio/duck_quack.wav')
 ON DUPLICATE KEY UPDATE
     price = VALUES(price),
     is_default = VALUES(is_default),
@@ -94,6 +97,12 @@ FROM (
     UNION ALL SELECT 'taunt_evil_laugh', 'fr', 'Rire machiavélique'
     UNION ALL SELECT 'taunt_whistle',    'en', 'Whistle'
     UNION ALL SELECT 'taunt_whistle',    'fr', 'Sifflement'
+    UNION ALL SELECT 'taunt_horn',       'en', 'Clown Horn'
+    UNION ALL SELECT 'taunt_horn',       'fr', 'Klaxon de clown'
+    UNION ALL SELECT 'taunt_boing',      'en', 'Spring Boing'
+    UNION ALL SELECT 'taunt_boing',      'fr', 'Ressort Boing'
+    UNION ALL SELECT 'taunt_quack',      'en', 'Mocking Quack'
+    UNION ALL SELECT 'taunt_quack',      'fr', 'Coin-coin moqueur'
 ) AS v
 INNER JOIN taunts t ON t.internal_name = v.internal_name
 INNER JOIN languages l ON l.language_code = v.lang_code
@@ -139,6 +148,14 @@ FROM (
     SELECT 'seeker_juggernaut', 500, FALSE, 160,
            '/assets/characters/Hunter/IdleHuntRight.png',
            'weapon_wave_gun', 'weapon_launcher'
+    UNION ALL
+    SELECT 'seeker_black_hunter', 0, TRUE, 100,
+           '/assets/characters/Black_Hunter/IdleHuntRight.png',
+           'weapon_wave_gun', 'weapon_rifle'
+    UNION ALL
+    SELECT 'seeker_cowboy_hunter', 300, FALSE, 100,
+           '/assets/characters/Cowboy_Hunter/IdleHuntRight.png',
+           'weapon_wave_gun', 'weapon_rifle'
 ) AS v
 INNER JOIN weapons wm ON wm.internal_name = v.melee_weapon
 INNER JOIN weapons wr ON wr.internal_name = v.ranged_weapon
@@ -155,9 +172,13 @@ INSERT INTO seeker_classes_translations (seeker_class_id, language_id, display_n
 SELECT sc.seeker_class_id, l.language_id, v.display_name, v.description
 FROM (
     SELECT 'seeker_recruit' AS internal_name, 'en' AS lang_code, 'Recruit' AS display_name, 'Balanced starter seeker class.' AS description
-    UNION ALL SELECT 'seeker_recruit',    'fr', 'Recrue',     'Classe de base équilibrée.'
-    UNION ALL SELECT 'seeker_juggernaut', 'en', 'Juggernaut', 'Tough armored seeker with devastating weapons.'
-    UNION ALL SELECT 'seeker_juggernaut', 'fr', 'Colosse',    'Chercheur résistant équipé d’armes lourdes.'
+    UNION ALL SELECT 'seeker_recruit',       'fr', 'Recrue',        'Classe de base équilibrée.'
+    UNION ALL SELECT 'seeker_juggernaut',    'en', 'Juggernaut',    'Tough armored seeker with devastating weapons.'
+    UNION ALL SELECT 'seeker_juggernaut',    'fr', 'Colosse',       'Chercheur résistant équipé d’armes lourdes.'
+    UNION ALL SELECT 'seeker_black_hunter',  'en', 'Black Hunter',  'Black Hunter cosmetic skin.'
+    UNION ALL SELECT 'seeker_black_hunter',  'fr', 'Black Hunter',  'Tenue Black Hunter.'
+    UNION ALL SELECT 'seeker_cowboy_hunter', 'en', 'Cowboy Hunter', 'Cowboy Hunter cosmetic skin.'
+    UNION ALL SELECT 'seeker_cowboy_hunter', 'fr', 'Cowboy',        'Tenue Cowboy.'
 ) AS v
 INNER JOIN seeker_classes sc ON sc.internal_name = v.internal_name
 INNER JOIN languages l ON l.language_code = v.lang_code

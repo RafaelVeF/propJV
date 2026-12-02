@@ -8,6 +8,10 @@ import dotenv from 'dotenv';
 import {
     MessageType,
     PlayerRole,
+    normalizeCharacterColorId,
+    normalizeCharacterHatId,
+    type CharacterColorId,
+    type CharacterHatId,
     type Player,
     type NetworkMessage,
     type PlayerMovePayload,
@@ -172,8 +176,14 @@ httpServer.listen(SERVER_PORT, () => {
 const clients = new Map<WebSocket, string>();            // ws -> playerId
 const clientRooms = new Map<WebSocket, string>();        // ws -> roomKey (uniquement si dans un salon)
 const clientNames = new Map<string, string>();           // playerId -> name
-const clientUserIds = new Map<string, number | null>();  // playerId -> userId SQL (null si invité)
-const lastSpeedAnomalyLog = new Map<string, number>();   // playerId -> timestamp dernier log WARN
+const clientUserIds = new Map<string, number | null>();         // playerId -> userId SQL (null si invité)
+const clientSkinIds = new Map<string, number>();                // playerId -> skinId / activeSeekerClassId
+const clientHunterColors = new Map<string, CharacterColorId>(); // playerId -> couleur Hunter active
+const clientPropColors = new Map<string, CharacterColorId>();   // playerId -> couleur Prop (Canard) active
+const clientDroneColors = new Map<string, CharacterColorId>();  // playerId -> couleur Drone Hunter active
+const clientHunterHats = new Map<string, CharacterHatId>();     // playerId -> chapeau Hunter actif
+const clientPropHats = new Map<string, CharacterHatId>();       // playerId -> chapeau Prop actif
+const lastSpeedAnomalyLog = new Map<string, number>();          // playerId -> timestamp dernier log WARN
 
 /**
  * Identité d'un joueur : demandée à l'API, qui retrouve la session en base.
@@ -181,7 +191,18 @@ const lastSpeedAnomalyLog = new Map<string, number>();   // playerId -> timestam
  * répond pas, le joueur est traité en invité (pas de stats, pas de pièces) :
  * on ne fait jamais confiance à un jeton non vérifié par la base.
  */
-async function resolvePlayerAuth(token?: string | null): Promise<{ userId: number | null; username?: string }> {
+async function resolvePlayerAuth(
+    token?: string | null
+): Promise<{
+    userId: number | null;
+    username?: string;
+    skinId?: number;
+    hunterColor?: CharacterColorId;
+    propColor?: CharacterColorId;
+    droneColor?: CharacterColorId;
+    hunterHat?: CharacterHatId;
+    propHat?: CharacterHatId;
+}> {
     if (typeof token !== 'string' || !token.trim()) return { userId: null };
 
     const apiOrigin = process.env.API_ORIGIN?.trim()
@@ -191,10 +212,21 @@ async function resolvePlayerAuth(token?: string | null): Promise<{ userId: numbe
     return databaseIdentity ?? { userId: null };
 }
 
-async function refreshClientIdentity(playerId: string, token?: string | null): Promise<void> {
+async function refreshClientIdentity(
+    playerId: string,
+    token?: string | null
+): Promise<void> {
     const auth = await resolvePlayerAuth(token);
     clientUserIds.set(playerId, auth.userId);
     clientNames.set(playerId, auth.username || `Player_${playerId.substring(0, 4)}`);
+    clientSkinIds.set(playerId, auth.skinId ?? 1);
+    const useAccountPrefs = auth.userId !== null;
+    // Les invités n'ont accès qu'aux couleurs de base et sans équipement.
+    clientHunterColors.set(playerId, useAccountPrefs ? (auth.hunterColor ?? 'base') : 'base');
+    clientPropColors.set(playerId, useAccountPrefs ? (auth.propColor ?? 'base') : 'base');
+    clientDroneColors.set(playerId, useAccountPrefs ? (auth.droneColor ?? 'base') : 'base');
+    clientHunterHats.set(playerId, useAccountPrefs ? (auth.hunterHat ?? 'none') : 'none');
+    clientPropHats.set(playerId, useAccountPrefs ? (auth.propHat ?? 'none') : 'none');
 }
 
 function getNearestSeekerDistance(room: GameRoom, origin: { x: number; y: number }): number | null {
@@ -337,7 +369,13 @@ function buildRoundPlayer(previous: Player, role: PlayerRole.HUNTER | PlayerRole
         name: previous.name,
         x: spawn.x,
         y: spawn.y,
-        lastHitTimestamp: 0
+        lastHitTimestamp: 0,
+        skinId: previous.skinId ?? clientSkinIds.get(previous.id) ?? 1,
+        hunterColor: previous.hunterColor ?? clientHunterColors.get(previous.id) ?? 'base',
+        propColor: previous.propColor ?? clientPropColors.get(previous.id) ?? 'base',
+        droneColor: previous.droneColor ?? clientDroneColors.get(previous.id) ?? 'base',
+        hunterHat: previous.hunterHat ?? clientHunterHats.get(previous.id) ?? 'none',
+        propHat: previous.propHat ?? clientPropHats.get(previous.id) ?? 'none'
     };
     if (role === PlayerRole.HUNTER) {
         return {
@@ -1272,7 +1310,13 @@ function joinRoom(ws: WebSocket, playerId: string, room: GameRoom, customName?: 
         isLocked: false,
         currentProp: defaultProp,
         variantIndex: 0,
-        currentSpriteKey: defaultProp.internalName
+        currentSpriteKey: defaultProp.internalName,
+        skinId: clientSkinIds.get(playerId) ?? 1,
+        hunterColor: clientHunterColors.get(playerId) ?? 'base',
+        propColor: clientPropColors.get(playerId) ?? 'base',
+        droneColor: clientDroneColors.get(playerId) ?? 'base',
+        hunterHat: clientHunterHats.get(playerId) ?? 'none',
+        propHat: clientPropHats.get(playerId) ?? 'none'
     };
 
     clientRooms.set(ws, room.key);
@@ -1291,7 +1335,16 @@ function joinRoom(ws: WebSocket, playerId: string, room: GameRoom, customName?: 
     }, ws);
 
     // Ajoute au RoundManager (ce qui déclenche onLobbyStateChanged vers tout le salon)
-    room.roundManager.addPlayer(playerId, playerName);
+    room.roundManager.addPlayer(
+        playerId,
+        playerName,
+        clientSkinIds.get(playerId) ?? 1,
+        clientHunterColors.get(playerId) ?? 'base',
+        clientPropColors.get(playerId) ?? 'base',
+        clientHunterHats.get(playerId) ?? 'none',
+        clientPropHats.get(playerId) ?? 'none',
+        clientDroneColors.get(playerId) ?? 'base'
+    );
     console.log(`[GameServer][${room.key}] ${playerName} a rejoint le salon (${room.players.size} joueur(s))`);
 
     // En mode Freeplay, on initialise immédiatement le suivi télémétrique pour comptabiliser les actions du joueur
@@ -1382,6 +1435,12 @@ wss.on('connection', (ws) => {
     clients.set(ws, playerId);
     clientNames.set(playerId, defaultName);
     clientUserIds.set(playerId, null);
+    clientSkinIds.set(playerId, 1);
+    clientHunterColors.set(playerId, 'base');
+    clientPropColors.set(playerId, 'base');
+    clientDroneColors.set(playerId, 'base');
+    clientHunterHats.set(playerId, 'none');
+    clientPropHats.set(playerId, 'none');
 
     // Sans ce gestionnaire, une trame invalide ou trop grosse (maxPayload) ferait planter
     // tout le serveur : la bibliothèque ws émet alors un événement 'error' non intercepté.
@@ -1416,7 +1475,9 @@ wss.on('connection', (ws) => {
 
             // --- GESTION DES SALONS (Hors partie) ---
             if (message.type === MessageType.CREATE_ROOM) {
-                const payload = (message.payload || {}) as CreateRoomPayload & { token?: string | null };
+                const payload = (message.payload || {}) as CreateRoomPayload & {
+                    token?: string | null;
+                };
                 await refreshClientIdentity(playerId, payload.token);
                 const room = createRoom(Boolean(payload.isFreeplay));
                 joinRoom(ws, playerId, room, await resolveGuestName(playerId, room, payload.playerName));
@@ -1424,7 +1485,9 @@ wss.on('connection', (ws) => {
             }
 
             if (message.type === MessageType.JOIN_ROOM) {
-                const payload = (message.payload || {}) as JoinRoomPayload & { token?: string | null };
+                const payload = (message.payload || {}) as JoinRoomPayload & {
+                    token?: string | null;
+                };
                 await refreshClientIdentity(playerId, payload.token);
                 const requestedKey = (payload.roomKey || '').trim().toUpperCase();
                 const targetRoom = rooms.get(requestedKey);
@@ -1809,6 +1872,7 @@ wss.on('connection', (ws) => {
         clients.delete(ws);
         clientNames.delete(playerId);
         clientUserIds.delete(playerId);
+        clientSkinIds.delete(playerId);
         lastSpeedAnomalyLog.delete(playerId);
     });
 });
