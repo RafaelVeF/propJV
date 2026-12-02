@@ -4,6 +4,7 @@ import {
   LobbyPlayerInfo,
   LobbyStatePayload,
   RoundEndPayload,
+  RoundEndReason,
   RoundScoreItem
 } from '@prop-hunt/shared';
 
@@ -60,17 +61,23 @@ export class RoundManager {
       roundEndDuration: config.roundEndDuration ?? 10,
       autoStartTimer: config.autoStartTimer ?? true
     };
-
-    if (this.config.autoStartTimer) {
-      this.timerInterval = setInterval(() => this.tick(), 1000);
-    }
   }
 
-  public destroy(): void {
+  private startTimer(): void {
+    if (!this.config.autoStartTimer) return;
+    this.stopTimer();
+    this.timerInterval = setInterval(() => this.tick(), 1000);
+  }
+
+  private stopTimer(): void {
     if (this.timerInterval) {
       clearInterval(this.timerInterval);
       this.timerInterval = null;
     }
+  }
+
+  public destroy(): void {
+    this.stopTimer();
   }
 
   // --- GETTERS D'ÉTAT ---
@@ -141,26 +148,47 @@ export class RoundManager {
       }
     }
 
-    // Si on était en jeu, vérifier si l'une des équipes n'a plus aucun joueur
+    // Si on était en jeu, vérifier immédiatement si un camp est vide (victoire par forfait)
     if (this.phase === GamePhase.HIDING || this.phase === GamePhase.HUNTING) {
-      const aliveProps = Array.from(this.players.values()).filter(
-        p => p.role === PlayerRole.PROP && p.health > 0
-      );
-      const hunters = Array.from(this.players.values()).filter(
-        p => p.role === PlayerRole.HUNTER
-      );
-
-      if (this.players.size < 2) {
-        // Moins de 2 joueurs au total, retour direct au salon
-        this.resetToLobby();
-      } else if (aliveProps.length === 0) {
-        this.endRound(PlayerRole.HUNTER, 'ALL_PROPS_ELIMINATED');
-      } else if (hunters.length === 0) {
-        this.endRound(PlayerRole.PROP, 'TIME_EXPIRED');
-      }
+      this.checkWinConditionsAfterDeparture();
+    } else if (this.phase === GamePhase.ROUND_END && this.players.size === 0) {
+      this.resetToLobby();
     }
 
     this.events.onLobbyStateChanged?.(this.getLobbyState());
+  }
+
+  /**
+   * Vérifie les conditions de victoire lorsqu'un joueur quitte en cours de manche.
+   * Si un camp tombe à 0 joueur actif, déclare immédiatement la victoire par forfait
+   * du camp adverse (même s'il ne reste qu'un seul survivant dans le salon).
+   */
+  public checkWinConditionsAfterDeparture(): RoundEndPayload | null {
+    if (this.phase !== GamePhase.HIDING && this.phase !== GamePhase.HUNTING) {
+      return null;
+    }
+
+    if (this.players.size === 0) {
+      this.resetToLobby();
+      return null;
+    }
+
+    const aliveProps = Array.from(this.players.values()).filter(
+      p => p.role === PlayerRole.PROP && p.health > 0
+    );
+    const activeHunters = Array.from(this.players.values()).filter(
+      p => p.role === PlayerRole.HUNTER
+    );
+
+    if (activeHunters.length === 0) {
+      return this.endRound(PlayerRole.PROP, 'ALL_HUNTERS_LEFT');
+    }
+
+    if (aliveProps.length === 0) {
+      return this.endRound(PlayerRole.HUNTER, 'ALL_PROPS_LEFT');
+    }
+
+    return null;
   }
 
   public toggleReady(id: string): boolean {
@@ -202,6 +230,7 @@ export class RoundManager {
     this.countdownPaused = false;
     this.phase = GamePhase.COUNTDOWN;
     this.timeRemaining = this.config.countdownDuration;
+    this.startTimer();
     this.events.onCountdownStarted?.(this.timeRemaining);
     this.events.onPhaseChanged?.(GamePhase.COUNTDOWN, this.timeRemaining);
   }
@@ -216,6 +245,7 @@ export class RoundManager {
 
   private cancelCountdown(): void {
     this.countdownPaused = false;
+    this.stopTimer();
     this.phase = GamePhase.LOBBY;
     this.timeRemaining = 0;
     this.events.onCountdownCancelled?.();
@@ -227,6 +257,7 @@ export class RoundManager {
     this.roundNumber += 1;
     this.phase = GamePhase.HIDING;
     this.timeRemaining = this.config.hidingDuration;
+    this.startTimer();
 
     // 1. Affectation des rôles : 50% Hunters, 50% Props
     const assignments = this.assignRoles();
@@ -241,7 +272,9 @@ export class RoundManager {
     this.events.onPhaseChanged?.(GamePhase.HIDING, this.timeRemaining);
   }
 
-  public endRound(winner: PlayerRole.HUNTER | PlayerRole.PROP, reason: 'ALL_PROPS_ELIMINATED' | 'TIME_EXPIRED'): RoundEndPayload {
+  public endRound(winner: PlayerRole.HUNTER | PlayerRole.PROP, reason: RoundEndReason): RoundEndPayload {
+    // Arrêt immédiat du chronomètre de la manche en cours pour éviter tout blocage à 0s
+    this.stopTimer();
     this.phase = GamePhase.ROUND_END;
     this.timeRemaining = this.config.roundEndDuration;
 
@@ -268,10 +301,17 @@ export class RoundManager {
 
     this.events.onRoundEnded?.(payload);
     this.events.onPhaseChanged?.(GamePhase.ROUND_END, this.timeRemaining);
+
+    // Relance un décompte propre dédié à l'écran de fin de manche avant retour au salon
+    if (this.players.size > 0) {
+      this.startTimer();
+    }
+
     return payload;
   }
 
   public resetToLobby(): void {
+    this.stopTimer();
     this.phase = GamePhase.LOBBY;
     this.timeRemaining = 0;
 

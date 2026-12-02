@@ -99,9 +99,13 @@ export class RoundHud {
     roundEndWinner.textContent = isHunterWin ? 'VICTOIRE DES CHASSEURS !' : 'VICTOIRE DES PROPS !';
     roundEndWinner.style.color = isHunterWin ? '#f87171' : '#38bdf8';
 
-    roundEndReason.textContent = payload.reason === 'ALL_PROPS_ELIMINATED'
-      ? 'Tous les Props ont été débusqués et éliminés !'
-      : 'Temps écoulé ! Les Props survivants remportent la manche !';
+    const reasonMessages: Record<RoundEndPayload['reason'], string> = {
+      ALL_PROPS_ELIMINATED: 'Tous les Props ont été débusqués et éliminés !',
+      TIME_EXPIRED: 'Temps écoulé ! Les Props survivants remportent la manche !',
+      ALL_HUNTERS_LEFT: 'Victoire par forfait : tous les Chasseurs ont quitté la partie !',
+      ALL_PROPS_LEFT: 'Victoire par forfait : tous les Props ont quitté la partie !'
+    };
+    roundEndReason.textContent = reasonMessages[payload.reason];
 
     roundEndScores.innerHTML = `
       <h4 style="margin: 0 0 10px 0; color: #94a3b8; font-size: 0.9rem; text-transform: uppercase;">Scores de la manche</h4>

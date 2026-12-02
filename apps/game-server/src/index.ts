@@ -1109,7 +1109,6 @@ function leaveCurrentRoom(ws: WebSocket, playerId: string): void {
         room.telemetryTracker.reset();
     }
 
-    room.roundManager.removePlayer(playerId);
     room.players.delete(playerId);
     room.playerInputs.delete(playerId);
     room.playerRegenTimers.delete(playerId);
@@ -1118,6 +1117,7 @@ function leaveCurrentRoom(ws: WebSocket, playerId: string): void {
     stopHunterZap(room, playerId);
     removeHunterMines(room, playerId);
     room.arsenals.delete(playerId);
+    room.roundManager.removePlayer(playerId);
     if (room.vote?.votes.delete(playerId)) broadcastMapVote(room);
     if (room.vote) tryStartVotedRound(room);
 

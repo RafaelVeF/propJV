@@ -213,5 +213,75 @@ describe('RoundManager - Gestion du Salon et Cycle de Manche Autoritaire', () =>
     assert.strictEqual(rm.players.get('p2')?.isReady, false);
   });
 
+  it('8. Victoire par forfait des Props quand le dernier Chasseur quitte (y compris en 1v1)', () => {
+    let roundResult: any = null;
+    const rm = new RoundManager({
+      onRoundEnded: (res) => { roundResult = res; }
+    }, {
+      autoStartTimer: false,
+      hidingDuration: 1,
+      huntingDuration: 120,
+      roundEndDuration: 2
+    });
+
+    rm.addPlayer('hunter1', 'Seeker');
+    rm.addPlayer('prop1', 'Hider');
+
+    rm.startRound();
+    rm.players.get('hunter1')!.role = PlayerRole.HUNTER;
+    rm.players.get('prop1')!.role = PlayerRole.PROP;
+
+    rm.tick();
+    assert.strictEqual(rm.getPhase(), GamePhase.HUNTING);
+
+    // Le seul Chasseur se déconnecte -> victoire immédiate par forfait pour le Prop restant
+    rm.removePlayer('hunter1');
+
+    assert.strictEqual(rm.getPhase(), GamePhase.ROUND_END);
+    assert.ok(roundResult, 'onRoundEnded doit être déclenché');
+    assert.strictEqual(roundResult.winner, PlayerRole.PROP);
+    assert.strictEqual(roundResult.reason, 'ALL_HUNTERS_LEFT');
+    assert.strictEqual(rm.players.get('prop1')!.score, 250);
+
+    // Après l'écran de fin de manche (2s), retour automatique au salon
+    rm.tick();
+    rm.tick();
+    assert.strictEqual(rm.getPhase(), GamePhase.LOBBY);
+    assert.strictEqual(rm.getTimeRemaining(), 0);
+  });
+
+  it('9. Victoire par forfait des Chasseurs quand le dernier Prop quitte (y compris en 1v1)', () => {
+    let roundResult: any = null;
+    const rm = new RoundManager({
+      onRoundEnded: (res) => { roundResult = res; }
+    }, {
+      autoStartTimer: false,
+      hidingDuration: 5,
+      huntingDuration: 120,
+      roundEndDuration: 2
+    });
+
+    rm.addPlayer('hunter1', 'Seeker');
+    rm.addPlayer('prop1', 'Hider');
+
+    rm.startRound();
+    rm.players.get('hunter1')!.role = PlayerRole.HUNTER;
+    rm.players.get('prop1')!.role = PlayerRole.PROP;
+
+    // Même en phase HIDING, si le seul Prop quitte -> victoire immédiate des Chasseurs par forfait
+    rm.removePlayer('prop1');
+
+    assert.strictEqual(rm.getPhase(), GamePhase.ROUND_END);
+    assert.ok(roundResult, 'onRoundEnded doit être déclenché');
+    assert.strictEqual(roundResult.winner, PlayerRole.HUNTER);
+    assert.strictEqual(roundResult.reason, 'ALL_PROPS_LEFT');
+    assert.strictEqual(rm.players.get('hunter1')!.score, 250);
+
+    // Si le dernier joueur quitte pendant ROUND_END -> retour propre au LOBBY
+    rm.removePlayer('hunter1');
+    assert.strictEqual(rm.getPhase(), GamePhase.LOBBY);
+    assert.strictEqual(rm.getTimeRemaining(), 0);
+  });
+
 });
 

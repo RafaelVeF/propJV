@@ -358,8 +358,8 @@ export function registerGameNetworkHandlers(deps: GameNetworkDeps): void {
       if (state.currentPhase === GamePhase.LOBBY) spectator.exit();
     }
 
-    // Retour automatique au salon lorsque le serveur repasse en LOBBY après ROUND_END
-    if (payload.phase === GamePhase.LOBBY && previousPhase === GamePhase.ROUND_END) {
+    // Retour automatique au salon lorsque le serveur repasse en LOBBY depuis une phase de jeu
+    if (payload.phase === GamePhase.LOBBY && previousPhase !== GamePhase.LOBBY) {
       roundHud.hideRoundEnd();
       roundHud.hideBlindfold();
       returnToLobby(true);
@@ -378,15 +378,6 @@ export function registerGameNetworkHandlers(deps: GameNetworkDeps): void {
       state.localPlayerRole = PlayerRole.PROP;
       state.currentPhase = GamePhase.LOBBY;
       roundHud.showFreeplay();
-      return;
-    }
-
-    if (state.currentPhase === GamePhase.ROUND_END) {
-      state.currentPhase = GamePhase.LOBBY;
-      spectator.exit();
-      weapons.updateHud();
-      roundHud.hideRoundEnd();
-      returnToLobby(false);
     }
   });
 }

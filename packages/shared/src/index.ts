@@ -701,9 +701,15 @@ export interface RoundScoreItem {
   survived?: boolean;
 }
 
+export type RoundEndReason =
+  | 'ALL_PROPS_ELIMINATED'
+  | 'TIME_EXPIRED'
+  | 'ALL_HUNTERS_LEFT'
+  | 'ALL_PROPS_LEFT';
+
 export interface RoundEndPayload {
   winner: PlayerRole.HUNTER | PlayerRole.PROP;
-  reason: 'ALL_PROPS_ELIMINATED' | 'TIME_EXPIRED';
+  reason: RoundEndReason;
   scores: RoundScoreItem[];
 }
 
