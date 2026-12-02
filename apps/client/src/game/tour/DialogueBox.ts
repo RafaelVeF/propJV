@@ -25,7 +25,7 @@ export function renderDialogueBoxTemplate(): string {
 }
 
 export class DialogueBox {
-    private selectedChoiceIndex = 0;
+    private selectedChoiceIndex = -1;;
     private currentState: ActiveDialogueState | null = null;
     private abortController: AbortController | null = null;
 
@@ -57,7 +57,7 @@ export class DialogueBox {
 
     public render(state: ActiveDialogueState | null): void {
         this.currentState = state;
-        this.selectedChoiceIndex = 0;
+        this.selectedChoiceIndex = -1;
 
         const root = document.getElementById('tour-dialogue-box');
         const speakerEl = document.getElementById('tour-dialogue-speaker');
@@ -106,7 +106,7 @@ export class DialogueBox {
                 state.availableChoices.forEach((choice, idx) => {
                     const btn = document.createElement('button');
                     btn.type = 'button';
-                    btn.className = `tour-dialogue-choice${idx === 0 ? ' is-selected' : ''}`;
+                    btn.className = `tour-dialogue-choice`;
                     btn.dataset.choiceIndex = String(idx);
                     btn.textContent = choice.label;
                     choicesEl.appendChild(btn);
@@ -141,7 +141,9 @@ export class DialogueBox {
             }
             if (e.key === ' ' || e.key === 'Enter' || lower === 'e') {
                 e.preventDefault();
-                this.callbacks.onSelectChoice(this.selectedChoiceIndex);
+                if (this.selectedChoiceIndex >= 0) {
+                    this.callbacks.onSelectChoice(this.selectedChoiceIndex);
+                }
                 return true;
             }
             return true;
@@ -157,7 +159,11 @@ export class DialogueBox {
     }
 
     private moveSelection(delta: number, count: number): void {
-        this.selectedChoiceIndex = (this.selectedChoiceIndex + delta + count) % count;
+        if (this.selectedChoiceIndex < 0) {
+            this.selectedChoiceIndex = delta > 0 ? 0 : count - 1;
+        } else {
+            this.selectedChoiceIndex = (this.selectedChoiceIndex + delta + count) % count; //M
+        }
         const buttons = document.querySelectorAll<HTMLButtonElement>('#tour-dialogue-choices .tour-dialogue-choice');
         buttons.forEach((btn, idx) => {
             btn.classList.toggle('is-selected', idx === this.selectedChoiceIndex);

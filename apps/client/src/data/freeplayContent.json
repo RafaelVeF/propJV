@@ -50,7 +50,7 @@
             "name": "Nathan (En plein debug)",
             "kind": "npc",
             "position": {
-                "x": 986,
+                "x": 1058,
                 "y": 2507
             },
             "facing": "NORTH",
@@ -69,8 +69,8 @@
             "name": "Manon (Pause midi)",
             "kind": "npc",
             "position": {
-                "x": 1029,
-                "y": 1739
+                "x": 1025,
+                "y": 1700
             },
             "facing": "SOUTH",
             "defaultDialogue": "dlg_manger"
@@ -232,8 +232,8 @@
             "name": "Yanis (Attend un prof)",
             "kind": "npc",
             "position": {
-                "x": 257,
-                "y": 225
+                "x": 244,
+                "y": 209
             },
             "facing": "WEST",
             "conditionalDialogues": [
@@ -325,10 +325,10 @@
             "name": "Baptiste (Magicien)",
             "kind": "npc",
             "position": {
-                "x": 3030,
-                "y": 209
+                "x": 3077,
+                "y": 215
             },
-            "facing": "EAST",
+            "facing": "WEST",
             "defaultDialogue": "dlg_cartes"
         },
         {
@@ -708,8 +708,8 @@
             "name": "Sébastien (Arch Linux)",
             "kind": "npc",
             "position": {
-                "x": 226,
-                "y": 2222
+                "x": 259,
+                "y": 2223
             },
             "facing": "SOUTH",
             "ambientBubbles": {
