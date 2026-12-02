@@ -27,6 +27,7 @@ function ctx(isHost: boolean) {
         playerId: 'p1',
         roomKey: 'ABCD',
         isHost,
+        commandsEnabled: true,
         players: new Map([['p1', { id: 'p1', name: 'Hote' }]]),
         broadcastToRoom: (_k: string, msg: NetworkMessage) => broadcast.push(msg),
         getDayTime: () => dayTime,
