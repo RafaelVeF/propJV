@@ -55,6 +55,15 @@ export const TRANSITION_SEC = 30;
  * (les murs ne bougent pas) : on peut donc en lancer beaucoup, ce qui supprime les dents de scie.
  */
 const RAY_COUNT = 720;
+/**
+ * Ombres douces des murs : chaque source est traitée comme une petite surface (rayon AREA_LIGHT_RADIUS)
+ * et non comme un point. On calcule sa zone éclairée depuis plusieurs points de cette surface et on
+ * fait la moyenne : le bord de l'ombre est net au pied du mur et s'élargit en s'éloignant, comme une
+ * vraie pénombre. Les cônes de lumière qui passent par les portes perdent leurs pointes nettes.
+ */
+const AREA_LIGHT_RADIUS = 28;
+const AREA_LIGHT_SAMPLES = 6;
+const AREA_LIGHT_RAYS = 300;
 /** Portée de la zone dans laquelle un faisceau de fenêtre peut s'étendre (longueur max x évasement) */
 const BEAM_REACH = 150;
 /**
@@ -472,15 +481,16 @@ function computeLightPolygon(
     oy: number,
     radius: number,
     grid: LightWallGrid | null,
-    blockers: LightBlocker[]
+    blockers: LightBlocker[],
+    rayCount = RAY_COUNT
 ): number[] {
     const nearBlockers = blockers.filter(b =>
         b.x <= ox + radius && b.x + b.width >= ox - radius &&
         b.y <= oy + radius && b.y + b.height >= oy - radius
     );
     const points: number[] = [];
-    for (let i = 0; i < RAY_COUNT; i++) {
-        const angle = (i / RAY_COUNT) * Math.PI * 2;
+    for (let i = 0; i < rayCount; i++) {
+        const angle = (i / rayCount) * Math.PI * 2;
         const cos = Math.cos(angle);
         const sin = Math.sin(angle);
         const dist = castRay(ox, oy, cos, sin, radius, grid, nearBlockers);
@@ -758,6 +768,8 @@ export class LightingSystem {
     private windowMap: HTMLCanvasElement | null = null;
     /** Zones éclairées précalculées, par source */
     private polygons = new Map<LightSource, number[]>();
+    /** Zones éclairées vues depuis plusieurs points de la source (ombres douces), par source */
+    private areaPolygons = new Map<LightSource, number[][]>();
     /** Zone que chaque faisceau de fenêtre peut atteindre (murs pris en compte) */
     private beamClips: number[][] = [];
 
@@ -799,26 +811,33 @@ export class LightingSystem {
 
         for (const src of this.sources) {
             if (src.kind !== kind) continue;
+            const samples = this.areaPolygons.get(src);
             const polygon = this.polygons.get(src);
-            const k = Math.min(1, src.intensity) * BAKE_GAIN;
+            const shapes = samples && samples.length > 0 ? samples : polygon ? [polygon] : [];
+            // Chaque point de la surface apporte sa part : la moyenne donne la pénombre
+            const k = (Math.min(1, src.intensity) * BAKE_GAIN) / Math.max(1, shapes.length);
             const { r, g, b } = src.color;
-            bctx.beginPath();
-            if (polygon) {
-                for (let i = 0; i < polygon.length; i += 2) {
-                    if (i === 0) bctx.moveTo(polygon[i], polygon[i + 1]);
-                    else bctx.lineTo(polygon[i], polygon[i + 1]);
-                }
-                bctx.closePath();
-            } else {
-                bctx.arc(src.x, src.y, src.radius, 0, Math.PI * 2);
-            }
             // Même dégradé que le rendu d'origine
             const grad = bctx.createRadialGradient(src.x, src.y, src.radius * 0.06, src.x, src.y, src.radius);
-            grad.addColorStop(0, `rgba(${r}, ${g}, ${b}, ${k.toFixed(3)})`);
-            grad.addColorStop(0.55, `rgba(${r}, ${g}, ${b}, ${(k * 0.42).toFixed(3)})`);
+            grad.addColorStop(0, `rgba(${r}, ${g}, ${b}, ${k.toFixed(4)})`);
+            grad.addColorStop(0.55, `rgba(${r}, ${g}, ${b}, ${(k * 0.42).toFixed(4)})`);
             grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
             bctx.fillStyle = grad;
-            bctx.fill();
+            if (shapes.length === 0) {
+                bctx.beginPath();
+                bctx.arc(src.x, src.y, src.radius, 0, Math.PI * 2);
+                bctx.fill();
+                continue;
+            }
+            for (const shape of shapes) {
+                bctx.beginPath();
+                for (let i = 0; i < shape.length; i += 2) {
+                    if (i === 0) bctx.moveTo(shape[i], shape[i + 1]);
+                    else bctx.lineTo(shape[i], shape[i + 1]);
+                }
+                bctx.closePath();
+                bctx.fill();
+            }
         }
         // Retouches en mémoire, en une seule lecture / écriture du canvas (dessiner sur un canvas
         // relu par getImageData devient très lent dans Chrome) :
@@ -849,6 +868,7 @@ export class LightingSystem {
         this.beamDust = [];
         this.beamClips = [];
         this.polygons = new Map();
+        this.areaPolygons = new Map();
         const random = seededRandom(0x5EED);
         const t0 = performance.now();
 
@@ -858,6 +878,17 @@ export class LightingSystem {
             // du décalage pour qu'elle ne coupe jamais le dégradé (sinon : bosses et dents de scie nettes)
             const reach = src.radius + Math.hypot(origin.x - src.x, origin.y - src.y);
             this.polygons.set(src, computeLightPolygon(origin.x, origin.y, reach, wallGrid, blockers));
+            // Points de la surface de la source, autour de l'origine, sans traverser de mur
+            const samples: number[][] = [];
+            for (let i = 0; i < AREA_LIGHT_SAMPLES; i++) {
+                const angle = (i / AREA_LIGHT_SAMPLES) * Math.PI * 2 + 0.3;
+                const cos = Math.cos(angle);
+                const sin = Math.sin(angle);
+                const free = wallGrid ? castRay(origin.x, origin.y, cos, sin, AREA_LIGHT_RADIUS + 4, wallGrid, blockers) : AREA_LIGHT_RADIUS;
+                const d = Math.max(0, Math.min(AREA_LIGHT_RADIUS, free - 4));
+                samples.push(computeLightPolygon(origin.x + cos * d, origin.y + sin * d, reach + d, wallGrid, blockers, AREA_LIGHT_RAYS));
+            }
+            this.areaPolygons.set(src, samples);
         }
 
         for (const src of sources) {
