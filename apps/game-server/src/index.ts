@@ -1726,6 +1726,7 @@ wss.on('connection', (ws, req: IncomingMessage) => {
                         playerId,
                         roomKey: room.key,
                         isHost: senderSession?.isHost ?? false,
+                        commandsEnabled: room.roundManager.getPhase() === GamePhase.HIDING || room.roundManager.getPhase() === GamePhase.HUNTING,
                         players: room.players,
                         broadcastToRoom,
                         killTarget: (targetId) => killPlayer(room, targetId),

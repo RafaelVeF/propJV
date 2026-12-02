@@ -674,7 +674,8 @@ export function initLobby(): void {
   const lobbyChat = new ChatManager({
     onSendMessage: (text) => networkManager.send(MessageType.CHAT_MESSAGE, { text }),
     getLocalPlayerId: () => networkManager.localPlayerId,
-    getPlayerNames: () => currentPlayers.map(player => player.name)
+    getPlayerNames: () => currentPlayers.map(player => player.name),
+    commandsEnabled: false
   });
   if (viewLobby) {
     lobbyChat.mount(viewLobby);
