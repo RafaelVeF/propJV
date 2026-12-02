@@ -22,9 +22,9 @@ import {
 const router: Router = Router();
 
 function getTauntIcon(name: string): string {
-  if (name.includes('chicken')) return 'bird';
+  if (name.includes('chicken') || name.includes('quack')) return 'bird';
   if (name.includes('laugh')) return 'flame';
-  if (name.includes('whistle')) return 'music';
+  if (name.includes('whistle') || name.includes('boing')) return 'music';
   return 'megaphone';
 }
 
@@ -69,7 +69,7 @@ interface UserClassCheckRow extends RowDataPacket {
 
 /**
  * GET /api/locker (ou /locker)
- * Retourne l'inventaire complet du joueur (taunts possédés, configuration de la roue à 5 slots, classes)
+ * Retourne l'inventaire complet du joueur (taunts possédés, configuration de la roue à 6 slots, classes)
  */
 router.get('/', requireAuth, async (req: AuthRequest, res: Response): Promise<void> => {
   try {
@@ -93,8 +93,8 @@ router.get('/', requireAuth, async (req: AuthRequest, res: Response): Promise<vo
     const unlockedHats = resolveUnlockedHats(parsedSettings, isAdmin);
     const savedClassId = Number(parsedSettings.activeSeekerClassId);
 
-    // 2. Taunts possédés par le joueur et leurs slots d'équipement (wheel_slot 1..5)
-    // On garantit également l'inclusion des taunts par défaut (ex: taunt_chicken id=1)
+    // 2. Taunts possédés par le joueur et leurs slots d'équipement (wheel_slot 1..6)
+    // Les administrateurs et les taunts par défaut sont débloqués automatiquement
     const [tauntRows] = await pool.query<OwnedTauntRow[]>(
       `SELECT 
         t.taunt_id, 
@@ -109,9 +109,9 @@ router.get('/', requireAuth, async (req: AuthRequest, res: Response): Promise<vo
          ON t.taunt_id = tt.taunt_id AND tt.language_id = 2
        LEFT JOIN users_taunts ut 
          ON t.taunt_id = ut.taunt_id AND ut.user_id = ?
-       WHERE ut.user_taunt_id IS NOT NULL OR t.is_default = 1
+       WHERE ut.user_taunt_id IS NOT NULL OR t.is_default = 1 OR ? = 1
        ORDER BY t.taunt_id ASC`,
-      [userId]
+      [userId, isAdmin ? 1 : 0]
     );
 
     // Si le joueur possède le taunt par défaut mais n'a pas encore de ligne users_taunts, on l'insère silencieusement
@@ -125,10 +125,10 @@ router.get('/', requireAuth, async (req: AuthRequest, res: Response): Promise<vo
       }
     }
 
-    // Construction des 5 slots de la roue
-    const equippedSlots: (EquippedTauntSlot | null)[] = [null, null, null, null, null];
+    // Construction des 6 slots de la roue
+    const equippedSlots: (EquippedTauntSlot | null)[] = [null, null, null, null, null, null];
     tauntRows.forEach((t) => {
-      if (t.wheel_slot && t.wheel_slot >= 1 && t.wheel_slot <= 5) {
+      if (t.wheel_slot && t.wheel_slot >= 1 && t.wheel_slot <= 6) {
         equippedSlots[t.wheel_slot - 1] = {
           slot: t.wheel_slot,
           tauntId: t.taunt_id,
@@ -224,11 +224,13 @@ router.get('/', requireAuth, async (req: AuthRequest, res: Response): Promise<vo
 
     const rawHunterColor = normalizeCharacterColorId(parsedSettings.hunterColor);
     const rawPropColor = normalizeCharacterColorId(parsedSettings.propColor);
+    const rawDroneColor = normalizeCharacterColorId(parsedSettings.droneColor);
     const rawHunterHat = normalizeCharacterHatId(parsedSettings.hunterHat);
     const rawPropHat = normalizeCharacterHatId(parsedSettings.propHat);
 
     const hunterColor = unlockedColors.includes(rawHunterColor) ? rawHunterColor : 'base';
     const propColor = unlockedColors.includes(rawPropColor) ? rawPropColor : 'base';
+    const droneColor = unlockedColors.includes(rawDroneColor) ? rawDroneColor : 'base';
     const hunterHat = unlockedHats.includes(rawHunterHat) ? rawHunterHat : 'none';
     const propHat = unlockedHats.includes(rawPropHat) ? rawPropHat : 'none';
 
@@ -242,6 +244,7 @@ router.get('/', requireAuth, async (req: AuthRequest, res: Response): Promise<vo
       activeClassId: resolvedActiveClassId,
       hunterColor,
       propColor,
+      droneColor,
       hunterHat,
       propHat,
       unlockedColors,
@@ -258,7 +261,7 @@ router.get('/', requireAuth, async (req: AuthRequest, res: Response): Promise<vo
 
 /**
  * PUT /api/locker/taunts/slots
- * Sauvegarde la configuration de la roue des taunts (5 emplacements)
+ * Sauvegarde la configuration de la roue des taunts (6 emplacements)
  */
 router.put('/taunts/slots', requireAuth, async (req: AuthRequest, res: Response): Promise<void> => {
   const connection = await pool.getConnection();
@@ -270,8 +273,8 @@ router.put('/taunts/slots', requireAuth, async (req: AuthRequest, res: Response)
     }
 
     const { slots } = req.body || {};
-    if (!Array.isArray(slots) || slots.length !== 5) {
-      res.status(400).json({ success: false, message: 'Le tableau des slots doit contenir exactement 5 éléments.' });
+    if (!Array.isArray(slots) || slots.length !== 6) {
+      res.status(400).json({ success: false, message: 'Le tableau des slots doit contenir exactement 6 éléments.' });
       return;
     }
 
@@ -283,14 +286,15 @@ router.put('/taunts/slots', requireAuth, async (req: AuthRequest, res: Response)
       return;
     }
 
-    // Vérifier que le joueur possède tous les taunts qu'il tente d'équiper
+    // Vérifier que le joueur possède tous les taunts qu'il tente d'équiper (ou est admin)
     if (nonNullTauntIds.length > 0) {
       const [ownedRows] = await connection.query<UserTauntCheckRow[]>(
         `SELECT t.taunt_id 
          FROM taunts t
          LEFT JOIN users_taunts ut ON t.taunt_id = ut.taunt_id AND ut.user_id = ?
-         WHERE t.taunt_id IN (?) AND (ut.user_taunt_id IS NOT NULL OR t.is_default = 1)`,
-        [userId, nonNullTauntIds]
+         LEFT JOIN users u ON u.user_id = ?
+         WHERE t.taunt_id IN (?) AND (ut.user_taunt_id IS NOT NULL OR t.is_default = 1 OR u.admin_flag = 1)`,
+        [userId, userId, nonNullTauntIds]
       );
       if (ownedRows.length !== nonNullTauntIds.length) {
         res.status(403).json({ success: false, message: 'Tentative d’équiper un taunt non possédé.' });
@@ -307,7 +311,7 @@ router.put('/taunts/slots', requireAuth, async (req: AuthRequest, res: Response)
     );
 
     // 2. Affectation des nouveaux slots
-    for (let i = 0; i < 5; i++) {
+    for (let i = 0; i < 6; i++) {
       const tauntId = slots[i];
       if (tauntId !== null && tauntId !== undefined) {
         const slotNum = i + 1;
@@ -335,13 +339,13 @@ router.put('/taunts/slots', requireAuth, async (req: AuthRequest, res: Response)
        FROM users_taunts ut
        INNER JOIN taunts t ON t.taunt_id = ut.taunt_id
        LEFT JOIN taunts_translations tt ON t.taunt_id = tt.taunt_id AND tt.language_id = 2
-       WHERE ut.user_id = ? AND ut.wheel_slot BETWEEN 1 AND 5`,
+       WHERE ut.user_id = ? AND ut.wheel_slot BETWEEN 1 AND 6`,
       [userId]
     );
 
-    const equippedSlots: (EquippedTauntSlot | null)[] = [null, null, null, null, null];
+    const equippedSlots: (EquippedTauntSlot | null)[] = [null, null, null, null, null, null];
     updatedRows.forEach((t) => {
-      if (t.wheel_slot && t.wheel_slot >= 1 && t.wheel_slot <= 5) {
+      if (t.wheel_slot && t.wheel_slot >= 1 && t.wheel_slot <= 6) {
         equippedSlots[t.wheel_slot - 1] = {
           slot: t.wheel_slot,
           tauntId: t.taunt_id,
@@ -484,7 +488,7 @@ router.put('/classes/active', requireAuth, async (req: AuthRequest, res: Respons
   }
 });
 
-type AllowedCustomizationKey = 'hunterColor' | 'propColor' | 'hunterHat' | 'propHat';
+type AllowedCustomizationKey = 'hunterColor' | 'propColor' | 'droneColor' | 'hunterHat' | 'propHat';
 
 async function saveUserCustomizationFields(
   userId: number,
@@ -525,11 +529,16 @@ router.put('/colors', requireAuth, async (req: AuthRequest, res: Response): Prom
       return;
     }
 
-    const body = (req.body || {}) as { hunterColor?: unknown; propColor?: unknown };
+    const body = (req.body || {}) as {
+      hunterColor?: unknown;
+      propColor?: unknown;
+      droneColor?: unknown;
+    };
     const hasHunter = body.hunterColor !== undefined;
     const hasProp = body.propColor !== undefined;
+    const hasDrone = body.droneColor !== undefined;
 
-    if (!hasHunter && !hasProp) {
+    if (!hasHunter && !hasProp && !hasDrone) {
       res.status(400).json({ success: false, message: 'Aucune couleur fournie.' });
       return;
     }
@@ -541,11 +550,16 @@ router.put('/colors', requireAuth, async (req: AuthRequest, res: Response): Prom
       res.status(400).json({ success: false, message: 'Couleur Prop invalide.' });
       return;
     }
+    if (hasDrone && !isValidCharacterColorId(body.droneColor)) {
+      res.status(400).json({ success: false, message: 'Couleur Drone invalide.' });
+      return;
+    }
 
     const { unlockedColors } = await getUserUnlockContext(userId);
     if (
       (hasHunter && !unlockedColors.includes(body.hunterColor as CharacterColorId)) ||
-      (hasProp && !unlockedColors.includes(body.propColor as CharacterColorId))
+      (hasProp && !unlockedColors.includes(body.propColor as CharacterColorId)) ||
+      (hasDrone && !unlockedColors.includes(body.droneColor as CharacterColorId))
     ) {
       res.status(403).json({
         success: false,
@@ -569,6 +583,11 @@ router.put('/colors', requireAuth, async (req: AuthRequest, res: Response): Prom
       const propColor = body.propColor as CharacterColorId;
       updates.push(['propColor', propColor]);
       responsePayload.propColor = propColor;
+    }
+    if (hasDrone) {
+      const droneColor = body.droneColor as CharacterColorId;
+      updates.push(['droneColor', droneColor]);
+      responsePayload.droneColor = droneColor;
     }
 
     await saveUserCustomizationFields(userId, updates);

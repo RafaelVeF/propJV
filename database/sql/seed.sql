@@ -77,7 +77,10 @@ ON DUPLICATE KEY UPDATE
 INSERT INTO taunts (internal_name, price, is_default, cooldown, asset_path) VALUES
 ('taunt_chicken',      0, TRUE,  4.0, '/assets/audio/chicken.ogg'),
 ('taunt_evil_laugh', 150, FALSE, 8.0, '/assets/audio/evil_laugh.ogg'),
-('taunt_whistle',    100, FALSE, 5.0, '/assets/audio/whistle.ogg')
+('taunt_whistle',    100, FALSE, 5.0, '/assets/audio/whistle.ogg'),
+('taunt_horn',       120, FALSE, 5.0, '/assets/audio/horn.wav'),
+('taunt_boing',      140, FALSE, 4.5, '/assets/audio/boing.wav'),
+('taunt_quack',      180, FALSE, 4.0, '/assets/audio/duck_quack.wav')
 ON DUPLICATE KEY UPDATE
     price = VALUES(price),
     is_default = VALUES(is_default),
@@ -94,6 +97,12 @@ FROM (
     UNION ALL SELECT 'taunt_evil_laugh', 'fr', 'Rire machiavélique'
     UNION ALL SELECT 'taunt_whistle',    'en', 'Whistle'
     UNION ALL SELECT 'taunt_whistle',    'fr', 'Sifflement'
+    UNION ALL SELECT 'taunt_horn',       'en', 'Clown Horn'
+    UNION ALL SELECT 'taunt_horn',       'fr', 'Klaxon de clown'
+    UNION ALL SELECT 'taunt_boing',      'en', 'Spring Boing'
+    UNION ALL SELECT 'taunt_boing',      'fr', 'Ressort Boing'
+    UNION ALL SELECT 'taunt_quack',      'en', 'Mocking Quack'
+    UNION ALL SELECT 'taunt_quack',      'fr', 'Coin-coin moqueur'
 ) AS v
 INNER JOIN taunts t ON t.internal_name = v.internal_name
 INNER JOIN languages l ON l.language_code = v.lang_code

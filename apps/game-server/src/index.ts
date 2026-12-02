@@ -176,6 +176,7 @@ const clientUserIds = new Map<string, number | null>();         // playerId -> u
 const clientSkinIds = new Map<string, number>();                // playerId -> skinId / activeSeekerClassId
 const clientHunterColors = new Map<string, CharacterColorId>(); // playerId -> couleur Hunter active
 const clientPropColors = new Map<string, CharacterColorId>();   // playerId -> couleur Prop (Canard) active
+const clientDroneColors = new Map<string, CharacterColorId>();  // playerId -> couleur Drone Hunter active
 const clientHunterHats = new Map<string, CharacterHatId>();     // playerId -> chapeau Hunter actif
 const clientPropHats = new Map<string, CharacterHatId>();       // playerId -> chapeau Prop actif
 const lastSpeedAnomalyLog = new Map<string, number>();          // playerId -> timestamp dernier log WARN
@@ -194,6 +195,7 @@ async function resolvePlayerAuth(
     skinId?: number;
     hunterColor?: CharacterColorId;
     propColor?: CharacterColorId;
+    droneColor?: CharacterColorId;
     hunterHat?: CharacterHatId;
     propHat?: CharacterHatId;
 }> {
@@ -208,35 +210,19 @@ async function resolvePlayerAuth(
 
 async function refreshClientIdentity(
     playerId: string,
-    token?: string | null,
-    guestCustomization?: {
-        hunterColor?: unknown;
-        propColor?: unknown;
-        hunterHat?: unknown;
-        propHat?: unknown;
-    }
+    token?: string | null
 ): Promise<void> {
     const auth = await resolvePlayerAuth(token);
     clientUserIds.set(playerId, auth.userId);
     clientNames.set(playerId, auth.username || `Player_${playerId.substring(0, 4)}`);
     clientSkinIds.set(playerId, auth.skinId ?? 1);
     const useAccountPrefs = auth.userId !== null;
-    clientHunterColors.set(
-        playerId,
-        useAccountPrefs ? (auth.hunterColor ?? 'base') : normalizeCharacterColorId(guestCustomization?.hunterColor)
-    );
-    clientPropColors.set(
-        playerId,
-        useAccountPrefs ? (auth.propColor ?? 'base') : normalizeCharacterColorId(guestCustomization?.propColor)
-    );
-    clientHunterHats.set(
-        playerId,
-        useAccountPrefs ? (auth.hunterHat ?? 'none') : normalizeCharacterHatId(guestCustomization?.hunterHat)
-    );
-    clientPropHats.set(
-        playerId,
-        useAccountPrefs ? (auth.propHat ?? 'none') : normalizeCharacterHatId(guestCustomization?.propHat)
-    );
+    // Les invités n'ont accès qu'aux couleurs de base et sans équipement.
+    clientHunterColors.set(playerId, useAccountPrefs ? (auth.hunterColor ?? 'base') : 'base');
+    clientPropColors.set(playerId, useAccountPrefs ? (auth.propColor ?? 'base') : 'base');
+    clientDroneColors.set(playerId, useAccountPrefs ? (auth.droneColor ?? 'base') : 'base');
+    clientHunterHats.set(playerId, useAccountPrefs ? (auth.hunterHat ?? 'none') : 'none');
+    clientPropHats.set(playerId, useAccountPrefs ? (auth.propHat ?? 'none') : 'none');
 }
 
 function getNearestSeekerDistance(room: GameRoom, origin: { x: number; y: number }): number | null {
@@ -380,6 +366,7 @@ function buildRoundPlayer(previous: Player, role: PlayerRole.HUNTER | PlayerRole
         skinId: previous.skinId ?? clientSkinIds.get(previous.id) ?? 1,
         hunterColor: previous.hunterColor ?? clientHunterColors.get(previous.id) ?? 'base',
         propColor: previous.propColor ?? clientPropColors.get(previous.id) ?? 'base',
+        droneColor: previous.droneColor ?? clientDroneColors.get(previous.id) ?? 'base',
         hunterHat: previous.hunterHat ?? clientHunterHats.get(previous.id) ?? 'none',
         propHat: previous.propHat ?? clientPropHats.get(previous.id) ?? 'none'
     };
@@ -1309,6 +1296,7 @@ function joinRoom(ws: WebSocket, playerId: string, room: GameRoom, customName?: 
         skinId: clientSkinIds.get(playerId) ?? 1,
         hunterColor: clientHunterColors.get(playerId) ?? 'base',
         propColor: clientPropColors.get(playerId) ?? 'base',
+        droneColor: clientDroneColors.get(playerId) ?? 'base',
         hunterHat: clientHunterHats.get(playerId) ?? 'none',
         propHat: clientPropHats.get(playerId) ?? 'none'
     };
@@ -1336,7 +1324,8 @@ function joinRoom(ws: WebSocket, playerId: string, room: GameRoom, customName?: 
         clientHunterColors.get(playerId) ?? 'base',
         clientPropColors.get(playerId) ?? 'base',
         clientHunterHats.get(playerId) ?? 'none',
-        clientPropHats.get(playerId) ?? 'none'
+        clientPropHats.get(playerId) ?? 'none',
+        clientDroneColors.get(playerId) ?? 'base'
     );
     console.log(`[GameServer][${room.key}] ${playerName} a rejoint le salon (${room.players.size} joueur(s))`);
 
@@ -1431,6 +1420,7 @@ wss.on('connection', (ws) => {
     clientSkinIds.set(playerId, 1);
     clientHunterColors.set(playerId, 'base');
     clientPropColors.set(playerId, 'base');
+    clientDroneColors.set(playerId, 'base');
     clientHunterHats.set(playerId, 'none');
     clientPropHats.set(playerId, 'none');
 
@@ -1469,17 +1459,8 @@ wss.on('connection', (ws) => {
             if (message.type === MessageType.CREATE_ROOM) {
                 const payload = (message.payload || {}) as CreateRoomPayload & {
                     token?: string | null;
-                    hunterColor?: unknown;
-                    propColor?: unknown;
-                    hunterHat?: unknown;
-                    propHat?: unknown;
                 };
-                await refreshClientIdentity(playerId, payload.token, {
-                    hunterColor: payload.hunterColor,
-                    propColor: payload.propColor,
-                    hunterHat: payload.hunterHat,
-                    propHat: payload.propHat
-                });
+                await refreshClientIdentity(playerId, payload.token);
                 const room = createRoom(Boolean(payload.isFreeplay));
                 joinRoom(ws, playerId, room, await resolveGuestName(playerId, room, payload.playerName));
                 return;
@@ -1488,17 +1469,8 @@ wss.on('connection', (ws) => {
             if (message.type === MessageType.JOIN_ROOM) {
                 const payload = (message.payload || {}) as JoinRoomPayload & {
                     token?: string | null;
-                    hunterColor?: unknown;
-                    propColor?: unknown;
-                    hunterHat?: unknown;
-                    propHat?: unknown;
                 };
-                await refreshClientIdentity(playerId, payload.token, {
-                    hunterColor: payload.hunterColor,
-                    propColor: payload.propColor,
-                    hunterHat: payload.hunterHat,
-                    propHat: payload.propHat
-                });
+                await refreshClientIdentity(playerId, payload.token);
                 const requestedKey = (payload.roomKey || '').trim().toUpperCase();
                 const targetRoom = rooms.get(requestedKey);
                 if (!targetRoom || targetRoom.isFreeplay || targetRoom.key.startsWith('FREEPLAY')) {

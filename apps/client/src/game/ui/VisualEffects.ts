@@ -22,19 +22,9 @@ interface FloatingText {
   color: string;
 }
 
-interface WaveEffect {
-  x: number;
-  y: number;
-  maxRadius: number;
-  life: number;
-  maxLife: number;
-  color: string;
-}
-
 export class VisualEffectsManager {
   private particles: Particle[] = [];
   private floatingTexts: FloatingText[] = [];
-  private waves: WaveEffect[] = [];
   private damageFlashAlpha: number = 0;
 
   /** Effet "Poof !" lors d'une transformation en Prop. */
@@ -69,62 +59,13 @@ export class VisualEffectsManager {
     });
   }
 
-  /** Onde sonore visuelle + notes lors d'un taunt / sifflet de Prop. */
-  public spawnTauntWave(x: number, y: number): void {
-    this.waves.push(
-      { x, y, maxRadius: 48, life: 0.55, maxLife: 0.55, color: '#38bdf8' },
-      { x, y, maxRadius: 72, life: 0.72, maxLife: 0.72, color: '#facc15' }
-    );
-    for (let i = 0; i < 6; i++) {
-      const angle = (Math.PI * 2 * i) / 6;
-      this.particles.push({
-        x,
-        y,
-        vx: Math.cos(angle) * 42,
-        vy: Math.sin(angle) * 42,
-        radius: 2.5,
-        life: 0.38,
-        maxLife: 0.38,
-        color: i % 2 === 0 ? '#38bdf8' : '#facc15'
-      });
-    }
-    this.floatingTexts.push({
-      x,
-      y: y - 22,
-      text: '♪',
-      life: 0.9,
-      maxLife: 0.9,
-      color: '#38bdf8'
-    });
-  }
-
   /** Déclenche un léger flash rouge sur les bords de l'écran. */
   public triggerDamageFlash(): void {
     this.damageFlashAlpha = 0.45;
   }
 
-  /** Met à jour et dessine les effets en espace monde (ondes, particules, textes). */
+  /** Met à jour et dessine les effets en espace monde (particules, textes). */
   public updateAndDrawWorld(ctx: CanvasRenderingContext2D, dt: number): void {
-    // 0. Ondes sonores expansives (taunts / sifflets)
-    for (let i = this.waves.length - 1; i >= 0; i--) {
-      const w = this.waves[i];
-      w.life -= dt;
-      if (w.life <= 0) {
-        this.waves.splice(i, 1);
-        continue;
-      }
-      const progress = 1 - w.life / w.maxLife;
-      const radius = 10 + (w.maxRadius - 10) * progress;
-      ctx.save();
-      ctx.globalAlpha = Math.max(0, (1 - progress) * 0.8);
-      ctx.strokeStyle = w.color;
-      ctx.lineWidth = 2.5;
-      ctx.beginPath();
-      ctx.arc(w.x, w.y, radius, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.restore();
-    }
-
     // 1. Particules
     for (let i = this.particles.length - 1; i >= 0; i--) {
       const p = this.particles[i];

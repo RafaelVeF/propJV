@@ -1,6 +1,4 @@
 import {
-  normalizeCharacterColorId,
-  normalizeCharacterHatId,
   type CharacterColorId,
   type CharacterHatId,
   type LockerActionResponse,
@@ -12,20 +10,27 @@ const GUEST_COLORS_STORAGE_KEY = 'propjv:guest:colors';
 const GUEST_TAUNTS_STORAGE_KEY = 'propjv:guest:taunts';
 
 export function loadGuestTauntSlots(): (number | null)[] {
+  const defaultSlots: (number | null)[] = [1, 2, 3, null, null, null];
   try {
     const raw = window.localStorage?.getItem(GUEST_TAUNTS_STORAGE_KEY);
-    if (!raw) return [1, 2, 3, null, null];
+    if (!raw) return defaultSlots;
     const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed) || parsed.length !== 5) return [1, 2, 3, null, null];
-    return parsed.map((id) => (typeof id === 'number' && Number.isFinite(id) ? id : null));
+    if (!Array.isArray(parsed) || (parsed.length !== 5 && parsed.length !== 6)) {
+      return defaultSlots;
+    }
+    return Array.from({ length: 6 }, (_, i) => {
+      const id = parsed[i];
+      return typeof id === 'number' && Number.isFinite(id) ? id : null;
+    });
   } catch {
-    return [1, 2, 3, null, null];
+    return defaultSlots;
   }
 }
 
 export function saveGuestTauntSlots(slots: (number | null)[]): void {
   try {
-    window.localStorage?.setItem(GUEST_TAUNTS_STORAGE_KEY, JSON.stringify(slots.slice(0, 5)));
+    const normalized = Array.from({ length: 6 }, (_, i) => slots[i] ?? null);
+    window.localStorage?.setItem(GUEST_TAUNTS_STORAGE_KEY, JSON.stringify(normalized));
   } catch {
     // Stockage local indisponible
   }
@@ -34,42 +39,36 @@ export function saveGuestTauntSlots(slots: (number | null)[]): void {
 export interface GuestCharacterCustomization {
   hunterColor: CharacterColorId;
   propColor: CharacterColorId;
+  droneColor: CharacterColorId;
   hunterHat: CharacterHatId;
   propHat: CharacterHatId;
 }
 
+const DEFAULT_GUEST_CUSTOMIZATION: GuestCharacterCustomization = {
+  hunterColor: 'base',
+  propColor: 'base',
+  droneColor: 'base',
+  hunterHat: 'none',
+  propHat: 'none'
+};
+
+/**
+ * Les invités ont uniquement accès aux couleurs de base ('base') et aucun équipement ('none').
+ */
 export function loadGuestCharacterColors(): GuestCharacterCustomization {
-  try {
-    const raw = window.localStorage?.getItem(GUEST_COLORS_STORAGE_KEY);
-    if (!raw) return { hunterColor: 'base', propColor: 'base', hunterHat: 'none', propHat: 'none' };
-    const parsed = JSON.parse(raw) as {
-      hunterColor?: unknown;
-      propColor?: unknown;
-      hunterHat?: unknown;
-      propHat?: unknown;
-    };
-    return {
-      hunterColor: normalizeCharacterColorId(parsed?.hunterColor),
-      propColor: normalizeCharacterColorId(parsed?.propColor),
-      hunterHat: normalizeCharacterHatId(parsed?.hunterHat),
-      propHat: normalizeCharacterHatId(parsed?.propHat)
-    };
-  } catch {
-    return { hunterColor: 'base', propColor: 'base', hunterHat: 'none', propHat: 'none' };
-  }
+  return { ...DEFAULT_GUEST_CUSTOMIZATION };
 }
 
 export function saveGuestCharacterColors(
-  hunterColor: CharacterColorId,
-  propColor: CharacterColorId,
-  hunterHat: CharacterHatId = loadGuestCharacterColors().hunterHat,
-  propHat: CharacterHatId = loadGuestCharacterColors().propHat
+  _hunterColor: CharacterColorId,
+  _propColor: CharacterColorId,
+  _hunterHat: CharacterHatId = 'none',
+  _propHat: CharacterHatId = 'none',
+  _droneColor: CharacterColorId = 'base'
 ): void {
+  // Les invités ne peuvent pas équiper de couleurs ou chapeaux payants : nettoyage du cache local.
   try {
-    window.localStorage?.setItem(
-      GUEST_COLORS_STORAGE_KEY,
-      JSON.stringify({ hunterColor, propColor, hunterHat, propHat })
-    );
+    window.localStorage?.removeItem(GUEST_COLORS_STORAGE_KEY);
   } catch {
     // Stockage local indisponible
   }
@@ -110,14 +109,14 @@ async function authFetch<T>(endpoint: string, options: RequestInit = {}): Promis
 }
 
 /**
- * Récupère l'inventaire du casier : taunts possédés, 5 slots équipés, classes possédées, etc.
+ * Récupère l'inventaire du casier : taunts possédés, 6 slots équipés, classes possédées, etc.
  */
 export async function fetchLockerOverview(): Promise<LockerOverviewResponse> {
   return authFetch<LockerOverviewResponse>('/api/locker', { method: 'GET' });
 }
 
 /**
- * Met à jour la configuration des 5 slots de taunts pour la roue en jeu
+ * Met à jour la configuration des 6 slots de taunts pour la roue en jeu
  */
 export async function updateTauntSlots(slots: (number | null)[]): Promise<LockerActionResponse> {
   return authFetch<LockerActionResponse>('/api/locker/taunts/slots', {
@@ -152,6 +151,7 @@ export async function selectActiveClass(classId: number): Promise<LockerActionRe
 export async function updateCharacterColors(colors: {
   hunterColor?: CharacterColorId;
   propColor?: CharacterColorId;
+  droneColor?: CharacterColorId;
 }): Promise<LockerActionResponse> {
   return authFetch<LockerActionResponse>('/api/locker/colors', {
     method: 'PUT',

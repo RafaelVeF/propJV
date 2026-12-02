@@ -28,6 +28,7 @@ export interface LocalPlayerState {
   skinId?: number;
   hunterColor?: CharacterColorId;
   propColor?: CharacterColorId;
+  droneColor?: CharacterColorId;
   hunterHat?: CharacterHatId;
   propHat?: CharacterHatId;
 }
@@ -47,6 +48,7 @@ export interface RemotePlayerState {
   skinId?: number;
   hunterColor?: CharacterColorId;
   propColor?: CharacterColorId;
+  droneColor?: CharacterColorId;
   hunterHat?: CharacterHatId;
   propHat?: CharacterHatId;
 }

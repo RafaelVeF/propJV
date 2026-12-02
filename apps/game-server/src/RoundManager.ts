@@ -22,6 +22,7 @@ export interface PlayerSession {
   skinId?: number;
   hunterColor?: CharacterColorId;
   propColor?: CharacterColorId;
+  droneColor?: CharacterColorId;
   hunterHat?: CharacterHatId;
   propHat?: CharacterHatId;
 }
@@ -103,6 +104,7 @@ export class RoundManager {
       ...(p.skinId !== undefined ? { skinId: p.skinId } : {}),
       ...(p.hunterColor !== undefined ? { hunterColor: p.hunterColor } : {}),
       ...(p.propColor !== undefined ? { propColor: p.propColor } : {}),
+      ...(p.droneColor !== undefined ? { droneColor: p.droneColor } : {}),
       ...(p.hunterHat !== undefined ? { hunterHat: p.hunterHat } : {}),
       ...(p.propHat !== undefined ? { propHat: p.propHat } : {})
     }));
@@ -122,7 +124,8 @@ export class RoundManager {
     hunterColor?: CharacterColorId,
     propColor?: CharacterColorId,
     hunterHat?: CharacterHatId,
-    propHat?: CharacterHatId
+    propHat?: CharacterHatId,
+    droneColor?: CharacterColorId
   ): void {
     const isFirst = this.players.size === 0;
     const player: PlayerSession = {
@@ -138,6 +141,7 @@ export class RoundManager {
       ...(skinId !== undefined ? { skinId } : {}),
       ...(hunterColor !== undefined ? { hunterColor } : {}),
       ...(propColor !== undefined ? { propColor } : {}),
+      ...(droneColor !== undefined ? { droneColor } : {}),
       ...(hunterHat !== undefined ? { hunterHat } : {}),
       ...(propHat !== undefined ? { propHat } : {})
     };

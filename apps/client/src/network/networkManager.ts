@@ -93,10 +93,11 @@ class NetworkManager {
         ...(!('token' in rawObj) ? { token: token ?? null } : {}),
         ...(guestColors
           ? {
-              hunterColor: rawObj.hunterColor ?? guestColors.hunterColor,
-              propColor: rawObj.propColor ?? guestColors.propColor,
-              hunterHat: rawObj.hunterHat ?? guestColors.hunterHat,
-              propHat: rawObj.propHat ?? guestColors.propHat
+              hunterColor: guestColors.hunterColor,
+              propColor: guestColors.propColor,
+              droneColor: guestColors.droneColor,
+              hunterHat: guestColors.hunterHat,
+              propHat: guestColors.propHat
             }
           : {})
       } as T;

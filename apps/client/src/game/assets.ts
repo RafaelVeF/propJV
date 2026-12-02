@@ -91,15 +91,20 @@ export function loadAllHunterSkinSprites(): Map<string, HunterSprites> {
 /** Précharge les sprite sheets d'emotes des Chasseurs (base + skins), indexées par assetPath */
 export function loadEmoteImages(): Map<string, HTMLImageElement> {
   const emoteImages = new Map<string, HTMLImageElement>();
-  const skinIds = [1, 3, 4];
+  const legacySkinIds = [3, 4];
   DEFAULT_HUNTER_EMOTES.forEach(e => {
     if (!e.assetPath) return;
-    skinIds.forEach(skinId => {
-      const path = getHunterEmoteAssetPath(e.assetPath, skinId);
-      if (!emoteImages.has(path)) {
-        emoteImages.set(path, loadImage(path));
-      }
-    });
+    if (!emoteImages.has(e.assetPath)) {
+      emoteImages.set(e.assetPath, loadImage(e.assetPath));
+    }
+    if (e.hasLegacySkinVariants) {
+      legacySkinIds.forEach(skinId => {
+        const path = getHunterEmoteAssetPath(e.assetPath, skinId);
+        if (!emoteImages.has(path)) {
+          emoteImages.set(path, loadImage(path));
+        }
+      });
+    }
   });
   return emoteImages;
 }

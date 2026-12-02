@@ -11,7 +11,7 @@ import { drawHatOnDuckFrame, drawHatOnHunterFrame } from '../game/render/hatOver
 import { getRecoloredSpriteSource } from '../game/render/paletteSwap';
 
 export type PodiumCharacterMode = 'hunter' | 'duck';
-export type PodiumGlowTheme = 'cyan' | 'purple' | 'gold' | 'coral';
+export type PodiumGlowTheme = 'cyan' | 'purple' | 'gold' | 'coral' | 'red';
 
 type DuckFacingKey = 'front' | 'right' | 'back' | 'left';
 const DUCK_FACING_ORDER: DuckFacingKey[] = ['front', 'right', 'back', 'left'];
@@ -39,7 +39,9 @@ export interface PodiumOptions {
   initialFacing?: 1 | -1;
   initialMode?: PodiumCharacterMode;
   initialColor?: CharacterColorId;
+  initialDroneColor?: CharacterColorId;
   initialHat?: CharacterHatId;
+  showDrone?: boolean;
   glowColor?: PodiumGlowTheme;
   showFloorGrid?: boolean;
 }
@@ -55,7 +57,9 @@ export class CharacterPodium {
   private classId = 1; // Compatibilité Boutique (1 = Hunter base, 3 = Black, 4 = Cowboy)
   private characterMode: PodiumCharacterMode = 'hunter';
   private colorId: CharacterColorId = 'base';
+  private droneColorId: CharacterColorId = 'base';
   private hatId: CharacterHatId = 'none';
+  private showCompanionDrone = false;
   private facing: 1 | -1 = 1; // Hunter : 1 = droite, -1 = gauche
   private duckFacingIdx = 0;   // Canard : 0=face, 1=droite, 2=dos, 3=gauche
   private activeEmoteDef: HunterEmoteDefinition | null = null;
@@ -64,10 +68,11 @@ export class CharacterPodium {
   // Thème de couleur du podium
   private glowTheme: PodiumGlowTheme = 'purple';
 
-  // Sprites Hunter (base + skins boutique legacy) et Duck (base Prop)
+  // Sprites Hunter (base + skins boutique legacy), Drone et Duck (base Prop)
   private skinSheets = new Map<string, { right: HTMLImageElement; left: HTMLImageElement }>();
   private emoteSheets = new Map<string, HTMLImageElement>();
   private duckSheets: Record<'front' | 'right' | 'back', HTMLImageElement>;
+  private droneReadyImg: HTMLImageElement;
 
   constructor(options: PodiumOptions) {
     this.canvas = options.canvas;
@@ -79,7 +84,9 @@ export class CharacterPodium {
     this.classId = options.initialClassId ?? 1;
     this.characterMode = options.initialMode ?? 'hunter';
     this.colorId = options.initialColor ?? 'base';
+    this.droneColorId = options.initialDroneColor ?? 'base';
     this.hatId = options.initialHat ?? 'none';
+    this.showCompanionDrone = options.showDrone ?? false;
     this.facing = options.initialFacing ?? 1;
     this.glowTheme = options.glowColor ?? 'purple';
 
@@ -91,23 +98,29 @@ export class CharacterPodium {
       });
     });
 
-    // Pré-chargement des émotes Hunter
-    const skinIds = [1, 3, 4];
+    // Pré-chargement des émotes Hunter (uniquement dossiers legacy si présents)
+    const legacySkinIds = [3, 4];
     DEFAULT_HUNTER_EMOTES.forEach((emote) => {
-      skinIds.forEach((skinId) => {
-        const path = getHunterEmoteAssetPath(emote.assetPath, skinId);
-        if (!this.emoteSheets.has(path)) {
-          this.emoteSheets.set(path, loadSprite(path));
-        }
-      });
+      if (!this.emoteSheets.has(emote.assetPath)) {
+        this.emoteSheets.set(emote.assetPath, loadSprite(emote.assetPath));
+      }
+      if (emote.hasLegacySkinVariants) {
+        legacySkinIds.forEach((skinId) => {
+          const path = getHunterEmoteAssetPath(emote.assetPath, skinId);
+          if (!this.emoteSheets.has(path)) {
+            this.emoteSheets.set(path, loadSprite(path));
+          }
+        });
+      }
     });
 
-    // Chargement des spritesheets de repos du Canard (Prop de base)
+    // Chargement des spritesheets de repos du Canard et du Drone accompagnant
     this.duckSheets = {
       front: loadSprite('/assets/characters/Duck/frontStatic.png'),
       right: loadSprite('/assets/characters/Duck/rightStatic.png'),
       back: loadSprite('/assets/characters/Duck/backStatic.png')
     };
+    this.droneReadyImg = loadSprite('/assets/drones/drone_ready.png');
 
     this.resizeCanvas();
     window.addEventListener('resize', this.onResize);
@@ -151,6 +164,14 @@ export class CharacterPodium {
 
   public setColor(colorId: CharacterColorId): void {
     this.colorId = colorId;
+  }
+
+  public setDroneColor(colorId: CharacterColorId): void {
+    this.droneColorId = colorId;
+  }
+
+  public setShowDrone(show: boolean): void {
+    this.showCompanionDrone = show;
   }
 
   public setHat(hatId: CharacterHatId): void {
@@ -264,6 +285,9 @@ export class CharacterPodium {
     } else if (this.glowTheme === 'coral') {
       primaryColor = 'rgba(248, 113, 113,';
       secondaryColor = 'rgba(251, 146, 60,';
+    } else if (this.glowTheme === 'red') {
+      primaryColor = 'rgba(239, 68, 68,';
+      secondaryColor = 'rgba(185, 28, 28,';
     }
 
     // Gradient radial derrière le personnage
@@ -308,6 +332,8 @@ export class CharacterPodium {
       strokeColor = '#aa5bf0';
     } else if (this.glowTheme === 'coral') {
       strokeColor = '#fca5a5';
+    } else if (this.glowTheme === 'red') {
+      strokeColor = '#ef4444';
     }
 
     // Cylindre inférieur (épaisseur du piédestal)
@@ -482,6 +508,19 @@ export class CharacterPodium {
     } else {
       ctx.fillStyle = 'rgba(255, 255, 255, 0.2)';
       ctx.fillRect(cx - 30, cy - 120, 60, 120);
+    }
+
+    if (this.showCompanionDrone && isImageReady(this.droneReadyImg)) {
+      const bob = Math.sin(elapsed * 0.0045) * 5;
+      const droneSource = getRecoloredSpriteSource(this.droneReadyImg, 'drone', this.droneColorId);
+      const dSize = 72;
+      const dx = Math.round(cx - 98);
+      const dy = Math.round(cy - 148 + bob);
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.35)';
+      ctx.beginPath();
+      ctx.ellipse(dx + dSize / 2, cy - 12, 22, 7, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.drawImage(droneSource, dx, dy, dSize, dSize);
     }
 
     ctx.restore();

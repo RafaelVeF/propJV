@@ -19,9 +19,9 @@ const router: Router = Router();
 
 // Identifiants d'icônes vectorielles (aucun émoji)
 function getTauntIcon(name: string): string {
-  if (name.includes('chicken')) return 'bird';
+  if (name.includes('chicken') || name.includes('quack')) return 'bird';
   if (name.includes('laugh')) return 'flame';
-  if (name.includes('whistle')) return 'music';
+  if (name.includes('whistle') || name.includes('boing')) return 'music';
   return 'megaphone';
 }
 
@@ -93,7 +93,7 @@ router.get('/', requireAuth, async (req: AuthRequest, res: Response): Promise<vo
     const unlockedColors = new Set(resolveUnlockedColors(parsedSettings, isAdmin));
     const unlockedHats = new Set(resolveUnlockedHats(parsedSettings, isAdmin));
 
-    // 2. Couleurs Méthode 2 (Hunter & Canard)
+    // 2. Couleurs Méthode 2 (Hunter, Drone & Prop)
     const colorItems: ShopItem[] = SHOP_COLOR_CATALOG.map((c) => ({
       id: `color_${c.colorId}`,
       numericId: c.numericId,
@@ -104,6 +104,7 @@ router.get('/', requireAuth, async (req: AuthRequest, res: Response): Promise<vo
       icon: 'palette',
       colorId: c.colorId,
       swatchHex: c.swatchHex,
+      swatchGradient: c.swatchGradient,
       isOwned: unlockedColors.has(c.colorId),
       isDefault: false,
       role: 'Hunter & Prop'
@@ -153,7 +154,7 @@ router.get('/', requireAuth, async (req: AuthRequest, res: Response): Promise<vo
       price: Number(t.price),
       icon: getTauntIcon(t.internal_name),
       assetPath: t.asset_path,
-      isOwned: Boolean(t.is_owned),
+      isOwned: isAdmin || Boolean(t.is_owned),
       isDefault: Boolean(t.is_default),
       cooldown: Number(t.cooldown)
     }));
@@ -242,6 +243,12 @@ router.post('/buy', requireAuth, async (req: AuthRequest, res: Response): Promis
 
     // 2. Vérification que l'article n'est pas déjà possédé
     if (category === 'TAUNT') {
+      if (isAdmin) {
+        await connection.rollback();
+        res.status(400).json({ success: false, message: 'Vous possédez déjà ce taunt.' });
+        return;
+      }
+
       const [ownedRows] = await connection.query<OwnedItemCheckRow[]>(
         `SELECT user_taunt_id AS id FROM users_taunts WHERE user_id = ? AND taunt_id = ? LIMIT 1`,
         [userId, itemId]

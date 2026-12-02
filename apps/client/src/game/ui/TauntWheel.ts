@@ -28,6 +28,33 @@ export const DEFAULT_PLAYABLE_TAUNTS: EquippedTauntSlot[] = [
     audioPath: '/assets/audio/whistle.ogg',
     icon: 'music',
     cooldown: 5
+  },
+  {
+    slot: 4,
+    tauntId: 4,
+    internalName: 'taunt_horn',
+    displayName: 'Klaxon de clown',
+    audioPath: '/assets/audio/horn.wav',
+    icon: 'megaphone',
+    cooldown: 5
+  },
+  {
+    slot: 5,
+    tauntId: 5,
+    internalName: 'taunt_boing',
+    displayName: 'Ressort Boing',
+    audioPath: '/assets/audio/boing.wav',
+    icon: 'music',
+    cooldown: 4.5
+  },
+  {
+    slot: 6,
+    tauntId: 6,
+    internalName: 'taunt_quack',
+    displayName: 'Coin-coin moqueur',
+    audioPath: '/assets/audio/duck_quack.wav',
+    icon: 'bird',
+    cooldown: 4
   }
 ];
 

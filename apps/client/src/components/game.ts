@@ -133,6 +133,7 @@ export function initGame(): void {
       const guest = loadGuestCharacterColors();
       state.player.hunterColor = guest.hunterColor;
       state.player.propColor = guest.propColor;
+      state.player.droneColor = guest.droneColor;
       state.player.hunterHat = guest.hunterHat;
       state.player.propHat = guest.propHat;
       const guestTaunts = loadGuestTauntSlots()
@@ -150,6 +151,7 @@ export function initGame(): void {
         }
         state.player.hunterColor = normalizeCharacterColorId(overview.hunterColor);
         state.player.propColor = normalizeCharacterColorId(overview.propColor);
+        state.player.droneColor = normalizeCharacterColorId(overview.droneColor);
         state.player.hunterHat = normalizeCharacterHatId(overview.hunterHat);
         state.player.propHat = normalizeCharacterHatId(overview.propHat);
         if (Array.isArray(overview.equippedEmoteSlots)) {

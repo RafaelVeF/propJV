@@ -96,6 +96,7 @@ export function registerGameNetworkHandlers(deps: GameNetworkDeps): void {
     player.skinId = payload.player.skinId;
     if (payload.player.hunterColor) player.hunterColor = payload.player.hunterColor;
     if (payload.player.propColor) player.propColor = payload.player.propColor;
+    if (payload.player.droneColor) player.droneColor = payload.player.droneColor;
     if (payload.player.hunterHat) player.hunterHat = payload.player.hunterHat;
     if (payload.player.propHat) player.propHat = payload.player.propHat;
     console.log('[WS] Bienvenue ! Mon ID joueur :', networkManager.localPlayerId, `(HP: ${player.health}/${player.maxHealth})`);
@@ -119,6 +120,7 @@ export function registerGameNetworkHandlers(deps: GameNetworkDeps): void {
       skinId: newP.skinId,
       hunterColor: newP.hunterColor,
       propColor: newP.propColor,
+      droneColor: newP.droneColor,
       hunterHat: newP.hunterHat,
       propHat: newP.propHat
     });
@@ -211,6 +213,7 @@ export function registerGameNetworkHandlers(deps: GameNetworkDeps): void {
         if (p.skinId !== undefined) player.skinId = p.skinId;
         if (p.hunterColor !== undefined) player.hunterColor = p.hunterColor;
         if (p.propColor !== undefined) player.propColor = p.propColor;
+        if (p.droneColor !== undefined) player.droneColor = p.droneColor;
         if (p.hunterHat !== undefined) player.hunterHat = p.hunterHat;
         if (p.propHat !== undefined) player.propHat = p.propHat;
         if (p.health !== undefined) player.health = p.health;
@@ -252,6 +255,7 @@ export function registerGameNetworkHandlers(deps: GameNetworkDeps): void {
           if (p.skinId !== undefined) op.skinId = p.skinId;
           if (p.hunterColor !== undefined) op.hunterColor = p.hunterColor;
           if (p.propColor !== undefined) op.propColor = p.propColor;
+          if (p.droneColor !== undefined) op.droneColor = p.droneColor;
           if (p.hunterHat !== undefined) op.hunterHat = p.hunterHat;
           if (p.propHat !== undefined) op.propHat = p.propHat;
         } else {
@@ -270,6 +274,7 @@ export function registerGameNetworkHandlers(deps: GameNetworkDeps): void {
             skinId: p.skinId,
             hunterColor: p.hunterColor,
             propColor: p.propColor,
+            droneColor: p.droneColor,
             hunterHat: p.hunterHat,
             propHat: p.propHat
           });
@@ -330,7 +335,6 @@ export function registerGameNetworkHandlers(deps: GameNetworkDeps): void {
     const emitter = isSelf ? player : otherPlayers.get(payload.playerId);
     const px = emitter ? emitter.x : state.view.camX;
     const py = emitter ? emitter.y : state.view.camY;
-    vfx.spawnTauntWave(px, py);
 
     const dist = Math.hypot(px - state.view.camX, py - state.view.camY);
     const audio = new Audio(resolveTauntAudioPath(payload.soundKey));

@@ -48,6 +48,7 @@ test('player identity extracts valid hunterColor and propColor from settings', a
                             activeSeekerClassId: 1,
                             hunterColor: 'violet',
                             propColor: 'red',
+                            droneColor: 'cowboy',
                             hunterHat: 'cowboy',
                             propHat: 'cowboy'
                         })
@@ -63,6 +64,7 @@ test('player identity extracts valid hunterColor and propColor from settings', a
         skinId: 1,
         hunterColor: 'violet',
         propColor: 'red',
+        droneColor: 'cowboy',
         hunterHat: 'cowboy',
         propHat: 'cowboy'
     });

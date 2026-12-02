@@ -11,6 +11,7 @@ export interface AuthenticatedPlayerIdentity {
     skinId?: number;
     hunterColor?: CharacterColorId;
     propColor?: CharacterColorId;
+    droneColor?: CharacterColorId;
     hunterHat?: CharacterHatId;
     propHat?: CharacterHatId;
 }
@@ -28,6 +29,7 @@ interface RawUserSettings {
     activeSeekerClassId?: unknown;
     hunterColor?: unknown;
     propColor?: unknown;
+    droneColor?: unknown;
     hunterHat?: unknown;
     propHat?: unknown;
 }
@@ -82,6 +84,9 @@ export async function fetchAuthenticatedPlayerIdentity(
             }
             if (isValidCharacterColorId(parsedSettings.propColor)) {
                 identity.propColor = parsedSettings.propColor;
+            }
+            if (isValidCharacterColorId(parsedSettings.droneColor)) {
+                identity.droneColor = parsedSettings.droneColor;
             }
             if (isValidCharacterHatId(parsedSettings.hunterHat)) {
                 identity.hunterHat = parsedSettings.hunterHat;

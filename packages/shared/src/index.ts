@@ -86,7 +86,23 @@ export const GAMEPLAY_CONFIG: GameplayConfig = {
   regeneration_amount: 1           // +1 PV
 };
 
-export type CharacterColorId = 'base' | 'red' | 'black' | 'violet';
+export type CharacterColorId =
+  | 'base'
+  | 'red'
+  | 'black'
+  | 'violet'
+  | 'cowboy'
+  | 'emerald'
+  | 'sunset'
+  | 'iron'
+  | 'bronze'
+  | 'silver'
+  | 'gold'
+  | 'platinum'
+  | 'crystal'
+  | 'diamond';
+
+export type CharacterColorUnlockSource = 'free' | 'shop' | 'achievement';
 
 export interface CharacterColorOption {
   id: CharacterColorId;
@@ -94,43 +110,160 @@ export interface CharacterColorOption {
   hunterBaseLabel: string;
   propBaseLabel: string;
   swatchHex: string;
+  swatchGradient?: string;
   propSwatchHex?: string;
+  unlockSource: CharacterColorUnlockSource;
+  achievementHint?: string;
 }
 
 export const CHARACTER_COLOR_OPTIONS: CharacterColorOption[] = [
   {
     id: 'base',
-    label: 'Base',
-    hunterBaseLabel: 'Gris (Base)',
-    propBaseLabel: 'Jaune (Base)',
+    label: 'Gris / Base',
+    hunterBaseLabel: 'Gris',
+    propBaseLabel: 'Jaune',
     swatchHex: '#94a3b8',
-    propSwatchHex: '#facc15'
+    propSwatchHex: '#facc15',
+    unlockSource: 'free'
   },
   {
     id: 'red',
     label: 'Rouge',
     hunterBaseLabel: 'Rouge',
     propBaseLabel: 'Rouge',
-    swatchHex: '#dc2626'
+    swatchHex: '#dc2626',
+    unlockSource: 'shop'
   },
   {
     id: 'black',
     label: 'Noir',
     hunterBaseLabel: 'Noir',
     propBaseLabel: 'Noir',
-    swatchHex: '#1f2937'
+    swatchHex: '#1f2937',
+    unlockSource: 'shop'
   },
   {
     id: 'violet',
     label: 'Violet',
     hunterBaseLabel: 'Violet (Fuchsia)',
     propBaseLabel: 'Violet (Fuchsia)',
-    swatchHex: '#d946ef'
+    swatchHex: '#d946ef',
+    unlockSource: 'shop'
+  },
+  {
+    id: 'cowboy',
+    label: 'Cowboy',
+    hunterBaseLabel: 'Cowboy',
+    propBaseLabel: 'Cowboy',
+    swatchHex: '#c2864e',
+    swatchGradient: 'linear-gradient(135deg, #c2864e 0%, #c2864e 48%, #4772ab 52%, #253b59 100%)',
+    unlockSource: 'shop'
+  },
+  {
+    id: 'emerald',
+    label: 'Émeraude',
+    hunterBaseLabel: 'Émeraude',
+    propBaseLabel: 'Émeraude',
+    swatchHex: '#10b981',
+    swatchGradient: 'linear-gradient(135deg, #34d399 0%, #059669 52%, #06b6d4 100%)',
+    unlockSource: 'shop'
+  },
+  {
+    id: 'sunset',
+    label: 'Crépuscule',
+    hunterBaseLabel: 'Crépuscule',
+    propBaseLabel: 'Crépuscule',
+    swatchHex: '#f97316',
+    swatchGradient: 'linear-gradient(135deg, #fb923c 0%, #ef4444 45%, #7c3aed 100%)',
+    unlockSource: 'shop'
+  },
+  {
+    id: 'iron',
+    label: 'Fer',
+    hunterBaseLabel: 'Fer',
+    propBaseLabel: 'Fer',
+    swatchHex: '#64748b',
+    swatchGradient: 'linear-gradient(135deg, #b8c6d8 0%, #64748b 52%, #1e293b 100%)',
+    unlockSource: 'achievement',
+    achievementHint: '???'
+  },
+  {
+    id: 'bronze',
+    label: 'Bronze',
+    hunterBaseLabel: 'Bronze',
+    propBaseLabel: 'Bronze',
+    swatchHex: '#b45309',
+    swatchGradient: 'linear-gradient(135deg, #fed7aa 0%, #c2641e 50%, #3b1908 100%)',
+    unlockSource: 'achievement',
+    achievementHint: '???'
+  },
+  {
+    id: 'silver',
+    label: 'Argent',
+    hunterBaseLabel: 'Argent',
+    propBaseLabel: 'Argent',
+    swatchHex: '#cbd5e1',
+    swatchGradient: 'linear-gradient(135deg, #ffffff 0%, #b8c6d8 52%, #3a4658 100%)',
+    unlockSource: 'achievement',
+    achievementHint: '???'
+  },
+  {
+    id: 'gold',
+    label: 'Or',
+    hunterBaseLabel: 'Or',
+    propBaseLabel: 'Or',
+    swatchHex: '#facc15',
+    swatchGradient: 'linear-gradient(135deg, #fef9c3 0%, #eab308 50%, #683404 100%)',
+    unlockSource: 'achievement',
+    achievementHint: '???'
+  },
+  {
+    id: 'platinum',
+    label: 'Platine',
+    hunterBaseLabel: 'Platine',
+    propBaseLabel: 'Platine',
+    swatchHex: '#a5b4fc',
+    swatchGradient: 'linear-gradient(135deg, #ffffff 0%, #b4bef8 50%, #363a62 100%)',
+    unlockSource: 'achievement',
+    achievementHint: '???'
+  },
+  {
+    id: 'crystal',
+    label: 'Cristal',
+    hunterBaseLabel: 'Cristal',
+    propBaseLabel: 'Cristal',
+    swatchHex: '#38bdf8',
+    swatchGradient: 'linear-gradient(135deg, #d8f8ff 0%, #38bdf8 48%, #a855f7 82%, #1e2a76 100%)',
+    unlockSource: 'achievement',
+    achievementHint: '???'
+  },
+  {
+    id: 'diamond',
+    label: 'Diamant',
+    hunterBaseLabel: 'Diamant',
+    propBaseLabel: 'Diamant',
+    swatchHex: '#22d3ee',
+    swatchGradient: 'linear-gradient(135deg, #ffffff 0%, #9ce8ff 45%, #2492d8 80%, #0e4888 100%)',
+    unlockSource: 'achievement',
+    achievementHint: '???'
   }
 ];
 
+const VALID_CHARACTER_COLOR_IDS = new Set<string>(CHARACTER_COLOR_OPTIONS.map((c) => c.id));
+const ACHIEVEMENT_COLOR_ID_SET = new Set<string>(
+  CHARACTER_COLOR_OPTIONS.filter((c) => c.unlockSource === 'achievement').map((c) => c.id)
+);
+
+export function getCharacterColorOption(colorId: CharacterColorId): CharacterColorOption | undefined {
+  return CHARACTER_COLOR_OPTIONS.find((c) => c.id === colorId);
+}
+
+export function isAchievementColorId(colorId: CharacterColorId): boolean {
+  return ACHIEVEMENT_COLOR_ID_SET.has(colorId);
+}
+
 export function isValidCharacterColorId(value: unknown): value is CharacterColorId {
-  return value === 'base' || value === 'red' || value === 'black' || value === 'violet';
+  return typeof value === 'string' && VALID_CHARACTER_COLOR_IDS.has(value);
 }
 
 export function normalizeCharacterColorId(
@@ -140,7 +273,7 @@ export function normalizeCharacterColorId(
   return isValidCharacterColorId(value) ? value : fallback;
 }
 
-export type CharacterHatId = 'none' | 'cowboy';
+export type CharacterHatId = 'none' | 'cowboy' | 'crown' | 'cap' | 'wizard';
 
 export interface CharacterHatOption {
   id: CharacterHatId;
@@ -152,17 +285,38 @@ export const CHARACTER_HAT_OPTIONS: CharacterHatOption[] = [
   {
     id: 'none',
     name: 'Aucun',
-    description: 'Tête libre sans couvre-chef'
+    description: 'Tête libre'
   },
   {
     id: 'cowboy',
     name: 'Chapeau Cowboy',
-    description: 'Calque pixel-art cowboy'
+    description: 'Style Western'
+  },
+  {
+    id: 'crown',
+    name: 'Couronne Royale',
+    description: 'Or & gemmes'
+  },
+  {
+    id: 'cap',
+    name: 'Casquette Cyber',
+    description: 'Visière néon'
+  },
+  {
+    id: 'wizard',
+    name: 'Chapeau Sorcier',
+    description: 'Mystique doré'
   }
 ];
 
 export function isValidCharacterHatId(value: unknown): value is CharacterHatId {
-  return value === 'none' || value === 'cowboy';
+  return (
+    value === 'none' ||
+    value === 'cowboy' ||
+    value === 'crown' ||
+    value === 'cap' ||
+    value === 'wizard'
+  );
 }
 
 export function normalizeCharacterHatId(
@@ -183,6 +337,7 @@ export interface BasePlayer {
   skinId?: number; // ID de la tenue sélectionnée dans le Casier (1 = Hunter, 3 = Black_Hunter, 4 = Cowboy_Hunter)
   hunterColor?: CharacterColorId;
   propColor?: CharacterColorId;
+  droneColor?: CharacterColorId;
   hunterHat?: CharacterHatId;
   propHat?: CharacterHatId;
 }
@@ -736,6 +891,7 @@ export interface LobbyPlayerInfo {
   skinId?: number;
   hunterColor?: CharacterColorId;
   propColor?: CharacterColorId;
+  droneColor?: CharacterColorId;
   hunterHat?: CharacterHatId;
   propHat?: CharacterHatId;
 }
@@ -928,6 +1084,7 @@ export interface HunterEmoteDefinition {
   frameCount: number;
   previewFrame: number;
   fps?: number;
+  hasLegacySkinVariants?: boolean;
 }
 
 const createEmote = (
@@ -936,7 +1093,7 @@ const createEmote = (
   fileName: string,
   frameCount: number,
   previewFrame: number,
-  opts: { cols?: number; rows?: number; frameWidth?: number; fps?: number } = {}
+  opts: { cols?: number; rows?: number; frameWidth?: number; fps?: number; hasLegacySkinVariants?: boolean } = {}
 ): HunterEmoteDefinition => ({
   id,
   name,
@@ -947,16 +1104,20 @@ const createEmote = (
   frameHeight: 64,
   frameCount,
   previewFrame,
-  fps: opts.fps ?? 10
+  fps: opts.fps ?? 10,
+  hasLegacySkinVariants: opts.hasLegacySkinVariants ?? false
 });
 
 export const DEFAULT_HUNTER_EMOTES: HunterEmoteDefinition[] = [
-  createEmote('amazed', 'Étonné', 'EmoteAmazed.png', 7, 4, { fps: 8 }),
-  createEmote('dance', 'Danse', 'EmoteDance.png', 15, 10, { cols: 4, rows: 4 }),
-  createEmote('love', 'Amour', 'EmoteLove.png', 15, 14, { cols: 3, rows: 5, frameWidth: 84 }),
-  createEmote('aura', 'Aura', 'EmoteAura.png', 13, 5, { cols: 3, rows: 5, frameWidth: 92 }),
-  createEmote('devil', 'Démon', 'EmoteDevil.png', 15, 11, { cols: 4, rows: 4 }),
-  createEmote('ez', 'EZ', 'EmoteEZ.png', 7, 3, { fps: 8 })
+  createEmote('amazed', 'Étonné', 'EmoteAmazed.png', 7, 4, { fps: 8, hasLegacySkinVariants: true }),
+  createEmote('dance', 'Danse', 'EmoteDance.png', 15, 10, { cols: 4, rows: 4, hasLegacySkinVariants: true }),
+  createEmote('love', 'Amour', 'EmoteLove.png', 15, 14, { cols: 3, rows: 5, frameWidth: 84, hasLegacySkinVariants: true }),
+  createEmote('aura', 'Aura', 'EmoteAura.png', 13, 5, { cols: 3, rows: 5, frameWidth: 92, hasLegacySkinVariants: true }),
+  createEmote('devil', 'Démon', 'EmoteDevil.png', 15, 11, { cols: 4, rows: 4, hasLegacySkinVariants: true }),
+  createEmote('ez', 'EZ', 'EmoteEZ.png', 7, 3, { fps: 8, hasLegacySkinVariants: true }),
+  createEmote('victory', 'Victoire !', 'EmoteVictory.png', 8, 4, { fps: 9 }),
+  createEmote('spin', 'Toupie', 'EmoteSpin.png', 8, 2, { fps: 12 }),
+  createEmote('charge', 'Super Charge', 'EmoteCharge.png', 8, 5, { fps: 10 })
 ];
 
 export interface HunterEmotePayload {
@@ -1017,6 +1178,7 @@ export interface ShopColorDefinition {
   description: string;
   price: number;
   swatchHex: string;
+  swatchGradient?: string;
 }
 
 export const SHOP_COLOR_CATALOG: ShopColorDefinition[] = [
@@ -1024,7 +1186,7 @@ export const SHOP_COLOR_CATALOG: ShopColorDefinition[] = [
     numericId: 1,
     colorId: 'red',
     name: 'Couleur Rouge',
-    description: 'Débloque le coloris Rouge pour votre Hunter et votre Canard.',
+    description: 'Débloque le coloris Rouge pour votre Hunter, votre Drone et votre Prop.',
     price: 100,
     swatchHex: '#dc2626'
   },
@@ -1032,7 +1194,7 @@ export const SHOP_COLOR_CATALOG: ShopColorDefinition[] = [
     numericId: 2,
     colorId: 'black',
     name: 'Couleur Noir',
-    description: 'Débloque le coloris Noir furtif pour votre Hunter et votre Canard.',
+    description: 'Débloque le coloris Noir furtif pour votre Hunter, votre Drone et votre Prop.',
     price: 150,
     swatchHex: '#1f2937'
   },
@@ -1040,9 +1202,36 @@ export const SHOP_COLOR_CATALOG: ShopColorDefinition[] = [
     numericId: 3,
     colorId: 'violet',
     name: 'Couleur Violet (Fuchsia)',
-    description: 'Débloque le coloris Violet Fuchsia pour votre Hunter et votre Canard.',
+    description: 'Débloque le coloris Violet Fuchsia pour votre Hunter, votre Drone et votre Prop.',
     price: 200,
     swatchHex: '#d946ef'
+  },
+  {
+    numericId: 4,
+    colorId: 'cowboy',
+    name: 'Thème Cowboy',
+    description: 'Coloris bicolore Cuir Brun & Denim pour votre Hunter, votre Drone et votre Prop.',
+    price: 250,
+    swatchHex: '#c2864e',
+    swatchGradient: 'linear-gradient(135deg, #c2864e 0%, #c2864e 48%, #4772ab 52%, #253b59 100%)'
+  },
+  {
+    numericId: 5,
+    colorId: 'emerald',
+    name: 'Thème Émeraude',
+    description: 'Coloris Émeraude & Cyan pour votre Hunter, votre Drone et votre Prop.',
+    price: 200,
+    swatchHex: '#10b981',
+    swatchGradient: 'linear-gradient(135deg, #34d399 0%, #059669 52%, #06b6d4 100%)'
+  },
+  {
+    numericId: 6,
+    colorId: 'sunset',
+    name: 'Thème Crépuscule',
+    description: 'Coloris Corail & Indigo pour votre Hunter, votre Drone et votre Prop.',
+    price: 250,
+    swatchHex: '#f97316',
+    swatchGradient: 'linear-gradient(135deg, #fb923c 0%, #ef4444 45%, #7c3aed 100%)'
   }
 ];
 
@@ -1059,8 +1248,29 @@ export const SHOP_HAT_CATALOG: ShopHatDefinition[] = [
     numericId: 1,
     hatId: 'cowboy',
     name: 'Chapeau Cowboy',
-    description: 'Débloque le calque Chapeau Cowboy pixel-art pour votre Hunter et votre Canard.',
+    description: 'Débloque le calque Chapeau Cowboy pixel-art pour votre Hunter et votre Prop.',
     price: 250
+  },
+  {
+    numericId: 2,
+    hatId: 'crown',
+    name: 'Couronne Royale',
+    description: 'Couronne dorée sertie de gemmes en pixel-art pour briller en chasse.',
+    price: 300
+  },
+  {
+    numericId: 3,
+    hatId: 'cap',
+    name: 'Casquette Cyber',
+    description: 'Casquette tactique sombre avec visière et logo néon cyan.',
+    price: 200
+  },
+  {
+    numericId: 4,
+    hatId: 'wizard',
+    name: 'Chapeau Sorcier',
+    description: 'Chapeau pointu indigo ceinturé d’un bandeau doré.',
+    price: 280
   }
 ];
 
@@ -1084,7 +1294,12 @@ export function resolveUnlockedColors(
   const owned = new Set<CharacterColorId>(['base']);
   if (Array.isArray(settings.unlockedColors)) {
     settings.unlockedColors.forEach((entry) => {
-      if (isValidCharacterColorId(entry)) owned.add(entry);
+      if (isValidCharacterColorId(entry) && !isAchievementColorId(entry)) owned.add(entry);
+    });
+  }
+  if (Array.isArray(settings.unlockedAchievementColors)) {
+    settings.unlockedAchievementColors.forEach((entry) => {
+      if (isValidCharacterColorId(entry) && isAchievementColorId(entry)) owned.add(entry);
     });
   }
   return Array.from(owned);
@@ -1116,6 +1331,7 @@ export interface ShopItem {
   colorId?: CharacterColorId;
   hatId?: CharacterHatId;
   swatchHex?: string;
+  swatchGradient?: string;
   isOwned: boolean;
   isDefault?: boolean;
   cooldown?: number;
@@ -1146,7 +1362,7 @@ export interface ShopPurchaseResponse {
 }
 
 export interface EquippedTauntSlot {
-  slot: number; // 1 à 5
+  slot: number; // 1 à 6
   tauntId: number;
   internalName: string;
   displayName: string;
@@ -1157,13 +1373,22 @@ export interface EquippedTauntSlot {
 
 export function resolveTauntAudioPath(soundKeyOrPath?: string): string {
   const key = (soundKeyOrPath || '').toLowerCase();
+  if (key.includes('quack') || key.includes('coin')) {
+    return '/assets/audio/duck_quack.wav';
+  }
   if (key.includes('chicken') || key.includes('poule')) {
     return '/assets/audio/chicken.ogg';
   }
   if (key.includes('laugh') || key.includes('rire')) {
     return '/assets/audio/evil_laugh.ogg';
   }
-  if (key.startsWith('/assets/audio/') && key.endsWith('.ogg')) {
+  if (key.includes('horn') || key.includes('klaxon')) {
+    return '/assets/audio/horn.wav';
+  }
+  if (key.includes('boing') || key.includes('ressort')) {
+    return '/assets/audio/boing.wav';
+  }
+  if (key.startsWith('/assets/audio/') && (key.endsWith('.ogg') || key.endsWith('.wav'))) {
     return soundKeyOrPath as string;
   }
   return '/assets/audio/whistle.ogg';
@@ -1172,13 +1397,14 @@ export function resolveTauntAudioPath(soundKeyOrPath?: string): string {
 export interface LockerOverviewResponse {
   success: boolean;
   balance: number;
-  equippedTauntSlots: (EquippedTauntSlot | null)[]; // 5 emplacements
+  equippedTauntSlots: (EquippedTauntSlot | null)[]; // 6 emplacements
   equippedEmoteSlots?: (string | null)[]; // 6 emplacements (IDs d'émotes)
   ownedTaunts: ShopItem[];
   ownedClasses: ShopItem[];
   activeClassId: number;
   hunterColor?: CharacterColorId;
   propColor?: CharacterColorId;
+  droneColor?: CharacterColorId;
   hunterHat?: CharacterHatId;
   propHat?: CharacterHatId;
   unlockedColors?: CharacterColorId[];
@@ -1187,7 +1413,7 @@ export interface LockerOverviewResponse {
 }
 
 export interface UpdateTauntSlotsPayload {
-  slots: (number | null)[]; // Tableau de 5 éléments (ID de taunt ou null)
+  slots: (number | null)[]; // Tableau de 6 éléments (ID de taunt ou null)
 }
 
 export interface UpdateEmoteSlotsPayload {
@@ -1201,6 +1427,7 @@ export interface SelectSeekerClassPayload {
 export interface UpdateCharacterColorsPayload {
   hunterColor?: CharacterColorId;
   propColor?: CharacterColorId;
+  droneColor?: CharacterColorId;
 }
 
 export interface UpdateCharacterEquipmentPayload {
@@ -1216,6 +1443,7 @@ export interface LockerActionResponse {
   activeClassId?: number;
   hunterColor?: CharacterColorId;
   propColor?: CharacterColorId;
+  droneColor?: CharacterColorId;
   hunterHat?: CharacterHatId;
   propHat?: CharacterHatId;
   errors?: unknown[];

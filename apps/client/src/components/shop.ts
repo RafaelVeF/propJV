@@ -6,11 +6,12 @@ import {
   SHOP_COLOR_CATALOG,
   SHOP_HAT_CATALOG,
   type CharacterColorId,
+  type CharacterHatId,
   type ShopItem,
   type ShopItemCategory
 } from '@prop-hunt/shared';
 import { CharacterPodium, type PodiumCharacterMode } from './characterPodium';
-import { getCowboyHatCanvas } from '../game/render/hatOverlay';
+import { getEquipmentHatCanvas } from '../game/render/hatOverlay';
 import { getRecoloredSpriteSource } from '../game/render/paletteSwap';
 import {
   iconPalette,
@@ -87,6 +88,7 @@ function buildGuestPreviewCatalog(): ShopItem[] {
     icon: 'palette',
     colorId: c.colorId,
     swatchHex: c.swatchHex,
+    swatchGradient: c.swatchGradient,
     isOwned: false,
     isDefault: false,
     role: 'Hunter & Prop'
@@ -134,6 +136,32 @@ function buildGuestPreviewCatalog(): ShopItem[] {
       cooldown: 5
     },
     {
+      id: 'taunt_4',
+      numericId: 4,
+      category: 'TAUNT',
+      name: 'Klaxon de clown',
+      description: 'Un double coup de klaxon impossible à ignorer. Cooldown : 5s.',
+      price: 120,
+      icon: 'megaphone',
+      assetPath: '/assets/audio/horn.wav',
+      isOwned: false,
+      isDefault: false,
+      cooldown: 5
+    },
+    {
+      id: 'taunt_5',
+      numericId: 5,
+      category: 'TAUNT',
+      name: 'Ressort Boing',
+      description: 'Rebond cartoon élastique pour agacer les poursuivants. Cooldown : 4.5s.',
+      price: 140,
+      icon: 'music',
+      assetPath: '/assets/audio/boing.wav',
+      isOwned: false,
+      isDefault: false,
+      cooldown: 4.5
+    },
+    {
       id: 'taunt_2',
       numericId: 2,
       category: 'TAUNT',
@@ -145,6 +173,19 @@ function buildGuestPreviewCatalog(): ShopItem[] {
       isOwned: false,
       isDefault: false,
       cooldown: 8
+    },
+    {
+      id: 'taunt_6',
+      numericId: 6,
+      category: 'TAUNT',
+      name: 'Coin-coin moqueur',
+      description: 'Double cri de canard provocateur. Cooldown : 4s.',
+      price: 180,
+      icon: 'bird',
+      assetPath: '/assets/audio/duck_quack.wav',
+      isOwned: false,
+      isDefault: false,
+      cooldown: 4
     }
   ];
 
@@ -270,9 +311,9 @@ function hydrateShopCardCanvases(): void {
   });
 
   document.querySelectorAll<HTMLCanvasElement>('[data-shop-hat]').forEach((canvas) => {
-    const hatId = canvas.dataset.shopHat;
-    if (hatId !== 'cowboy') return;
-    const hatCanvas = getCowboyHatCanvas('hunter', false);
+    const hatId = canvas.dataset.shopHat as Exclude<CharacterHatId, 'none'> | undefined;
+    if (!hatId || hatId === ('none' as string)) return;
+    const hatCanvas = getEquipmentHatCanvas(hatId, 'hunter', false);
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
     ctx.clearRect(0, 0, canvas.width, canvas.height);
@@ -299,10 +340,10 @@ function hydrateShopCardCanvases(): void {
 // -------------------------------------------------------------------------
 function renderCardVisualHtml(item: ShopItem): string {
   if (item.category === 'COLOR' && item.colorId) {
-    const hex = item.swatchHex || '#dc2626';
+    const bgStyle = item.swatchGradient || item.swatchHex || '#dc2626';
     return `
-      <div class="fn-shop-color-visual" style="--swatch-hex: ${hex};" aria-hidden="true">
-        <div class="fn-shop-color-swatch-glow"></div>
+      <div class="fn-shop-color-visual" aria-hidden="true">
+        <div class="fn-shop-color-swatch-glow" style="background: ${bgStyle};"></div>
         <div class="fn-shop-color-duo">
           <canvas class="fn-shop-mini-canvas" width="66" height="66" data-shop-color-role="hunter" data-shop-color-id="${item.colorId}"></canvas>
           <canvas class="fn-shop-mini-canvas" width="62" height="62" data-shop-color-role="duck" data-shop-color-id="${item.colorId}"></canvas>
@@ -356,36 +397,46 @@ function updateInspectRoleToggleUi(visible: boolean): void {
 function syncShopInspectPodium(item: ShopItem): void {
   if (!shopPodiumInstance) return;
 
+  const modal = document.getElementById('shop-inspect-overlay');
+
   if (item.category === 'COLOR') {
     shopPodiumInstance.setCharacterMode(state.inspectRoleMode);
+    shopPodiumInstance.setGlowTheme(state.inspectRoleMode === 'hunter' ? 'red' : 'cyan');
     shopPodiumInstance.setClass(1);
     shopPodiumInstance.setEmote(null);
     shopPodiumInstance.setHat('none');
     shopPodiumInstance.setColor(item.colorId || 'base');
     updateInspectRoleToggleUi(true);
+    modal?.classList.toggle('is-hunter-theme', state.inspectRoleMode === 'hunter');
   } else if (item.category === 'HAT') {
     shopPodiumInstance.setCharacterMode(state.inspectRoleMode);
+    shopPodiumInstance.setGlowTheme(state.inspectRoleMode === 'hunter' ? 'red' : 'cyan');
     shopPodiumInstance.setClass(1);
     shopPodiumInstance.setEmote(null);
     shopPodiumInstance.setColor('base');
     shopPodiumInstance.setHat(item.hatId || 'none');
     updateInspectRoleToggleUi(true);
+    modal?.classList.toggle('is-hunter-theme', state.inspectRoleMode === 'hunter');
   } else if (item.category === 'EMOTE') {
     state.inspectRoleMode = 'hunter';
     shopPodiumInstance.setCharacterMode('hunter');
+    shopPodiumInstance.setGlowTheme('red');
     shopPodiumInstance.setClass(1);
     shopPodiumInstance.setColor('base');
     shopPodiumInstance.setHat('none');
     shopPodiumInstance.setEmote(item.id.replace('emote_', ''));
     updateInspectRoleToggleUi(false);
+    modal?.classList.add('is-hunter-theme');
   } else if (item.category === 'TAUNT') {
     state.inspectRoleMode = 'duck';
     shopPodiumInstance.setCharacterMode('duck');
+    shopPodiumInstance.setGlowTheme('cyan');
     shopPodiumInstance.setClass(1);
     shopPodiumInstance.setColor('base');
     shopPodiumInstance.setHat('none');
     shopPodiumInstance.setEmote(null);
     updateInspectRoleToggleUi(false);
+    modal?.classList.remove('is-hunter-theme');
   }
 }
 
@@ -416,9 +467,9 @@ function openItemInspection(item: ShopItem): void {
   if (inspectCategory) {
     inspectCategory.textContent =
       item.category === 'COLOR'
-        ? 'COLORIS MÉTHODE 2 (HUNTER & CANARD)'
+        ? 'COLORIS MÉTHODE 2'
         : item.category === 'HAT'
-          ? 'ÉQUIPEMENT PIXEL-ART (HUNTER & CANARD)'
+          ? 'ÉQUIPEMENT PIXEL-ART'
           : item.category === 'TAUNT'
             ? 'RÉPLIQUE PROVOCATRICE'
             : 'ÉMOTE ANIMÉE';
@@ -433,14 +484,6 @@ function openItemInspection(item: ShopItem): void {
         <div class="fn-inspect-spec-row">
           <span>Temps de recharge :</span>
           <strong>${item.cooldown ?? 5} secondes</strong>
-        </div>
-      `;
-      inspectSpecsBox.style.display = 'flex';
-    } else if (item.category === 'COLOR' || item.category === 'HAT') {
-      inspectSpecsBox.innerHTML = `
-        <div class="fn-inspect-spec-row">
-          <span>Compatibilité :</span>
-          <strong>Hunter &amp; Canard (Prop)</strong>
         </div>
       `;
       inspectSpecsBox.style.display = 'flex';
@@ -661,8 +704,6 @@ export function renderShop(): string {
 
           <h1 class="local-brand-title">
             <span class="purple-text">BOUTIQUE</span>
-            <span class="stats-header-sep">&amp;</span>
-            <span class="blue-text">OFFRES DU JOUR</span>
           </h1>
 
           <div class="local-top-right">
@@ -681,21 +722,6 @@ export function renderShop(): string {
       <div class="shop-toast" id="shop-toast" role="status" aria-live="polite"></div>
 
       <div class="fn-shop-container">
-        <!-- Bannière d'ambiance Boutique Fortnite -->
-        <div class="fn-shop-featured-banner">
-          <div class="featured-banner-glow" aria-hidden="true"></div>
-          <div class="featured-banner-text">
-            <span class="fn-promo-pill">COULEURS • CHAPEAUX • TAUNTS • ÉMOTES</span>
-            <h2 class="featured-banner-title">BOUTIQUE COSMÉTIQUE MÉTHODE 2</h2>
-            <p class="featured-banner-desc">
-              Débloquez des couleurs pour votre Hunter &amp; Canard, le Chapeau Cowboy pixel-art, des répliques sonores et des émotes animées. Cliquez sur un objet pour l'inspecter en direct !
-            </p>
-          </div>
-          <button type="button" class="btn-goto-locker-from-shop" id="btn-goto-locker-from-shop-banner">
-            Ouvrir mon Casier →
-          </button>
-        </div>
-
         <!-- Filtres par catégorie -->
         <div class="fn-shop-filters-bar">
           <button type="button" class="fn-shop-filter-btn active" data-shop-filter="all">
@@ -733,8 +759,8 @@ export function renderShop(): string {
             <!-- Colonne Gauche : Le Podium Canvas animé -->
             <div class="fn-inspect-podium-wrap">
               <div class="fn-inspect-role-switch" id="shop-inspect-role-switch" style="display: none;" role="group" aria-label="Aperçu Hunter ou Canard">
-                <button type="button" class="fn-inspect-role-btn is-active" data-inspect-role="hunter">Hunter</button>
-                <button type="button" class="fn-inspect-role-btn" data-inspect-role="duck">Canard</button>
+                <button type="button" class="fn-inspect-role-btn theme-hunter is-active" data-inspect-role="hunter">Hunter</button>
+                <button type="button" class="fn-inspect-role-btn theme-duck" data-inspect-role="duck">Canard</button>
               </div>
               <canvas id="shop-podium-canvas" class="fn-inspect-canvas" width="340" height="420"></canvas>
             </div>
@@ -816,14 +842,6 @@ export function initShop(): void {
     btnBackTop.addEventListener('click', () => {
       closeItemInspection();
       switchView(viewShop, viewMain);
-    });
-  }
-
-  const btnLockerBanner = document.getElementById('btn-goto-locker-from-shop-banner');
-  if (btnLockerBanner) {
-    btnLockerBanner.addEventListener('click', () => {
-      closeItemInspection();
-      if (viewLocker) switchView(viewShop, viewLocker);
     });
   }
 

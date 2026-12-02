@@ -2,9 +2,12 @@ import {
   CHARACTER_COLOR_OPTIONS,
   CHARACTER_HAT_OPTIONS,
   DEFAULT_HUNTER_EMOTES,
+  getCharacterColorOption,
+  isAchievementColorId,
   normalizeCharacterColorId,
   normalizeCharacterHatId,
   type CharacterColorId,
+  type CharacterColorOption,
   type CharacterHatId,
   type EquippedTauntSlot,
   type HunterEmoteDefinition,
@@ -24,14 +27,14 @@ import {
 } from '../services/lockerService';
 import { CharacterPodium } from './characterPodium';
 import { LockerRadialWheel } from './lockerWheelCanvas';
-import { getCowboyHatCanvas } from '../game/render/hatOverlay';
+import { getEquipmentHatCanvas } from '../game/render/hatOverlay';
 import { getRecoloredSpriteSource } from '../game/render/paletteSwap';
 import { getTauntCanvasIcon } from '../game/ui/TauntWheel';
 import { iconLock, renderItemSvgIcon } from './icons';
 import { switchView } from './viewManager';
 
 export type LockerRoleTab = 'hunter' | 'prop';
-export type HunterSubTab = 'color' | 'equipment' | 'emotes';
+export type HunterSubTab = 'color' | 'equipment' | 'drone' | 'emotes';
 export type PropSubTab = 'color' | 'equipment' | 'taunts';
 
 const COIN_ICON_HTML = '<img src="/assets/coin.svg" class="coin-icon" alt="Pièce" />';
@@ -43,13 +46,15 @@ interface LockerState {
   propSubTab: PropSubTab;
   hunterColor: CharacterColorId;
   propColor: CharacterColorId;
+  droneColor: CharacterColorId;
   hunterHat: CharacterHatId;
   propHat: CharacterHatId;
   unlockedColors: CharacterColorId[];
   unlockedHats: CharacterHatId[];
   hoveredColor: CharacterColorId | null;
+  hoveredDroneColor: CharacterColorId | null;
   hoveredHat: CharacterHatId | null;
-  equippedSlots: (EquippedTauntSlot | null)[]; // 5 slots
+  equippedSlots: (EquippedTauntSlot | null)[]; // 6 slots
   equippedEmoteSlots: (string | null)[]; // 6 slots
   ownedTaunts: ShopItem[];
   ownedEmotes: ShopItem[];
@@ -100,6 +105,45 @@ const DEFAULT_TAUNT_ITEMS: ShopItem[] = [
     icon: 'music',
     assetPath: '/assets/audio/whistle.ogg',
     cooldown: 5
+  },
+  {
+    id: 'taunt_4',
+    numericId: 4,
+    category: 'TAUNT',
+    name: 'Klaxon de clown',
+    description: 'Cooldown : 5s',
+    price: 120,
+    isDefault: false,
+    isOwned: true,
+    icon: 'megaphone',
+    assetPath: '/assets/audio/horn.wav',
+    cooldown: 5
+  },
+  {
+    id: 'taunt_5',
+    numericId: 5,
+    category: 'TAUNT',
+    name: 'Ressort Boing',
+    description: 'Cooldown : 4.5s',
+    price: 140,
+    isDefault: false,
+    isOwned: true,
+    icon: 'music',
+    assetPath: '/assets/audio/boing.wav',
+    cooldown: 4.5
+  },
+  {
+    id: 'taunt_6',
+    numericId: 6,
+    category: 'TAUNT',
+    name: 'Coin-coin moqueur',
+    description: 'Cooldown : 4s',
+    price: 180,
+    isDefault: false,
+    isOwned: true,
+    icon: 'bird',
+    assetPath: '/assets/audio/duck_quack.wav',
+    cooldown: 4
   }
 ];
 
@@ -124,6 +168,7 @@ const guestDefaults = typeof window !== 'undefined'
   : {
       hunterColor: 'base' as CharacterColorId,
       propColor: 'base' as CharacterColorId,
+      droneColor: 'base' as CharacterColorId,
       hunterHat: 'none' as CharacterHatId,
       propHat: 'none' as CharacterHatId
     };
@@ -135,13 +180,15 @@ const state: LockerState = {
   propSubTab: 'color',
   hunterColor: guestDefaults.hunterColor,
   propColor: guestDefaults.propColor,
+  droneColor: guestDefaults.droneColor,
   hunterHat: guestDefaults.hunterHat,
   propHat: guestDefaults.propHat,
-  unlockedColors: ['base', 'red', 'black', 'violet'],
-  unlockedHats: ['none', 'cowboy'],
+  unlockedColors: ['base'],
+  unlockedHats: ['none'],
   hoveredColor: null,
+  hoveredDroneColor: null,
   hoveredHat: null,
-  equippedSlots: [null, null, null, null, null],
+  equippedSlots: [null, null, null, null, null, null],
   equippedEmoteSlots: Array.from({ length: 6 }, (_, i) => DEFAULT_HUNTER_EMOTES[i]?.id ?? null),
   ownedTaunts: DEFAULT_TAUNT_ITEMS,
   ownedEmotes: buildDefaultOwnedEmotes(),
@@ -255,11 +302,11 @@ function getHatLabel(hatId: CharacterHatId): string {
 }
 
 function isColorUnlocked(colorId: CharacterColorId): boolean {
-  return !getSession() || colorId === 'base' || state.unlockedColors.includes(colorId);
+  return colorId === 'base' || (Boolean(getSession()) && state.unlockedColors.includes(colorId));
 }
 
 function isHatUnlocked(hatId: CharacterHatId): boolean {
-  return !getSession() || hatId === 'none' || state.unlockedHats.includes(hatId);
+  return hatId === 'none' || (Boolean(getSession()) && state.unlockedHats.includes(hatId));
 }
 
 function syncPodiumDisplay(): void {
@@ -267,12 +314,15 @@ function syncPodiumDisplay(): void {
   const equippedColor = isHunter ? state.hunterColor : state.propColor;
   const equippedHat = isHunter ? state.hunterHat : state.propHat;
   const shownColor = state.hoveredColor ?? equippedColor;
+  const shownDroneColor = state.hoveredDroneColor ?? state.droneColor;
   const shownHat = state.hoveredHat ?? equippedHat;
 
   if (podiumInstance) {
     podiumInstance.setCharacterMode(isHunter ? 'hunter' : 'duck');
     podiumInstance.setClass(1);
     podiumInstance.setColor(shownColor);
+    podiumInstance.setShowDrone(isHunter);
+    podiumInstance.setDroneColor(shownDroneColor);
     podiumInstance.setHat(shownHat);
     if (!isHunter || state.hunterSubTab !== 'emotes' || state.hoveredColor) {
       if (!isHunter) {
@@ -288,21 +338,34 @@ function syncPodiumDisplay(): void {
   const stopEmoteBtn = document.getElementById('btn-locker-stop-emote') as HTMLButtonElement | null;
 
   if (badgeEl) {
-    badgeEl.textContent = isHunter ? 'HUNTER · BASE' : 'PROP · CANARD';
+    badgeEl.textContent = isHunter ? 'HUNTER' : 'PROP';
     badgeEl.className = `fn-rarity-tag ${isHunter ? 'role-hunter' : 'role-prop'}`;
   }
   if (titleEl) {
-    titleEl.textContent = isHunter ? 'Chasseur' : 'Canard (Base Prop)';
+    titleEl.textContent = isHunter ? 'Chasseur' : 'Prop';
   }
   if (subEl) {
     const colorText = getColorLabel(state.roleTab, shownColor);
     const hatText = shownHat !== 'none' ? ` • ${getHatLabel(shownHat)}` : '';
     if (state.hoveredColor && state.hoveredColor !== equippedColor) {
-      const lockSuffix = isColorUnlocked(state.hoveredColor) ? '' : ' (Boutique)';
+      const lockSuffix = isColorUnlocked(state.hoveredColor)
+        ? ''
+        : isAchievementColorId(state.hoveredColor)
+          ? ' (???)'
+          : ' (Boutique)';
       subEl.textContent = `Aperçu visuel : ${colorText}${lockSuffix}`;
+    } else if (isHunter && state.hoveredDroneColor && state.hoveredDroneColor !== state.droneColor) {
+      const lockSuffix = isColorUnlocked(state.hoveredDroneColor)
+        ? ''
+        : isAchievementColorId(state.hoveredDroneColor)
+          ? ' (???)'
+          : ' (Boutique)';
+      subEl.textContent = `Aperçu Drone : ${getColorLabel('hunter', state.hoveredDroneColor)}${lockSuffix}`;
     } else if (state.hoveredHat && state.hoveredHat !== equippedHat) {
       const lockSuffix = isHatUnlocked(state.hoveredHat) ? '' : ' (Boutique)';
       subEl.textContent = `Aperçu visuel : ${getHatLabel(state.hoveredHat)}${lockSuffix}`;
+    } else if (isHunter && state.hunterSubTab === 'drone') {
+      subEl.textContent = `Drone : ${getColorLabel('hunter', shownDroneColor)} • Chasseur : ${colorText}${hatText}`;
     } else if (isHunter && state.activeEmoteName) {
       subEl.textContent = `Émote : ${state.activeEmoteName} • ${colorText}${hatText}`;
     } else {
@@ -376,7 +439,12 @@ function drawCanvasEmoteIcon(
 
 async function handleSelectColor(role: LockerRoleTab, colorId: CharacterColorId): Promise<void> {
   if (!isColorUnlocked(colorId)) {
-    showNotification('Couleur verrouillée — achetez-la dans la Boutique pour la débloquer !');
+    const hint = getCharacterColorOption(colorId)?.achievementHint;
+    showNotification(
+      isAchievementColorId(colorId)
+        ? `Couleur verrouillée — ${hint || '???'}`
+        : 'Couleur verrouillée — achetez-la dans la Boutique pour la débloquer !'
+    );
     return;
   }
 
@@ -386,13 +454,13 @@ async function handleSelectColor(role: LockerRoleTab, colorId: CharacterColorId)
     state.propColor = colorId;
   }
   state.hoveredColor = null;
-  saveGuestCharacterColors(state.hunterColor, state.propColor, state.hunterHat, state.propHat);
+  saveGuestCharacterColors(state.hunterColor, state.propColor, state.hunterHat, state.propHat, state.droneColor);
   syncPodiumDisplay();
   updateColorSwatchesActiveState();
 
   const label = getColorLabel(role, colorId);
   if (!getSession()) {
-    showNotification(`Couleur ${label} appliquée localement (connectez-vous pour enregistrer sur le compte).`);
+    showNotification(`${role === 'hunter' ? 'Hunter' : 'Prop'} : couleur ${label} active.`);
     return;
   }
 
@@ -435,13 +503,13 @@ async function handleSelectHat(role: LockerRoleTab, hatId: CharacterHatId): Prom
     state.propHat = hatId;
   }
   state.hoveredHat = null;
-  saveGuestCharacterColors(state.hunterColor, state.propColor, state.hunterHat, state.propHat);
+  saveGuestCharacterColors(state.hunterColor, state.propColor, state.hunterHat, state.propHat, state.droneColor);
   syncPodiumDisplay();
   updateHatCardsActiveState();
 
   const label = getHatLabel(hatId);
   if (!getSession()) {
-    showNotification(`${label} appliqué localement sur le ${role === 'hunter' ? 'Hunter' : 'Canard'}.`);
+    showNotification(`${label} équipé.`);
     return;
   }
 
@@ -453,6 +521,46 @@ async function handleSelectHat(role: LockerRoleTab, hatId: CharacterHatId): Prom
     }
   } catch (err: unknown) {
     showNotification(err instanceof Error ? err.message : "Erreur lors de la sauvegarde de l'équipement.");
+  }
+}
+
+async function handleSelectDroneColor(colorId: CharacterColorId): Promise<void> {
+  if (!isColorUnlocked(colorId)) {
+    const hint = getCharacterColorOption(colorId)?.achievementHint;
+    showNotification(
+      isAchievementColorId(colorId)
+        ? `Couleur verrouillée — ${hint || '???'}`
+        : "Couleur verrouillée — achetez-la dans la Boutique pour l'équiper sur votre Drone !"
+    );
+    return;
+  }
+
+  state.droneColor = colorId;
+  state.hoveredDroneColor = null;
+  saveGuestCharacterColors(state.hunterColor, state.propColor, state.hunterHat, state.propHat, state.droneColor);
+  syncPodiumDisplay();
+  document.querySelectorAll<HTMLButtonElement>('[data-drone-choice]').forEach((btn) => {
+    if (btn.classList.contains('is-locked')) return;
+    const isActive = (btn.dataset.droneChoice as CharacterColorId) === state.droneColor;
+    btn.classList.toggle('is-active', isActive);
+    btn.setAttribute('aria-pressed', String(isActive));
+    const pill = btn.querySelector('.fn-hat-status-pill');
+    if (pill) pill.textContent = isActive ? 'ÉQUIPÉ' : 'ÉQUIPER';
+  });
+
+  const label = getColorLabel('hunter', colorId);
+  if (!getSession()) {
+    showNotification(`Drone : ${label}.`);
+    return;
+  }
+
+  try {
+    const res = await updateCharacterColors({ droneColor: colorId });
+    if (res.success) {
+      showNotification(`Drone : ${label} équipé !`);
+    }
+  } catch (err: unknown) {
+    showNotification(err instanceof Error ? err.message : 'Erreur lors de la sauvegarde du drone.');
   }
 }
 
@@ -784,12 +892,135 @@ function renderAvailableSection(): void {
   }
 }
 
+function renderGemFacetOverlay(colorId: CharacterColorId): string {
+  if (!isAchievementColorId(colorId)) return '';
+
+  const crownHighlight =
+    colorId === 'diamond' || colorId === 'silver' || colorId === 'platinum'
+      ? 'rgba(255, 255, 255, 0.52)'
+      : colorId === 'crystal'
+        ? 'rgba(186, 245, 255, 0.48)'
+        : colorId === 'gold'
+          ? 'rgba(255, 250, 196, 0.45)'
+          : colorId === 'bronze'
+            ? 'rgba(254, 215, 170, 0.36)'
+            : 'rgba(203, 213, 225, 0.32)';
+  const altBevel =
+    colorId === 'crystal'
+      ? 'rgba(212, 104, 244, 0.42)'
+      : colorId === 'platinum'
+        ? 'rgba(190, 170, 252, 0.28)'
+        : 'rgba(255, 255, 255, 0.14)';
+  const shadowBevel =
+    colorId === 'crystal'
+      ? 'rgba(30, 42, 118, 0.45)'
+      : colorId === 'diamond'
+        ? 'rgba(14, 72, 136, 0.44)'
+        : colorId === 'bronze'
+          ? 'rgba(52, 22, 8, 0.46)'
+          : 'rgba(15, 23, 42, 0.42)';
+  const tableStroke =
+    colorId === 'iron' || colorId === 'bronze'
+      ? 'rgba(255, 255, 255, 0.32)'
+      : 'rgba(255, 255, 255, 0.62)';
+
+  return `
+    <span class="fn-gem-facets" aria-hidden="true">
+      <svg viewBox="0 0 64 64" preserveAspectRatio="none">
+        <polygon points="0,0 44,0 18,18 0,44" fill="${crownHighlight}" />
+        <polygon points="44,0 64,0 64,40 45,20" fill="${altBevel}" />
+        <polygon points="64,22 64,64 22,64 46,46" fill="${shadowBevel}" />
+        <polygon points="18,18 46,18 46,46 18,46" fill="rgba(255,255,255,0.16)" stroke="${tableStroke}" stroke-width="1.4" />
+        <path d="M21 15 L22.5 19.5 L27 21 L22.5 22.5 L21 27 L19.5 22.5 L15 21 L19.5 19.5 Z" fill="#ffffff" opacity="0.92" />
+      </svg>
+    </span>
+  `;
+}
+
+function renderColorCircleItem(
+  opt: CharacterColorOption,
+  role: LockerRoleTab,
+  activeColor: CharacterColorId,
+  choiceKind: 'color' | 'drone' = 'color'
+): string {
+  const hex = role === 'prop' && opt.propSwatchHex ? opt.propSwatchHex : opt.swatchHex;
+  const circleBg = opt.swatchGradient || hex;
+  const label = role === 'hunter' ? opt.hunterBaseLabel : opt.propBaseLabel;
+  const unlocked = isColorUnlocked(opt.id);
+  const isAchievement = isAchievementColorId(opt.id);
+  const isActive = opt.id === activeColor && unlocked;
+  const dataAttr = choiceKind === 'drone' ? 'data-drone-choice' : 'data-color-choice';
+  const equipVerb = choiceKind === 'drone' ? 'Équiper sur le Drone' : 'Équiper';
+  const lockDesc = isAchievement
+    ? (opt.achievementHint || '???')
+    : 'Disponible en Boutique';
+  const lockTag = isAchievement
+    ? '<span class="fn-locked-tag is-achievement">???</span>'
+    : '<span class="fn-locked-tag">Boutique</span>';
+
+  return `
+    <div class="fn-color-choice-wrap">
+      <button
+        type="button"
+        class="fn-color-circle ${isActive ? 'is-active' : ''} ${isAchievement ? `is-textured is-gem-${opt.id}` : ''} ${unlocked ? '' : isAchievement ? 'is-locked is-achievement' : 'is-locked'}"
+        ${dataAttr}="${opt.id}"
+        aria-label="${escapeHtml(label)}${unlocked ? '' : ` (${escapeHtml(lockDesc)})`}"
+        aria-pressed="${isActive}"
+        title="${unlocked ? `${equipVerb} : ${escapeHtml(label)}` : `Aperçu au survol · ${escapeHtml(lockDesc)}`}"
+        style="background: ${circleBg};"
+      >
+        ${renderGemFacetOverlay(opt.id)}
+        <span class="fn-color-check" aria-hidden="true">✔</span>
+        ${unlocked ? '' : `<span class="fn-color-lock ${isAchievement ? 'is-achievement' : ''}" aria-hidden="true">${iconLock(13)}</span>`}
+      </button>
+      <span class="fn-color-name">${escapeHtml(label)}</span>
+      ${unlocked ? '' : lockTag}
+    </div>
+  `;
+}
+
+function bindColorCircleEvents(
+  area: HTMLElement,
+  selector: string,
+  datasetKey: 'colorChoice' | 'droneChoice',
+  getHovered: () => CharacterColorId | null,
+  setHovered: (value: CharacterColorId | null) => void,
+  onSelect: (colorId: CharacterColorId) => Promise<void>
+): void {
+  area.querySelectorAll<HTMLButtonElement>(selector).forEach((btn) => {
+    const colorId = btn.dataset[datasetKey] as CharacterColorId;
+    btn.addEventListener('mouseenter', () => {
+      setHovered(colorId);
+      syncPodiumDisplay();
+    });
+    btn.addEventListener('focus', () => {
+      setHovered(colorId);
+      syncPodiumDisplay();
+    });
+    btn.addEventListener('mouseleave', () => {
+      if (getHovered() === colorId) {
+        setHovered(null);
+        syncPodiumDisplay();
+      }
+    });
+    btn.addEventListener('blur', () => {
+      if (getHovered() === colorId) {
+        setHovered(null);
+        syncPodiumDisplay();
+      }
+    });
+    btn.addEventListener('click', () => {
+      void onSelect(colorId);
+    });
+  });
+}
+
 function renderColorSubTab(area: HTMLElement, role: LockerRoleTab): void {
   const activeColor = role === 'hunter' ? state.hunterColor : state.propColor;
-  const title = role === 'hunter' ? 'Couleur du Hunter' : 'Couleur du Prop (Canard)';
+  const title = role === 'hunter' ? 'Couleur du Hunter' : 'Couleur du Prop';
   const subtitle = role === 'hunter'
     ? 'Survolez un rond pour un aperçu en direct sur le Hunter. Cliquez pour équiper.'
-    : 'Survolez un rond pour un aperçu en direct sur le Canard. Cliquez pour équiper.';
+    : 'Survolez un rond pour un aperçu en direct sur le Prop. Cliquez pour équiper.';
 
   area.innerHTML = `
     <div class="fn-section-block">
@@ -800,69 +1031,30 @@ function renderColorSubTab(area: HTMLElement, role: LockerRoleTab): void {
       <p class="fn-color-lead">${subtitle}</p>
 
       <div class="fn-color-circles-grid" role="group" aria-label="${title}">
-        ${CHARACTER_COLOR_OPTIONS.map((opt) => {
-          const hex = role === 'prop' && opt.propSwatchHex ? opt.propSwatchHex : opt.swatchHex;
-          const label = role === 'hunter' ? opt.hunterBaseLabel : opt.propBaseLabel;
-          const unlocked = isColorUnlocked(opt.id);
-          const isActive = opt.id === activeColor && unlocked;
-          return `
-            <div class="fn-color-choice-wrap">
-              <button
-                type="button"
-                class="fn-color-circle ${isActive ? 'is-active' : ''} ${unlocked ? '' : 'is-locked'}"
-                data-color-choice="${opt.id}"
-                aria-label="${escapeHtml(label)}${unlocked ? '' : ' (Disponible en Boutique)'}"
-                aria-pressed="${isActive}"
-                title="${unlocked ? `Équiper : ${escapeHtml(label)}` : `Aperçu au survol · À débloquer en Boutique`}"
-                style="background: ${hex};"
-              >
-                <span class="fn-color-check" aria-hidden="true">✔</span>
-                ${unlocked ? '' : `<span class="fn-color-lock" aria-hidden="true">${iconLock(13)}</span>`}
-              </button>
-              <span class="fn-color-name">${escapeHtml(label)}</span>
-              ${unlocked ? '' : '<span class="fn-locked-tag">Boutique</span>'}
-            </div>
-          `;
-        }).join('')}
+        ${CHARACTER_COLOR_OPTIONS.map((opt) => renderColorCircleItem(opt, role, activeColor, 'color')).join('')}
       </div>
     </div>
   `;
 
-  area.querySelectorAll<HTMLButtonElement>('[data-color-choice]').forEach((btn) => {
-    const colorId = btn.dataset.colorChoice as CharacterColorId;
-    btn.addEventListener('mouseenter', () => {
-      state.hoveredColor = colorId;
-      syncPodiumDisplay();
-    });
-    btn.addEventListener('focus', () => {
-      state.hoveredColor = colorId;
-      syncPodiumDisplay();
-    });
-    btn.addEventListener('mouseleave', () => {
-      if (state.hoveredColor === colorId) {
-        state.hoveredColor = null;
-        syncPodiumDisplay();
-      }
-    });
-    btn.addEventListener('blur', () => {
-      if (state.hoveredColor === colorId) {
-        state.hoveredColor = null;
-        syncPodiumDisplay();
-      }
-    });
-    btn.addEventListener('click', () => {
-      void handleSelectColor(role, colorId);
-    });
-  });
+  bindColorCircleEvents(
+    area,
+    '[data-color-choice]',
+    'colorChoice',
+    () => state.hoveredColor,
+    (value) => {
+      state.hoveredColor = value;
+    },
+    (colorId) => handleSelectColor(role, colorId)
+  );
 }
 
 function renderEquipmentSubTab(area: HTMLElement, role: LockerRoleTab): void {
   const activeHat = role === 'hunter' ? state.hunterHat : state.propHat;
   const species = role === 'hunter' ? 'hunter' : 'duck';
-  const title = role === 'hunter' ? 'Équipement du Hunter' : 'Équipement du Prop (Canard)';
+  const title = role === 'hunter' ? 'Équipement du Hunter' : 'Équipement du Prop';
   const subtitle = role === 'hunter'
     ? 'Survolez un équipement pour l’aperçu en direct sur le Hunter. Cliquez pour équiper.'
-    : 'Survolez un équipement pour l’aperçu en direct sur le Canard. Cliquez pour équiper.';
+    : 'Survolez un équipement pour l’aperçu en direct sur le Prop. Cliquez pour équiper.';
 
   area.innerHTML = `
     <div class="fn-section-block">
@@ -885,8 +1077,8 @@ function renderEquipmentSubTab(area: HTMLElement, role: LockerRoleTab): void {
             >
               <div class="fn-equipment-preview">
                 ${
-                  opt.id === 'cowboy'
-                    ? '<canvas class="fn-hat-preview-canvas" width="95" height="48"></canvas>'
+                  opt.id !== 'none'
+                    ? `<canvas class="fn-hat-preview-canvas" width="76" height="40" data-hat-preview="${opt.id}"></canvas>`
                     : '<span class="fn-hat-none-glyph" aria-hidden="true">∅</span>'
                 }
               </div>
@@ -894,7 +1086,7 @@ function renderEquipmentSubTab(area: HTMLElement, role: LockerRoleTab): void {
                 <span class="fn-equipment-title">${escapeHtml(opt.name)}</span>
                 <span class="fn-equipment-desc">${escapeHtml(opt.description)}</span>
               </div>
-              <span class="fn-hat-status-pill">${unlocked ? (isActive ? 'ÉQUIPÉ' : 'ÉQUIPER') : `${iconLock(13)} BOUTIQUE`}</span>
+              <span class="fn-hat-status-pill">${unlocked ? (isActive ? 'ÉQUIPÉ' : 'ÉQUIPER') : `${iconLock(12)} BOUTIQUE`}</span>
             </button>
           `;
         }).join('')}
@@ -902,9 +1094,10 @@ function renderEquipmentSubTab(area: HTMLElement, role: LockerRoleTab): void {
     </div>
   `;
 
-  const previewCanvas = area.querySelector<HTMLCanvasElement>('.fn-hat-preview-canvas');
-  if (previewCanvas) {
-    const hatImg = getCowboyHatCanvas(species, false);
+  area.querySelectorAll<HTMLCanvasElement>('[data-hat-preview]').forEach((previewCanvas) => {
+    const hatId = previewCanvas.dataset.hatPreview as Exclude<CharacterHatId, 'none'> | undefined;
+    if (!hatId || hatId === ('none' as string)) return;
+    const hatImg = getEquipmentHatCanvas(hatId, species, false);
     const pctx = previewCanvas.getContext('2d');
     if (pctx) {
       pctx.clearRect(0, 0, previewCanvas.width, previewCanvas.height);
@@ -920,7 +1113,7 @@ function renderEquipmentSubTab(area: HTMLElement, role: LockerRoleTab): void {
         dh
       );
     }
-  }
+  });
 
   area.querySelectorAll<HTMLButtonElement>('[data-hat-choice]').forEach((btn) => {
     const hatId = btn.dataset.hatChoice as CharacterHatId;
@@ -950,9 +1143,36 @@ function renderEquipmentSubTab(area: HTMLElement, role: LockerRoleTab): void {
   });
 }
 
+function renderDroneSubTab(area: HTMLElement): void {
+  area.innerHTML = `
+    <div class="fn-section-block">
+      <div class="fn-section-header">
+        <span class="fn-section-title">Drone du Hunter</span>
+        <span class="fn-section-sub">Aperçu temps réel Méthode 2</span>
+      </div>
+      <p class="fn-color-lead">Survolez un rond pour un aperçu en direct sur votre Drone. Cliquez pour équiper.</p>
+
+      <div class="fn-color-circles-grid" role="group" aria-label="Couleur du Drone">
+        ${CHARACTER_COLOR_OPTIONS.map((opt) => renderColorCircleItem(opt, 'hunter', state.droneColor, 'drone')).join('')}
+      </div>
+    </div>
+  `;
+
+  bindColorCircleEvents(
+    area,
+    '[data-drone-choice]',
+    'droneChoice',
+    () => state.hoveredDroneColor,
+    (value) => {
+      state.hoveredDroneColor = value;
+    },
+    (colorId) => handleSelectDroneColor(colorId)
+  );
+}
+
 function renderWheelSubTab(area: HTMLElement, mode: 'emotes' | 'taunts'): void {
   const isEmote = mode === 'emotes';
-  const title = isEmote ? 'Roue des Émotes (6 emplacements)' : 'Roue des Taunts (5 emplacements)';
+  const title = isEmote ? 'Roue des Émotes (6 emplacements)' : 'Roue des Taunts (6 emplacements)';
   const listTitle = isEmote ? 'Émotes disponibles (non équipées)' : 'Taunts disponibles (non équipés)';
 
   area.innerHTML = `
@@ -1019,11 +1239,11 @@ function renderWheelSubTab(area: HTMLElement, mode: 'emotes' | 'taunts'): void {
     } else {
       activeWheel = new LockerRadialWheel<EquippedTauntSlot>({
         canvas: wheelCanvas,
-        slotCount: 5,
+        slotCount: 6,
         accentColor: '#38bdf8',
         accentSoftBg: 'rgba(56, 189, 248, 0.22)',
         idleTitle: 'ROUE TAUNTS',
-        idleSubtitle: '5 emplacements',
+        idleSubtitle: '6 emplacements',
         getSlots: () => state.equippedSlots,
         getSelectedSlotIndex: () => state.selectedSlotIndex,
         getItemLabel: (slot) => slot.displayName,
@@ -1088,6 +1308,9 @@ function renderLockerContent(): void {
         <button type="button" class="fn-subtab-btn ${state.hunterSubTab === 'equipment' ? 'active' : ''}" data-sub-tab="equipment">
           ÉQUIPEMENT
         </button>
+        <button type="button" class="fn-subtab-btn ${state.hunterSubTab === 'drone' ? 'active' : ''}" data-sub-tab="drone">
+          DRONE
+        </button>
         <button type="button" class="fn-subtab-btn ${state.hunterSubTab === 'emotes' ? 'active' : ''}" data-sub-tab="emotes">
           ÉMOTES
         </button>
@@ -1110,9 +1333,17 @@ function renderLockerContent(): void {
       btn.addEventListener('click', () => {
         const sub = btn.dataset.subTab!;
         state.hoveredColor = null;
+        state.hoveredDroneColor = null;
         state.hoveredHat = null;
         if (state.roleTab === 'hunter') {
-          state.hunterSubTab = sub === 'emotes' ? 'emotes' : sub === 'equipment' ? 'equipment' : 'color';
+          state.hunterSubTab =
+            sub === 'emotes'
+              ? 'emotes'
+              : sub === 'equipment'
+                ? 'equipment'
+                : sub === 'drone'
+                  ? 'drone'
+                  : 'color';
           if (state.hunterSubTab !== 'emotes') {
             podiumInstance?.setEmote(null);
             state.activeEmoteName = null;
@@ -1140,6 +1371,8 @@ function renderLockerContent(): void {
       renderColorSubTab(area, 'hunter');
     } else if (state.hunterSubTab === 'equipment') {
       renderEquipmentSubTab(area, 'hunter');
+    } else if (state.hunterSubTab === 'drone') {
+      renderDroneSubTab(area);
     } else {
       renderWheelSubTab(area, 'emotes');
     }
@@ -1194,9 +1427,9 @@ export function renderLocker(): string {
           <div class="fn-podium-frame">
             <canvas id="locker-podium-canvas" class="fn-podium-canvas" width="340" height="420"></canvas>
             <div class="fn-podium-info-box">
-              <div class="fn-rarity-tag role-hunter" id="locker-podium-badge">HUNTER · BASE</div>
+              <div class="fn-rarity-tag role-hunter" id="locker-podium-badge">HUNTER</div>
               <h2 class="podium-skin-name" id="locker-podium-title">Chasseur</h2>
-              <p class="podium-skin-role" id="locker-podium-sub">Couleur équipée : Gris (Base)</p>
+              <p class="podium-skin-role" id="locker-podium-sub">Couleur : Gris</p>
             </div>
             <div class="fn-podium-controls">
               <button type="button" class="fn-podium-btn" id="btn-locker-turn-left" title="Pivoter le personnage">
@@ -1242,10 +1475,11 @@ async function loadLockerData(): Promise<void> {
     state.balance = 0;
     state.hunterColor = guest.hunterColor;
     state.propColor = guest.propColor;
+    state.droneColor = guest.droneColor;
     state.hunterHat = guest.hunterHat;
     state.propHat = guest.propHat;
-    state.unlockedColors = ['base', 'red', 'black', 'violet'];
-    state.unlockedHats = ['none', 'cowboy'];
+    state.unlockedColors = ['base'];
+    state.unlockedHats = ['none'];
     state.ownedTaunts = DEFAULT_TAUNT_ITEMS;
     state.equippedSlots = guestTauntIds.map((id, idx) => {
       if (!id) return null;
@@ -1275,7 +1509,7 @@ async function loadLockerData(): Promise<void> {
     const data = await fetchLockerOverview();
     if (data.success) {
       state.balance = data.balance;
-      state.equippedSlots = data.equippedTauntSlots;
+      state.equippedSlots = Array.from({ length: 6 }, (_, i) => data.equippedTauntSlots?.[i] ?? null);
       state.equippedEmoteSlots =
         data.equippedEmoteSlots && data.equippedEmoteSlots.length === 6
           ? data.equippedEmoteSlots
@@ -1290,6 +1524,7 @@ async function loadLockerData(): Promise<void> {
         : ['none'];
       state.hunterColor = normalizeCharacterColorId(data.hunterColor);
       state.propColor = normalizeCharacterColorId(data.propColor);
+      state.droneColor = normalizeCharacterColorId(data.droneColor);
       state.hunterHat = normalizeCharacterHatId(data.hunterHat);
       state.propHat = normalizeCharacterHatId(data.propHat);
       renderBalance();
@@ -1317,7 +1552,9 @@ export function initLocker(): void {
       initialClassId: 1,
       initialMode: 'hunter',
       initialColor: state.hunterColor,
+      initialDroneColor: state.droneColor,
       initialHat: state.hunterHat,
+      showDrone: true,
       initialFacing: 1,
       glowColor: 'coral'
     });
