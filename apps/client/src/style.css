@@ -7464,7 +7464,7 @@ body {
   align-items: center;
   justify-self: end;
   justify-content: flex-end;
-  gap: 1.35rem;
+  gap: 1.65rem;
 }
 
 .lobby-top-btn {
@@ -7804,15 +7804,29 @@ body {
 }
 
 .lobby-footer-inner {
-  max-width: 1360px;
+  max-width: none;
   width: 100%;
   min-height: 82px;
-  margin: 0 auto;
+  margin: 0;
   padding: 0.7rem clamp(1.2rem, 3.5vw, 2.5rem);
   display: grid;
-  grid-template-columns: auto 1fr auto;
+  grid-template-columns: minmax(0, 1fr) minmax(260px, 420px) minmax(0, 1fr);
   align-items: center;
   gap: clamp(1rem, 3vw, 2.5rem);
+  position: relative;
+  top: -4px;
+}
+
+.lobby-room-info-group {
+  justify-self: start;
+}
+
+.lobby-readiness-strip {
+  justify-self: center;
+}
+
+.lobby-ready-btn.mm-cta-play {
+  justify-self: end;
 }
 
 .lobby-room-key {
