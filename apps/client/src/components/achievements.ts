@@ -4,7 +4,7 @@ import {
   claimAchievementReward,
   AchievementsServiceError
 } from '../services/achievementsService';
-import { getSession, onAuthChange, fetchCurrentUser } from '../services/authService';
+import { getSession, onAuthChange, fetchCurrentUser, logout } from '../services/authService';
 import type { AchievementItem, AchievementCategory } from '@prop-hunt/shared';
 import { escapeHtml } from '../utils/html';
 
@@ -551,8 +551,10 @@ export async function loadAchievements(): Promise<void> {
     updateAchievementsView();
   } catch (err) {
     isLoading = false;
-    if (err instanceof AchievementsServiceError && err.status === 401) {
+    if (err instanceof AchievementsServiceError && (err.status === 401 || err.status === 403)) {
       errorMessage = null;
+      logout();
+      return;
     } else {
       errorMessage = (err as Error).message || 'Impossible de récupérer les succès.';
     }
@@ -653,7 +655,17 @@ export function initAchievements(): void {
 
   // Navigation retour au menu principal
   if (btnBackTop) {
-    btnBackTop.addEventListener('click', () => switchView(viewAchievements, viewMain));
+    btnBackTop.addEventListener('click', () => {
+      if (viewAchievements?.classList.contains('lobby-achievements-overlay')) {
+        viewAchievements.classList.remove('active');
+        setTimeout(() => {
+          viewAchievements.classList.add('hidden');
+          viewAchievements.classList.remove('lobby-achievements-overlay');
+        }, 250);
+        return;
+      }
+      switchView(viewAchievements, viewMain);
+    });
   }
 
   // Clic sur l'icône succès dans le menu principal

@@ -25,6 +25,9 @@ import {
     type HunterZapAimPayload,
     type CreateRoomPayload,
     type JoinRoomPayload,
+    type RoomSettingsPayload,
+    type RoomSettingsUpdatedPayload,
+    type RoomVisibility,
     type PublicRoomInfo,
     type RoomsListPayload,
     type ShotFiredPayload,
@@ -126,6 +129,7 @@ const SERVER_HOST = process.env.SERVER_HOST?.trim() || 'localhost';
 /** Carte par défaut (salons qui n'ont pas encore voté, Freeplay, heartbeat) */
 const CURRENT_MAP = DEFAULT_MAP_ID;
 const MAX_PLAYERS = 32;
+const MAX_ROOM_PLAYERS = 12;
 
 /** Taille maximale d'un message WebSocket (le plus gros message client fait quelques centaines d'octets) */
 const WS_MAX_PAYLOAD_BYTES = 64 * 1024;
@@ -241,6 +245,9 @@ function getNearestSeekerDistance(room: GameRoom, origin: { x: number; y: number
 interface GameRoom {
     key: string;
     isFreeplay: boolean;
+    roomName: string;
+    maxPlayers: number;
+    visibility: RoomVisibility;
     roundManager: RoundManager;
     telemetryTracker: MatchTelemetryTracker;
     players: Map<string, Player>;
@@ -896,7 +903,7 @@ function generateRoomKey(prefix: string = 'LOCAL'): string {
     return key;
 }
 
-function buildPublicRoomsList(): PublicRoomInfo[] {
+function buildRoomsList(): PublicRoomInfo[] {
     const list: PublicRoomInfo[] = [];
     rooms.forEach((room) => {
         if (room.isFreeplay || room.key.startsWith('FREEPLAY')) return;
@@ -921,31 +928,33 @@ function buildPublicRoomsList(): PublicRoomInfo[] {
             phase === GamePhase.LOBBY ? 'WAITING' : 'IN_GAME';
 
         list.push({
-            roomKey: room.key,
+            ...(room.visibility === 'PUBLIC' ? { roomKey: room.key } : {}),
+            roomName: room.roomName.trim() || `Salon de ${hostName}`,
             hostName,
             map: room.mapId,
             status,
             playersCount: room.players.size,
-            maxPlayers: MAX_PLAYERS,
+            maxPlayers: room.maxPlayers,
+            visibility: room.visibility,
         });
     });
     return list;
 }
 
-function sendPublicRoomsList(ws: WebSocket): void {
+function sendRoomsList(ws: WebSocket): void {
     if (ws.readyState !== WebSocket.OPEN) return;
     ws.send(
         JSON.stringify({
             type: MessageType.ROOMS_LIST,
-            payload: { rooms: buildPublicRoomsList() } satisfies RoomsListPayload,
+            payload: { rooms: buildRoomsList() } satisfies RoomsListPayload,
         } satisfies NetworkMessage)
     );
 }
 
-function broadcastPublicRoomsList(): void {
+function broadcastRoomsList(): void {
     const messageString = JSON.stringify({
         type: MessageType.ROOMS_LIST,
-        payload: { rooms: buildPublicRoomsList() } satisfies RoomsListPayload,
+        payload: { rooms: buildRoomsList() } satisfies RoomsListPayload,
     } satisfies NetworkMessage);
 
     clients.forEach((_, clientWs) => {
@@ -967,10 +976,16 @@ function createRoom(isFreeplay: boolean = false): GameRoom {
         onLobbyStateChanged: (lobbyState) => {
             broadcastToRoom(roomKey, {
                 type: MessageType.LOBBY_STATE,
-                payload: { ...lobbyState, roomKey }
+                payload: {
+                    ...lobbyState,
+                    roomKey,
+                    roomName: room.roomName.trim() || `Salon de ${lobbyState.players.find(player => player.isHost)?.name ?? 'PropJV'}`,
+                    maxPlayers: room.maxPlayers,
+                    visibility: room.visibility
+                }
             });
             if (!isFreeplay) {
-                broadcastPublicRoomsList();
+                broadcastRoomsList();
             }
         },
         onCountdownStarted: (seconds) => {
@@ -981,7 +996,7 @@ function createRoom(isFreeplay: boolean = false): GameRoom {
             // Tous les joueurs sont prêts : vote de la carte pendant le compte à rebours
             if (!isFreeplay) startMapVote(room);
             if (!isFreeplay) {
-                broadcastPublicRoomsList();
+                broadcastRoomsList();
             }
         },
         onCountdownCancelled: () => {
@@ -991,7 +1006,7 @@ function createRoom(isFreeplay: boolean = false): GameRoom {
                 payload: { ...roundManager.getLobbyState(), roomKey }
             });
             if (!isFreeplay) {
-                broadcastPublicRoomsList();
+                broadcastRoomsList();
             }
         },
         onRoundStarted: (assignments) => {
@@ -1060,7 +1075,7 @@ function createRoom(isFreeplay: boolean = false): GameRoom {
                 payload: { phase, timeRemaining }
             });
             if (!isFreeplay) {
-                broadcastPublicRoomsList();
+                broadcastRoomsList();
             }
         },
         onPhaseChanged: (phase, timeRemaining) => {
@@ -1084,7 +1099,7 @@ function createRoom(isFreeplay: boolean = false): GameRoom {
                 payload: { phase, timeRemaining }
             });
             if (!isFreeplay) {
-                broadcastPublicRoomsList();
+                broadcastRoomsList();
             }
         },
         onRoundEnded: (results) => {
@@ -1121,6 +1136,9 @@ function createRoom(isFreeplay: boolean = false): GameRoom {
     const room: GameRoom = {
         key: roomKey,
         isFreeplay,
+        roomName: '',
+        maxPlayers: MAX_ROOM_PLAYERS,
+        visibility: 'PUBLIC',
         roundManager,
         telemetryTracker,
         players: roomPlayers,
@@ -1190,7 +1208,7 @@ function leaveCurrentRoom(ws: WebSocket, playerId: string): void {
         console.log(`[GameServer] Salon vide supprimé : ${roomKey}`);
     }
     if (!room.isFreeplay && !roomKey.startsWith('FREEPLAY')) {
-        broadcastPublicRoomsList();
+        broadcastRoomsList();
     }
 }
 
@@ -1480,7 +1498,7 @@ wss.on('connection', (ws) => {
                     } satisfies NetworkMessage));
                     return;
                 }
-                if (targetRoom.players.size >= MAX_PLAYERS) {
+                if (targetRoom.players.size >= targetRoom.maxPlayers) {
                     ws.send(JSON.stringify({
                         type: MessageType.ROOM_ERROR,
                         payload: { message: `Le salon "${requestedKey}" est complet.` }
@@ -1504,7 +1522,7 @@ wss.on('connection', (ws) => {
             }
 
             if (message.type === MessageType.LIST_ROOMS) {
-                sendPublicRoomsList(ws);
+                sendRoomsList(ws);
                 return;
             }
 
@@ -1514,6 +1532,53 @@ wss.on('connection', (ws) => {
             if (!room) return;
 
             switch (message.type) {
+                case MessageType.UPDATE_ROOM_SETTINGS: {
+                    const payload = (message.payload || {}) as Partial<RoomSettingsPayload>;
+                    const senderSession = room.roundManager.players.get(playerId);
+                    const respond = (response: RoomSettingsUpdatedPayload) => {
+                        if (ws.readyState === WebSocket.OPEN) {
+                            ws.send(JSON.stringify({ type: MessageType.ROOM_SETTINGS_UPDATED, payload: response } satisfies NetworkMessage));
+                        }
+                    };
+
+                    if (!senderSession?.isHost) {
+                        respond({ success: false, message: "Seul l'hôte peut modifier les paramètres du salon." });
+                        break;
+                    }
+                    if (room.roundManager.getPhase() !== GamePhase.LOBBY) {
+                        respond({ success: false, message: 'Les paramètres ne peuvent être modifiés que dans le salon, avant le lancement.' });
+                        break;
+                    }
+
+                    const roomName = typeof payload.roomName === 'string' ? payload.roomName.trim() : '';
+                    const maxPlayers = Number(payload.maxPlayers);
+                    const visibility = payload.visibility;
+                    if (!roomName || roomName.length > 32) {
+                        respond({ success: false, message: 'Le nom du salon doit contenir entre 1 et 32 caractères.' });
+                        break;
+                    }
+                    if (!Number.isInteger(maxPlayers) || maxPlayers < 2 || maxPlayers > MAX_ROOM_PLAYERS) {
+                        respond({ success: false, message: `La capacité doit être comprise entre 2 et ${MAX_ROOM_PLAYERS} joueurs.` });
+                        break;
+                    }
+                    if (maxPlayers < room.players.size) {
+                        respond({ success: false, message: `Il y a déjà ${room.players.size} joueurs dans ce salon.` });
+                        break;
+                    }
+                    if (visibility !== 'PUBLIC' && visibility !== 'PRIVATE') {
+                        respond({ success: false, message: 'Choisis une visibilité valide pour le salon.' });
+                        break;
+                    }
+
+                    room.roomName = roomName;
+                    room.maxPlayers = maxPlayers;
+                    room.visibility = visibility;
+                    room.roundManager.events.onLobbyStateChanged?.(room.roundManager.getLobbyState());
+                    if (!room.isFreeplay) broadcastRoomsList();
+                    respond({ success: true });
+                    break;
+                }
+
                 case MessageType.PLAYER_TOGGLE_READY: {
                     room.roundManager.toggleReady(playerId);
                     break;
@@ -1755,6 +1820,7 @@ wss.on('connection', (ws) => {
                         playerId,
                         roomKey: room.key,
                         isHost: senderSession?.isHost ?? false,
+                        commandsEnabled: room.roundManager.getPhase() === GamePhase.HIDING || room.roundManager.getPhase() === GamePhase.HUNTING,
                         players: room.players,
                         broadcastToRoom,
                         killTarget: (targetId) => killPlayer(room, targetId),

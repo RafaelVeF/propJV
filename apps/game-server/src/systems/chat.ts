@@ -16,6 +16,7 @@ export interface ChatContext {
   playerId: string;
   roomKey: string;
   isHost: boolean;
+  commandsEnabled: boolean;
   players: Map<string, Player>;
   broadcastToRoom: (roomKey: string, msg: NetworkMessage) => void;
   killTarget: (targetId: string) => void;
@@ -114,7 +115,7 @@ export function handleChatMessage(payload: unknown, ctx: ChatContext): void {
     return target;
   };
 
-  if (trimmed.startsWith('/')) {
+  if (ctx.commandsEnabled && trimmed.startsWith('/')) {
     const parts = trimmed.slice(1).split(/\s+/).filter(Boolean);
     if (parts.length === 0) {
       sendSystemMessage('Tapez /help pour afficher les commandes disponibles.');
