@@ -110,10 +110,10 @@ export function renderLocalGame(): string {
           </section>
 
           <!-- Colonne Droite : Salons publics actuellement hébergés -->
-          <section class="local-col local-col-right" aria-label="Salons publics">
+          <section class="local-col local-col-right" aria-label="Tous les salons">
             <div class="local-servers-header">
               <div class="local-servers-heading-row">
-                <h2 class="local-section-title">SALONS PUBLICS</h2>
+                <h2 class="local-section-title">TOUS LES SALONS</h2>
               </div>
 
             </div>
@@ -212,7 +212,7 @@ export function initLocalGame(): void {
     if (currentRooms.length === 0) {
       roomsListContainer.innerHTML = `
         <div class="local-servers-empty">
-          <span class="local-empty-title">Aucun salon disponible pour le moment — hébergez une partie !</span>
+          <span class="local-empty-title">Aucun salon pour le moment — hébergez une partie !</span>
         </div>
       `;
       return;
@@ -221,6 +221,7 @@ export function initLocalGame(): void {
     roomsListContainer.innerHTML = currentRooms
       .map((room) => {
         const isFull = room.playersCount >= room.maxPlayers;
+        const isPrivate = room.visibility === 'PRIVATE';
         const isJoinable = room.status === 'WAITING' && !isFull;
         const mapLabel = MAP_DISPLAY_NAMES[room.map] ?? room.map;
         const statusLabel = isFull
@@ -233,28 +234,37 @@ export function initLocalGame(): void {
           : room.status === 'IN_GAME'
           ? 'status-ingame'
           : 'status-waiting';
+        const visibilityLabel = isPrivate ? 'PRIVÉ' : 'PUBLIC';
 
-        const safeKey = escapeHtml(room.roomKey);
-        const rowAttr = isJoinable
+        const safeKey = room.roomKey ? escapeHtml(room.roomKey) : '';
+        const canDirectJoin = isJoinable && !isPrivate && Boolean(safeKey);
+        const rowAttr = canDirectJoin
           ? `data-join-room="${safeKey}" role="button" tabindex="0"`
           : `aria-disabled="true"`;
 
-        const actionBtnHtml = isJoinable
+        const actionBtnHtml = !isJoinable
+          ? `<button type="button" class="local-row-join-btn is-locked" disabled>${statusLabel}</button>`
+          : isPrivate
+          ? `<button type="button" class="local-row-join-btn local-row-code-btn" data-enter-private-code ${
+              pendingRoomEnter ? 'disabled' : ''
+            } aria-label="Saisir le code du salon privé">
+               <span>SAISIR LE CODE</span>
+             </button>`
+          : canDirectJoin
           ? `<button type="button" class="local-row-join-btn" data-join-room="${safeKey}" ${
               pendingRoomEnter ? 'disabled' : ''
             }>
                <span>REJOINDRE</span>
                <span class="local-row-join-arrow" aria-hidden="true">→</span>
              </button>`
-          : `<button type="button" class="local-row-join-btn is-locked" disabled>
-               ${statusLabel}
-             </button>`;
+          : `<button type="button" class="local-row-join-btn is-locked" disabled>${statusLabel}</button>`;
 
         return `
-          <div class="local-server-row ${isJoinable ? 'is-joinable' : 'is-disabled'}" ${rowAttr}>
+          <div class="local-server-row ${canDirectJoin ? 'is-joinable' : isJoinable ? 'is-code-required' : 'is-disabled'}" ${rowAttr}>
             <div class="local-srv-main">
-              <span class="local-srv-name">Salon de ${escapeHtml(room.hostName)}</span>
-              <span class="local-srv-host">${safeKey}</span>
+            <span class="local-srv-name">${escapeHtml(room.roomName || `Salon de ${room.hostName}`)}</span>
+              <span class="local-srv-host">${isPrivate ? 'Code requis' : safeKey}</span>
+              <span class="local-status-tag local-srv-visibility ${isPrivate ? 'status-ingame' : 'status-waiting'}">${visibilityLabel}</span>
             </div>
             <div class="local-srv-map">${escapeHtml(mapLabel)}</div>
             <div class="local-srv-status">
@@ -345,9 +355,17 @@ export function initLocalGame(): void {
     });
   }
 
-  // Délégation d'événements : clic sur le bouton REJOINDRE → ou sur toute la ligne du salon en attente
+  // Les salons publics se rejoignent directement ; un salon privé laisse l'utilisateur saisir son code.
   roomsListContainer?.addEventListener('click', (event: MouseEvent) => {
     const target = event.target as HTMLElement | null;
+    const privateCodeTrigger = target?.closest<HTMLElement>('[data-enter-private-code]');
+    if (privateCodeTrigger && joinInput) {
+      setInlineError(null);
+      joinInput.focus();
+      joinInput.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      return;
+    }
+
     const trigger = target?.closest<HTMLElement>('[data-join-room]');
     if (!trigger) return;
 

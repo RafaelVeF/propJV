@@ -9,6 +9,7 @@ export interface ChatManagerOptions {
   onSendMessage: (text: string) => void;
   getLocalPlayerId: () => string | null;
   getPlayerNames?: () => string[];
+  commandsEnabled?: boolean;
 }
 
 type SuggestionEntry =
@@ -40,6 +41,9 @@ export class ChatManager {
 
   public mount(parentEl: HTMLElement): void {
     this.destroy();
+    const inputPlaceholder = this.options.commandsEnabled === false
+      ? 'Message...'
+      : 'Message... (/ pour les commandes)';
 
     this.toggleBtn = document.createElement('button');
     this.toggleBtn.id = 'chat-toggle-btn';
@@ -75,7 +79,7 @@ export class ChatManager {
         <div class="chat-messages-list" id="chat-messages-list"></div>
         <div class="chat-suggestions-box" id="chat-suggestions-box" style="display: none;"></div>
         <div class="chat-input-wrapper" id="chat-input-wrapper">
-          <input type="text" id="chat-input" class="chat-input" placeholder="Message... (/ pour les commandes)" maxlength="200" autocomplete="off" />
+          <input type="text" id="chat-input" class="chat-input" placeholder="${inputPlaceholder}" maxlength="200" autocomplete="off" />
           <button id="chat-send-btn" class="chat-send-btn" title="Envoyer">ENVOYER</button>
         </div>
       </div>
@@ -259,7 +263,8 @@ export class ChatManager {
     const text = this.inputEl.value.trim();
     if (!text) return;
 
-    if (text.toLowerCase() === '/clear' || text.toLowerCase() === '/cls' || text.toLowerCase() === '/clean') {
+    if (this.options.commandsEnabled !== false &&
+      (text.toLowerCase() === '/clear' || text.toLowerCase() === '/cls' || text.toLowerCase() === '/clean')) {
       this.clearMessages();
       this.inputEl.value = '';
       this.hideSuggestions();
@@ -283,6 +288,11 @@ export class ChatManager {
         this.renderSuggestions();
         return;
       }
+      this.hideSuggestions();
+      return;
+    }
+
+    if (this.options.commandsEnabled === false) {
       this.hideSuggestions();
       return;
     }
@@ -383,6 +393,7 @@ export class ChatManager {
   private updateUnreadBadge(): void {
     if (!this.unreadBadge) return;
     this.unreadBadge.style.display = this.unreadCount > 0 ? 'block' : 'none';
+    this.unreadBadge.textContent = this.unreadCount > 9 ? '9+' : String(this.unreadCount);
   }
 
   private renderMessages(): void {
