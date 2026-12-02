@@ -1,6 +1,7 @@
 import type {
   AchievementsOverviewResponse,
-  ClaimAchievementResponse
+  ClaimAchievementResponse,
+  VisitAchievementsReportResponse
 } from '@prop-hunt/shared';
 import { API_ORIGIN, getToken } from './authService';
 
@@ -45,5 +46,13 @@ export async function fetchAchievementsOverview(): Promise<AchievementsOverviewR
 export async function claimAchievementReward(achievementId: number): Promise<ClaimAchievementResponse> {
   return authFetch<ClaimAchievementResponse>(`/api/achievements/${achievementId}/claim`, {
     method: 'POST'
+  });
+}
+
+/** Envoie les succès de la visite libre débloqués localement (identifiants de freeplayContent.json) */
+export async function reportVisitAchievements(ids: string[]): Promise<VisitAchievementsReportResponse> {
+  return authFetch<VisitAchievementsReportResponse>('/api/achievements/visit', {
+    method: 'POST',
+    body: JSON.stringify({ ids })
   });
 }

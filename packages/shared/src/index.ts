@@ -858,7 +858,38 @@ export interface HunterEmotePayload {
 // SUCCÈS (ACHIEVEMENTS)
 // =========================================================================
 
-export type AchievementCategory = 'all' | 'general' | 'hunter' | 'prop' | 'fun';
+export type AchievementCategory = 'all' | 'general' | 'hunter' | 'prop' | 'fun' | 'visit';
+
+/**
+ * Succès de la visite libre (JPO) : nom interne en base = VISIT_ACHIEVEMENT_PREFIX + identifiant
+ * du succès dans freeplayContent.json (ex. "visit_futur_bde"). Ils sont débloqués par le client
+ * (la visite se joue hors ligne) puis envoyés au serveur quand le joueur est connecté.
+ */
+export const VISIT_ACHIEVEMENT_PREFIX = 'visit_';
+
+/** Progression de la visite libre sauvegardée sur le compte du joueur */
+export interface VisitProgress {
+  version: 1;
+  /** Flags des dialogues (quêtes, objets ramassés, PNJ rencontrés) */
+  flags: Record<string, boolean | number | string>;
+  /** Lieux de la visite déjà découverts */
+  visited: string[];
+}
+
+export interface VisitProgressResponse {
+  success: boolean;
+  progress: VisitProgress | null;
+}
+
+export interface VisitAchievementsReport {
+  ids: string[];
+}
+
+export interface VisitAchievementsReportResponse {
+  success: boolean;
+  /** Succès débloqués par cet envoi (les autres l'étaient déjà ou sont inconnus) */
+  newlyUnlocked: string[];
+}
 
 export interface AchievementItem {
   id: number;

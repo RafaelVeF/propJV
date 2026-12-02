@@ -438,6 +438,14 @@ export interface DecorRoom {
   polygon?: { x: number; y: number }[];
   /** Zone elliptique (outil Ellipse de Tiled) */
   ellipse?: boolean;
+  /**
+   * Variante imposée pour cette salle (propriétés entières de la salle dans le calque "Salles") :
+   * - "variante_partie" : toujours cette variante en partie, au lieu du tirage au hasard ;
+   * - "variante_visite" : toujours cette variante pendant la visite libre.
+   * La variante imposée est utilisée même si elle est vide dans cette salle (salle sans mobilier).
+   */
+  gameVariant?: number;
+  tourVariant?: number;
 }
 
 /** Résultat de la lecture de la carte */
@@ -511,7 +519,25 @@ function findRoom(rooms: DecorRoom[], x: number, y: number): string {
  * Les points d'un polygone sont relatifs à l'objet et tournent avec lui. Les formes vides
  * (un clic sans glisser dans Tiled, quelques pixels) sont ignorées.
  */
+/** Numéro de variante (1, 2, …) lu dans une propriété de salle, ou undefined s'il est absent ou invalide */
+function variantProperty(properties: TiledProperty[] | undefined, name: string): number | undefined {
+  const raw = getProperty(properties, name);
+  if (raw === undefined || raw === null || raw === '') return undefined;
+  const value = Number(raw);
+  return Number.isInteger(value) && value >= 1 ? value : undefined;
+}
+
 function toRoom(obj: TiledObject, index: number, offsetX = 0, offsetY = 0): DecorRoom | null {
+  const room = toRoomShape(obj, index, offsetX, offsetY);
+  if (!room) return null;
+  const gameVariant = variantProperty(obj.properties, 'variante_partie');
+  const tourVariant = variantProperty(obj.properties, 'variante_visite');
+  if (gameVariant !== undefined) room.gameVariant = gameVariant;
+  if (tourVariant !== undefined) room.tourVariant = tourVariant;
+  return room;
+}
+
+function toRoomShape(obj: TiledObject, index: number, offsetX = 0, offsetY = 0): DecorRoom | null {
   const name = obj.name?.trim() || `salle_${index + 1}`;
   const angle = ((obj.rotation ?? 0) * Math.PI) / 180;
   const cos = Math.cos(angle);
@@ -623,12 +649,41 @@ export function parseDecorLayout(map: TiledMapLike, baseDir: string = MAP_ASSETS
  */
 export function pickRoomVariants(layout: DecorLayout, random: () => number): Record<string, number> {
   const roomVariants: Record<string, number> = {};
+  const forced = forcedVariants(layout, 'game');
   const roomNames = [...layout.variantsByRoom.keys()].sort((a, b) => a.localeCompare(b));
   for (const roomName of roomNames) {
+    // Variante imposée ("variante_partie") : pas de tirage, et le générateur n'est pas consommé
+    // pour que les autres salles gardent le même tirage qu'avant
+    if (forced.has(roomName)) continue;
     const candidates = [...layout.variantsByRoom.get(roomName)!.keys()].sort((a, b) => a - b);
     if (candidates.length === 0) continue;
     roomVariants[roomName] = candidates[Math.min(candidates.length - 1, Math.floor(random() * candidates.length))];
   }
+  for (const [roomName, variant] of forced) roomVariants[roomName] = variant;
+  return roomVariants;
+}
+
+/** Salles dont la variante est imposée, en partie ('game') ou pendant la visite ('tour') */
+function forcedVariants(layout: DecorLayout, mode: 'game' | 'tour'): Map<string, number> {
+  const forced = new Map<string, number>();
+  for (const room of layout.rooms) {
+    const variant = mode === 'game' ? room.gameVariant : room.tourVariant;
+    if (variant !== undefined) forced.set(room.name, variant);
+  }
+  return forced;
+}
+
+/**
+ * Variantes de la visite libre : pas de hasard, chaque salle prend sa plus petite variante non vide
+ * (en pratique Objets_V1), sauf les salles qui imposent la leur avec "variante_visite".
+ */
+export function pickTourRoomVariants(layout: DecorLayout): Record<string, number> {
+  const roomVariants: Record<string, number> = {};
+  for (const [roomName, variants] of layout.variantsByRoom) {
+    const first = [...variants.keys()].sort((a, b) => a - b)[0];
+    if (first !== undefined) roomVariants[roomName] = first;
+  }
+  for (const [roomName, variant] of forcedVariants(layout, 'tour')) roomVariants[roomName] = variant;
   return roomVariants;
 }
 

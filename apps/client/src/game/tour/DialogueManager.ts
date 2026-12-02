@@ -18,6 +18,25 @@ export interface DialogueManagerCallbacks {
     onFlagsChanged?: (flags: Readonly<FlagMap>) => void;
 }
 
+/** Flag mis à vrai la première fois qu'on interagit avec une entité */
+export function talkedFlag(entityId: string): string {
+    return `talked:${entityId}`;
+}
+
+/** Même règle que les dialogues : un booléen attendu compare la "vérité" du flag, sinon égalité stricte */
+export function flagsMatch(flags: Readonly<FlagMap>, conditions?: FlagMap): boolean {
+    if (!conditions) return true;
+    for (const [key, expected] of Object.entries(conditions)) {
+        const actual = flags[key];
+        if (typeof expected === 'boolean') {
+            if (Boolean(actual) !== expected) return false;
+        } else if (actual !== expected) {
+            return false;
+        }
+    }
+    return true;
+}
+
 export class DialogueManager {
     private readonly flags: FlagMap = {};
     private activeDialogueId: string | null = null;
@@ -50,17 +69,15 @@ export class DialogueManager {
         }
     }
 
+    /** Remplace tous les flags (progression rechargée depuis le compte, ou remise à zéro) */
+    public replaceFlags(next: FlagMap): void {
+        for (const key of Object.keys(this.flags)) delete this.flags[key];
+        Object.assign(this.flags, next);
+        this.callbacks.onFlagsChanged?.(this.flags);
+    }
+
     public matchesConditions(conditions?: FlagMap): boolean {
-        if (!conditions) return true;
-        for (const [key, expected] of Object.entries(conditions)) {
-            const actual = this.flags[key];
-            if (typeof expected === 'boolean') {
-                if (Boolean(actual) !== expected) return false;
-            } else if (actual !== expected) {
-                return false;
-            }
-        }
-        return true;
+        return flagsMatch(this.flags, conditions);
     }
 
     public startIntroIfConfigured(): boolean {
@@ -70,7 +87,8 @@ export class DialogueManager {
     }
 
     public interactWithEntity(entity: FreeplayEntityDefinition): boolean {
-        this.setFlags(entity.onInteractSetFlags);
+        // "talked:<id>" : on a interagi au moins une fois avec cette entité (sert au suivi des quêtes)
+        this.setFlags({ [talkedFlag(entity.id)]: true, ...entity.onInteractSetFlags });
 
         let chosenDialogueId = entity.defaultDialogue;
         if (entity.conditionalDialogues) {

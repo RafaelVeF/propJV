@@ -8,6 +8,7 @@ import achievementsRoutes from './routes/achievements.js';
 import internalRoutes from './routes/internal.js';
 import statsRoutes from './routes/stats.js';
 import serversRoutes from './routes/servers.js';
+import visitRoutes from './routes/visit.js';
 import { pool } from './db.js';
 import { initMongo } from './mongo.js';
 
@@ -34,6 +35,9 @@ app.use('/api/friends', friendsRoutes);
 // Activation des routes de gestion des succès (/achievements et /api/achievements)
 app.use('/achievements', achievementsRoutes);
 app.use('/api/achievements', achievementsRoutes);
+
+// Progression de la visite libre (JPO) sur le compte du joueur
+app.use('/api/visit', visitRoutes);
 
 // Routes internes sécurisées (game-server -> api-master)
 app.use('/api/internal', internalRoutes);

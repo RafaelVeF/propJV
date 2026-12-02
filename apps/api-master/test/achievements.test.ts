@@ -119,3 +119,49 @@ describe('Achievements Logic Tests', () => {
     assert.equal(res.percent, 0);
   });
 });
+
+describe('Succès de la visite libre (JPO)', () => {
+  it('valide les identifiants envoyés par le client', async () => {
+    const { parseVisitAchievementIds, isVisitAchievement, MAX_VISIT_IDS_PER_REPORT } = await import('../src/services/achievementsLogic.js');
+    assert.deepEqual(parseVisitAchievementIds({ ids: ['futur_bde', 'futur_bde', 'explorateur'] }), ['visit_futur_bde', 'visit_explorateur']);
+    assert.deepEqual(parseVisitAchievementIds({ ids: ['ach_rich"; DROP', 'A_MAJ', 42, ''] }), []);
+    assert.deepEqual(parseVisitAchievementIds(null), []);
+    assert.equal(parseVisitAchievementIds({ ids: Array.from({ length: 50 }, (_, i) => `s${i}`) }).length, MAX_VISIT_IDS_PER_REPORT);
+    assert.equal(isVisitAchievement('visit_diplome'), true);
+    assert.equal(isVisitAchievement('ach_rich'), false);
+  });
+
+  it('chaque succès de freeplayContent.json a sa catégorie Visite côté serveur', async () => {
+    const fs = await import('node:fs');
+    const path = await import('node:path');
+    const { fileURLToPath } = await import('node:url');
+    const dir = path.dirname(fileURLToPath(import.meta.url));
+    const content = JSON.parse(fs.readFileSync(path.resolve(dir, '../../client/src/data/freeplayContent.json'), 'utf8'));
+    const seed = fs.readFileSync(path.resolve(dir, '../../../database/sql/seed.sql'), 'utf8');
+    for (const a of content.achievements as Array<{ id: string }>) {
+      const name = `visit_${a.id}`;
+      assert.equal(ACHIEVEMENTS_METADATA[name]?.category, 'visit', `métadonnées de ${name}`);
+      assert.ok(seed.includes(`('${name}',`), `${name} dans seed.sql`);
+    }
+  });
+});
+
+describe('Progression de la visite libre (JPO)', () => {
+  it('nettoie la progression envoyée par le client', async () => {
+    const { sanitizeVisitProgress, parseStoredVisitProgress, MAX_VISITED_POINTS } = await import('../src/services/visitProgressLogic.js');
+    const ok = sanitizeVisitProgress({
+      flags: { has_papier: true, lang_choice: 'java', 'talked:pnj_jury': true, 'bad key!': true, objet: { a: 1 }, long: 'x'.repeat(100), nb: 3 },
+      visited: ['secretariat', 'secretariat', 42, 'tp_rooms']
+    });
+    assert.deepEqual(ok, {
+      version: 1,
+      flags: { has_papier: true, lang_choice: 'java', 'talked:pnj_jury': true, nb: 3 },
+      visited: ['secretariat', 'tp_rooms']
+    });
+    assert.equal(sanitizeVisitProgress(null), null);
+    assert.equal(sanitizeVisitProgress({ flags: [], visited: [] }), null);
+    assert.equal(sanitizeVisitProgress({ flags: {}, visited: Array.from({ length: 300 }, (_, i) => `p${i}`) })?.visited.length, MAX_VISITED_POINTS);
+    assert.deepEqual(parseStoredVisitProgress('{"flags":{"a":true},"visited":[]}'), { version: 1, flags: { a: true }, visited: [] });
+    assert.equal(parseStoredVisitProgress('pas du json'), null);
+  });
+});

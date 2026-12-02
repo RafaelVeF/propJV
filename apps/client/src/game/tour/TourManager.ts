@@ -101,6 +101,22 @@ export class TourManager {
     }
   }
 
+  /** Lieux déjà découverts (progression rechargée) : pas de nouvelle annonce ni de bilan automatique */
+  public restoreVisited(ids: readonly string[]): void {
+    this.visitedIds.clear();
+    for (const id of ids) {
+      if (this.pointsById.has(id)) this.visitedIds.add(id);
+    }
+    this.activePointId = null;
+    this.cachedSnapshot = this.buildSnapshot();
+    this.completionEmitted = this.cachedSnapshot.isCompleted;
+    this.emitProgressChanged();
+  }
+
+  public getVisitedIds(): string[] {
+    return [...this.visitedIds];
+  }
+
   public reset(): void {
     this.visitedIds.clear();
     this.activePointId = null;

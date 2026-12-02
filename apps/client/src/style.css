@@ -9524,3 +9524,405 @@ kbd.keycap.keycap-wide {
   border-color: #38bdf8;
   transform: translateX(4px);
 }
+
+/* ===== Journal de visite : quêtes, collection, succès (touche J) ===== */
+#view-tour .tour-journal-btn {
+  position: absolute;
+  top: 76px;
+  left: 16px;
+  z-index: 20;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px 7px 11px;
+  border-radius: 12px;
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  background: rgba(11, 17, 32, 0.86);
+  backdrop-filter: blur(8px);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.44);
+  color: #e2e8f0;
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+#view-tour .tour-journal-btn:hover {
+  border-color: rgba(56, 189, 248, 0.6);
+  background: rgba(15, 23, 42, 0.95);
+}
+
+#view-tour .tour-journal-btn svg {
+  color: #7dd3fc;
+}
+
+#view-tour .tour-journal-btn-count {
+  min-width: 20px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(56, 189, 248, 0.18);
+  border: 1px solid rgba(56, 189, 248, 0.5);
+  color: #bae6fd;
+  font-size: 0.7rem;
+  font-weight: 800;
+  text-align: center;
+}
+
+#view-tour .tour-journal-btn-key {
+  padding: 1px 6px;
+  border-radius: 5px;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  background: rgba(30, 41, 59, 0.9);
+  color: #94a3b8;
+  font-size: 0.66rem;
+  font-family: inherit;
+}
+
+@keyframes tourJournalNews {
+  0%, 100% { box-shadow: 0 8px 24px rgba(0, 0, 0, 0.44), 0 0 0 0 rgba(251, 191, 36, 0.55); }
+  50% { box-shadow: 0 8px 24px rgba(0, 0, 0, 0.44), 0 0 0 6px rgba(251, 191, 36, 0); }
+}
+
+#view-tour .tour-journal-btn.has-news {
+  border-color: rgba(251, 191, 36, 0.7);
+  animation: tourJournalNews 1.6s ease-in-out infinite;
+}
+
+#view-tour .tour-journal-card {
+  --tour-accent: #fbbf24;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: 620px;
+  max-height: 88vh;
+  padding: 20px 24px 16px;
+  border-radius: 16px;
+  background: rgba(11, 17, 32, 0.97);
+  border: 1px solid rgba(251, 191, 36, 0.38);
+  box-shadow: 0 24px 56px rgba(0, 0, 0, 0.74);
+}
+
+#view-tour .tour-modal-backdrop.is-open .tour-journal-card {
+  animation: tourModalIn 150ms ease-out both;
+}
+
+#view-tour .tour-journal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+
+#view-tour .tour-journal-title {
+  margin: 0;
+  font-size: 1.2rem;
+  font-weight: 800;
+  color: #f8fafc;
+}
+
+#view-tour .tour-journal-body {
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+#view-tour .tour-journal-section {
+  margin-top: 14px;
+}
+
+#view-tour .tour-journal-section-title {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 0 0 8px;
+  font-size: 0.76rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #fde68a;
+}
+
+#view-tour .tour-journal-section-title span:last-child {
+  color: #94a3b8;
+  letter-spacing: 0.02em;
+}
+
+#view-tour .tour-journal-empty,
+#view-tour .tour-journal-hint {
+  margin: 0 0 8px;
+  color: #94a3b8;
+  font-size: 0.8rem;
+}
+
+#view-tour .tour-journal-quests {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+#view-tour .tour-journal-quest {
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(30, 41, 59, 0.55);
+  border: 1px solid rgba(56, 189, 248, 0.3);
+}
+
+#view-tour .tour-journal-quest.is-secret {
+  border-color: rgba(192, 132, 252, 0.45);
+}
+
+#view-tour .tour-journal-quest.is-complete {
+  border-color: rgba(74, 222, 128, 0.35);
+  opacity: 0.72;
+}
+
+#view-tour .tour-journal-quest-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  color: #f1f5f9;
+  font-size: 0.88rem;
+}
+
+#view-tour .tour-journal-quest-tag {
+  flex: none;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(56, 189, 248, 0.14);
+  color: #7dd3fc;
+  font-size: 0.66rem;
+  font-weight: 800;
+}
+
+#view-tour .tour-journal-quest.is-secret .tour-journal-quest-tag {
+  background: rgba(192, 132, 252, 0.16);
+  color: #d8b4fe;
+}
+
+#view-tour .tour-journal-quest.is-complete .tour-journal-quest-tag {
+  background: rgba(34, 197, 94, 0.16);
+  color: #86efac;
+}
+
+#view-tour .tour-journal-quest-summary {
+  margin: 4px 0 6px;
+  color: #94a3b8;
+  font-size: 0.78rem;
+}
+
+#view-tour .tour-journal-steps {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+#view-tour .tour-journal-steps li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #e2e8f0;
+  font-size: 0.8rem;
+}
+
+#view-tour .tour-journal-steps li.is-done {
+  color: #86efac;
+  text-decoration: line-through;
+  text-decoration-color: rgba(134, 239, 172, 0.5);
+}
+
+#view-tour .tour-journal-check {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 15px;
+  height: 15px;
+  flex: none;
+  border-radius: 4px;
+  border: 1px solid rgba(148, 163, 184, 0.5);
+  font-size: 0.66rem;
+  font-weight: 800;
+}
+
+#view-tour .tour-journal-steps li.is-done .tour-journal-check {
+  border-color: #4ade80;
+  background: rgba(34, 197, 94, 0.2);
+}
+
+#view-tour .tour-journal-step-progress {
+  margin-left: auto;
+  color: #7dd3fc;
+  font-weight: 800;
+  text-decoration: none;
+}
+
+#view-tour .tour-journal-collection {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 6px;
+}
+
+#view-tour .tour-journal-duck {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 8px 2px 6px;
+  border-radius: 10px;
+  background: rgba(30, 41, 59, 0.5);
+  border: 1px dashed rgba(148, 163, 184, 0.3);
+  color: #64748b;
+  font-size: 0.62rem;
+  text-align: center;
+}
+
+#view-tour .tour-journal-duck.is-found {
+  border-style: solid;
+  border-color: rgba(251, 191, 36, 0.45);
+  color: #fde68a;
+}
+
+#view-tour .tour-journal-duck small {
+  line-height: 1.15;
+}
+
+#view-tour .tour-journal-duck-img {
+  width: 32px;
+  height: 32px;
+  image-rendering: pixelated;
+}
+
+#view-tour .tour-journal-duck-unknown {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  font-size: 1rem;
+  font-weight: 800;
+}
+
+#view-tour .tour-journal-duck-icon {
+  position: relative;
+  width: 26px;
+  height: 26px;
+}
+
+#view-tour .tour-journal-duck-icon::before {
+  content: '';
+  position: absolute;
+  left: 2px;
+  bottom: 3px;
+  width: 19px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--duck);
+  box-shadow: inset -3px -2px 0 rgba(0, 0, 0, 0.18);
+}
+
+#view-tour .tour-journal-duck-icon::after {
+  content: '';
+  position: absolute;
+  left: 13px;
+  top: 3px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--duck);
+  box-shadow: 4px 2px 0 -2px #f59e0b, inset -2px -1px 0 rgba(0, 0, 0, 0.18);
+}
+
+#view-tour .tour-journal-achievements {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+#view-tour .tour-journal-achievement {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: rgba(30, 41, 59, 0.45);
+  border: 1px solid rgba(148, 163, 184, 0.18);
+  color: #64748b;
+}
+
+#view-tour .tour-journal-achievement.is-unlocked {
+  border-color: rgba(251, 191, 36, 0.45);
+  background: rgba(251, 191, 36, 0.08);
+  color: #fde68a;
+}
+
+#view-tour .tour-journal-trophy {
+  flex: none;
+  width: 22px;
+  font-size: 1.05rem;
+  text-align: center;
+}
+
+#view-tour .tour-journal-achievement-text {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+#view-tour .tour-journal-achievement-text strong {
+  font-size: 0.8rem;
+  color: inherit;
+}
+
+#view-tour .tour-journal-achievement.is-unlocked .tour-journal-achievement-text strong {
+  color: #fef3c7;
+}
+
+#view-tour .tour-journal-achievement-text small {
+  font-size: 0.7rem;
+  color: #94a3b8;
+}
+
+/* Toasts : en haut de l'écran (la boîte de dialogue occupe le bas), couleur selon le type */
+#view-tour .tour-discovery-toast {
+  top: 18px;
+  bottom: auto;
+  transform: translate(-50%, -10px);
+}
+
+#view-tour .tour-discovery-toast[data-tone="quest"] {
+  background: rgba(8, 22, 38, 0.94);
+  border-color: rgba(56, 189, 248, 0.6);
+  color: #e0f2fe;
+}
+
+#view-tour .tour-discovery-toast[data-tone="achievement"] {
+  background: rgba(38, 28, 6, 0.95);
+  border-color: rgba(251, 191, 36, 0.75);
+  color: #fef3c7;
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.55), 0 0 22px rgba(251, 191, 36, 0.25);
+}
+
+@media (max-width: 720px) {
+  #view-tour .tour-journal-collection {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  #view-tour .tour-journal-achievements {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Plan : PNJ à quêtes et musée */
+#view-tour .dot-quest {
+  background: #fbbf24;
+  box-shadow: 0 0 0 2px rgba(9, 13, 24, 0.9), 0 0 0 3px #fbbf24;
+}
+
+#view-tour .dot-museum {
+  background: #f59e0b;
+  border-radius: 3px;
+}

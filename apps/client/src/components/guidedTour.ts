@@ -3,6 +3,7 @@ import {
   HUNTER_HITBOX_RADIUS,
   getDecorColliders,
   getDecorObjects,
+  pickTourRoomVariants,
   type DecorLayout,
   type DecorObject,
   type Rectangle
@@ -44,6 +45,137 @@ import { DialogueBox } from '../game/tour/DialogueBox';
 import { DialogueManager } from '../game/tour/DialogueManager';
 import { FreeplayEntity } from '../game/tour/FreeplayEntity';
 import type { FreeplayDataset } from '../game/tour/freeplayTypes';
+import { DuckMuseum } from '../game/tour/DuckMuseum';
+import { AVATAR_FLAG, drawDuckAvatar } from '../game/tour/duckAvatar';
+import { QuestJournal } from '../game/tour/questJournal';
+import {
+  QuestTracker,
+  createLocalAchievementStore,
+  type TrackerEvent,
+  type TrackerSnapshot
+} from '../game/tour/QuestTracker';
+import { syncVisitAchievements } from '../services/visitAchievementsSync';
+import {
+  isVisitProgressSaved,
+  loadVisitProgress,
+  resetVisitProgress,
+  saveVisitProgress
+} from '../services/visitProgressService';
+import type { VisitProgress } from '@prop-hunt/shared';
+
+/** Flag posé par le PNJ du bureau 7 : la progression est remise à zéro à la fin du dialogue */
+const RESET_PROGRESS_FLAG = 'reset_requested';
+/** Délai avant l'envoi d'une sauvegarde (regroupe les changements rapprochés) */
+const SAVE_DELAY_MS = 1200;
+
+/** Point d'intérêt "quête" ou "musée" sur la minimap et le plan */
+interface QuestMapMarker {
+  id: string;
+  kind: 'quest' | 'museum';
+  /** unknown : PNJ pas encore rencontré (« ? ») ; active : quête en cours (« ! ») ; done : terminée */
+  state: 'unknown' | 'active' | 'done';
+  x: number;
+  y: number;
+  title: string;
+  subtitle: string;
+}
+
+const QUEST_MARKER_COLORS: Record<QuestMapMarker['state'], string> = {
+  unknown: '#fbbf24',
+  active: '#38bdf8',
+  done: '#4ade80'
+};
+
+const QUEST_MARKER_GLYPHS: Record<QuestMapMarker['state'], string> = {
+  unknown: '?',
+  active: '!',
+  done: '✓'
+};
+
+/**
+ * Points des PNJ à quêtes (« ? » tant qu'on ne leur a pas parlé, puis leur nom et l'étape en cours)
+ * et du musée des canards. Les quêtes cachées n'apparaissent qu'une fois découvertes.
+ */
+function buildQuestMarkers(snapshot: TrackerSnapshot, museumCenter: { x: number; y: number } | null): QuestMapMarker[] {
+  const markers: QuestMapMarker[] = [];
+  const entities = new Map(FREEPLAY_DATA.entities.map((e) => [e.id, e]));
+  for (const q of snapshot.quests) {
+    if (q.def.hidden && !q.started) continue;
+    const giverId = Array.isArray(q.def.giver) ? q.def.giver[0] : q.def.giver;
+    const giver = giverId ? entities.get(giverId) : undefined;
+    if (!giver) continue;
+    const state: QuestMapMarker['state'] = !q.started ? 'unknown' : q.completed ? 'done' : 'active';
+    const next = q.steps.find((step) => !step.done);
+    const progress = next?.progress ? ` (${next.progress.have} / ${next.progress.total})` : '';
+    markers.push({
+      id: `quest:${q.def.id}`,
+      kind: 'quest',
+      state,
+      x: giver.position.x,
+      y: giver.position.y,
+      title: state === 'unknown' ? "Quelqu'un a besoin d'aide ?" : `${giver.name} — ${q.def.title}`,
+      subtitle:
+        state === 'unknown'
+          ? 'Va lui parler pour découvrir sa quête'
+          : state === 'done'
+            ? 'Quête terminée ✓'
+            : `À faire : ${next?.label ?? ''}${progress}`
+    });
+  }
+  if (museumCenter && FREEPLAY_DATA.collection) {
+    const found = snapshot.collection.filter((c) => c.found).length;
+    const total = snapshot.collection.length;
+    markers.push({
+      id: 'museum',
+      kind: 'museum',
+      state: found === total ? 'done' : 'active',
+      x: museumCenter.x,
+      y: museumCenter.y,
+      title: 'Musée du Canard',
+      subtitle: `Canards exposés : ${found} / ${total}`
+    });
+  }
+  return markers;
+}
+
+function drawQuestMarker(
+  ctx: CanvasRenderingContext2D,
+  marker: QuestMapMarker,
+  x: number,
+  y: number,
+  radius: number,
+  highlighted: boolean,
+  museumIcon: HTMLImageElement | null
+): void {
+  const color = marker.kind === 'museum' ? '#fbbf24' : QUEST_MARKER_COLORS[marker.state];
+  if (highlighted) {
+    ctx.beginPath();
+    ctx.arc(x, y, radius + 4, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(251, 191, 36, 0.24)';
+    ctx.fill();
+  }
+  ctx.beginPath();
+  ctx.arc(x, y, radius, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(9, 13, 24, 0.94)';
+  ctx.fill();
+  ctx.lineWidth = highlighted ? 2.4 : radius > 6 ? 2 : 1.4;
+  ctx.strokeStyle = color;
+  ctx.stroke();
+
+  if (marker.kind === 'museum' && museumIcon?.complete && museumIcon.naturalWidth > 0) {
+    const size = radius * 1.7;
+    ctx.save();
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(museumIcon, x - size / 2, y - size / 2, size, size);
+    ctx.restore();
+    return;
+  }
+  ctx.font = `800 ${Math.max(7, Math.round(radius * 1.05))}px Outfit, sans-serif`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = color;
+  ctx.fillText(marker.kind === 'museum' ? '★' : QUEST_MARKER_GLYPHS[marker.state], x, y + 0.5);
+}
 import { switchView } from './viewManager';
 
 const FREEPLAY_DATA = freeplayDatasetJson as FreeplayDataset;
@@ -146,6 +278,7 @@ function mountTourSession(
     (spot, idx) => new PhotoSpotMarker(spot, idx)
   );
   let nearestPhotoSpotInRange: PhotoSpotMarker | null = null;
+  let questMarkers: QuestMapMarker[] = [];
 
   /**
    * Instancie un InfoPoint interactif pour le marqueur principal ET chaque extraMarker
@@ -203,10 +336,118 @@ function mountTourSession(
     }
   });
 
+  // Suivi des quêtes, de la collection et des succès (journal, touche J)
+  const questTracker = new QuestTracker(
+    FREEPLAY_DATA.quests ?? [],
+    FREEPLAY_DATA.achievements ?? [],
+    FREEPLAY_DATA.collection,
+    createLocalAchievementStore()
+  );
+  const journal = new QuestJournal(FREEPLAY_DATA.collection, (open) => {
+    if (open) clearMovementKeys();
+  });
+  journal.bind();
+
+  // Salle d'exposition des canards : une statue apparaît sur son socle dès que le canard est ramassé
+  const duckMuseum = new DuckMuseum(FREEPLAY_DATA.collection?.items ?? []);
+  const museumIcon = new Image();
+  museumIcon.src = FREEPLAY_DATA.collection?.items.find((i) => i.material === 'or')?.icon ?? '/assets/interactibles/canard_dore.png';
+  let trackerSnapshot: TrackerSnapshot | null = null;
+  let fullMapHoveredQuestId: string | null = null;
+
+  const describeTrackerEvent = (event: TrackerEvent): { text: string; tone: 'quest' | 'achievement' } => {
+    switch (event.type) {
+      case 'quest_started':
+        return {
+          text: event.quest.hidden ? `Quête cachée découverte : ${event.quest.title}` : `Nouvelle quête : ${event.quest.title}`,
+          tone: 'quest'
+        };
+      case 'quest_step':
+        return { text: `${event.quest.title} · ${event.step.label} ✓`, tone: 'quest' };
+      case 'quest_completed':
+        return { text: `Quête terminée : ${event.quest.title}`, tone: 'quest' };
+      case 'collectible_found':
+        return { text: `${event.item.name} exposé au musée (${event.found} / ${event.total})`, tone: 'quest' };
+      case 'achievement':
+        return { text: `Succès débloqué : ${event.achievement.title}`, tone: 'achievement' };
+    }
+  };
+
+  // --- Sauvegarde de la progression sur le compte du joueur (joueur connecté uniquement)
+  /** Vrai une fois la progression du compte chargée : avant, on n'enregistre rien (pas d'écrasement) */
+  let progressReady = false;
+  /** Rechargement ou remise à zéro en cours : pas d'annonces ni de sauvegarde intermédiaire */
+  let restoring = false;
+  let sessionClosed = false;
+  let saveTimer: number | null = null;
+
+  const collectProgress = (): VisitProgress => {
+    const flags: VisitProgress['flags'] = {};
+    for (const [key, value] of Object.entries(dialogueManager.getFlags())) {
+      if (key !== RESET_PROGRESS_FLAG) flags[key] = value;
+    }
+    return { version: 1, flags, visited: manager.getVisitedIds() };
+  };
+
+  const scheduleSave = () => {
+    if (!progressReady || restoring || sessionClosed) return;
+    if (saveTimer !== null) window.clearTimeout(saveTimer);
+    saveTimer = window.setTimeout(() => {
+      saveTimer = null;
+      saveVisitProgress(collectProgress()).catch((err: Error) =>
+        console.warn('[TOUR] Sauvegarde de la progression impossible :', err.message)
+      );
+    }, SAVE_DELAY_MS);
+  };
+
+  /** Envoie tout de suite une sauvegarde en attente (sortie de la visite) */
+  const flushSave = () => {
+    if (saveTimer === null) return;
+    window.clearTimeout(saveTimer);
+    saveTimer = null;
+    saveVisitProgress(collectProgress(), true).catch(() => undefined);
+  };
+
+  /** PNJ du bureau 7 : quêtes, objets, canards et lieux repartent de zéro (les succès restent) */
+  const performProgressReset = () => {
+    if (saveTimer !== null) {
+      window.clearTimeout(saveTimer);
+      saveTimer = null;
+    }
+    restoring = true;
+    dialogueManager.replaceFlags({});
+    manager.reset();
+    restoring = false;
+    refreshTracker();
+    hud.showToast('Progression de la visite remise à zéro', 'quest');
+    if (isVisitProgressSaved()) {
+      resetVisitProgress().catch((err: Error) =>
+        console.warn('[TOUR] Remise à zéro sur le compte impossible :', err.message)
+      );
+    }
+  };
+
+  /** Recalcule quêtes et succès après chaque changement (flags, lieux découverts) */
+  const refreshTracker = () => {
+    const { snapshot, events } = questTracker.update(dialogueManager.getFlags(), { silent: restoring });
+    trackerSnapshot = snapshot;
+    journal.sync(snapshot);
+    // Succès débloqués : envoyés au compte du joueur s'il est connecté (menu Succès, catégorie Visite)
+    if (events.some((e) => e.type === 'achievement')) void syncVisitAchievements();
+    for (const event of events) {
+      const { text, tone } = describeTrackerEvent(event);
+      hud.showToast(text, tone);
+    }
+    if (events.length > 0) journal.flagNews();
+  };
+
   const manager = new TourManager(initialResolved, {
     onProgressChanged: (snapshot) => {
       syncMarkersWithSnapshot(snapshot);
       hud.syncProgress(manager.getPoints(), snapshot);
+      questTracker.setTourComplete(snapshot.isCompleted);
+      refreshTracker();
+      scheduleSave();
     },
     onPointOpened: (point, snapshot, isFirstVisit, markerOverride) => {
       clearMovementKeys();
@@ -216,6 +457,8 @@ function mountTourSession(
       if (isFirstVisit) {
         hud.showDiscoveryToast(point, snapshot);
       }
+      questTracker.setTourComplete(snapshot.isCompleted);
+      refreshTracker();
     },
     onPointClosed: (snapshot) => {
       hud.hidePointModal();
@@ -250,10 +493,40 @@ function mountTourSession(
     onStateChanged: (state) => {
       if (state) clearMovementKeys();
       dialogueBox.render(state);
+      // Fin du dialogue de remise à zéro (bureau 7) : on applique une fois la fenêtre fermée
+      if (!state && dialogueManager.getFlags()[RESET_PROGRESS_FLAG]) performProgressReset();
+    },
+    onFlagsChanged: () => {
+      refreshTracker();
+      scheduleSave();
     }
   });
 
   dialogueBox.bind();
+  refreshTracker();
+  void syncVisitAchievements();
+
+  // Reprise de la progression enregistrée sur le compte. Ce qui a été fait pendant le chargement
+  // (quelques secondes au plus) est fusionné avec la sauvegarde plutôt qu'écrasé.
+  if (isVisitProgressSaved()) {
+    loadVisitProgress()
+      .then((saved) => {
+        if (sessionClosed) return;
+        if (saved && (Object.keys(saved.flags).length > 0 || saved.visited.length > 0)) {
+          restoring = true;
+          dialogueManager.replaceFlags({ ...saved.flags, ...dialogueManager.getFlags() });
+          manager.restoreVisited([...new Set([...saved.visited, ...manager.getVisitedIds()])]);
+          restoring = false;
+          refreshTracker();
+          hud.showToast('Progression de la visite reprise', 'quest');
+        }
+        progressReady = true;
+      })
+      .catch((err: Error) => {
+        console.warn('[TOUR] Progression du compte non chargée :', err.message);
+        hud.showToast('Progression non chargée : elle ne sera pas enregistrée pour cette visite', 'quest');
+      });
+  }
   dialogueManager.startIntroIfConfigured();
 
   function clearMovementKeys(): void {
@@ -263,7 +536,7 @@ function mountTourSession(
   }
 
   function isMovementBlocked(): boolean {
-    return hud.isBlockingMovement() || dialogueManager.isOpen();
+    return hud.isBlockingMovement() || dialogueManager.isOpen() || journal.isOpen();
   }
 
   function movePlayerSafely(desiredX: number, desiredY: number): void {
@@ -287,6 +560,10 @@ function mountTourSession(
     if (rawMap && rawMap !== appliedMapRef) {
       appliedMapRef = rawMap;
       wallColliders = extractWallColliders(rawMap);
+      // Emplacements des statues posés dans Tiled (calque "Musee"), s'il existe
+      if (duckMuseum.applyTiledPlacements(rawMap) && decorObjects.length > 0) {
+        decorColliders = [...getDecorColliders(decorObjects), ...duckMuseum.getColliders()];
+      }
       mapSnapshot = null;
 
       const resolvedFromTiled = resolveTourPoints(TOUR_DATA.points, rawMap);
@@ -299,15 +576,12 @@ function mountTourSession(
       appliedLayoutRef = layout;
       preloadPropImages(propImages, layout.catalog.props);
 
-      const fixedRoomVariants: Record<string, number> = {};
-      layout.variantsByRoom.forEach((variants, roomName) => {
-        const firstVariant = [...variants.keys()].sort((a, b) => a - b)[0];
-        if (firstVariant !== undefined) {
-          fixedRoomVariants[roomName] = firstVariant;
-        }
-      });
-      decorObjects = getDecorObjects(layout, fixedRoomVariants);
-      decorColliders = getDecorColliders(decorObjects);
+      // Pas de hasard pendant la visite : plus petite variante de chaque salle, sauf "variante_visite"
+      const fixedRoomVariants = pickTourRoomVariants(layout);
+      // Option : la salle du musée peut être vidée de son mobilier pour laisser place aux socles
+      const museumRoom = FREEPLAY_DATA.collection?.clearRoomDecor ? FREEPLAY_DATA.collection.roomName : undefined;
+      decorObjects = getDecorObjects(layout, fixedRoomVariants).filter((d) => !museumRoom || d.room !== museumRoom);
+      decorColliders = [...getDecorColliders(decorObjects), ...duckMuseum.getColliders()];
 
       if (!initialSpawnApplied) {
         initialSpawnApplied = true;
@@ -357,6 +631,11 @@ function mountTourSession(
     spot: TourPhotoSpot;
     cssX: number;
     cssY: number;
+  } | {
+    kind: 'quest';
+    marker: QuestMapMarker;
+    cssX: number;
+    cssY: number;
   } | null {
     if (!fullMapCanvas) return null;
     const rect = fullMapCanvas.getBoundingClientRect();
@@ -376,6 +655,14 @@ function mountTourSession(
       const py = marker.position.y * mapScaleY;
       if ((cx - px) ** 2 + (cy - py) ** 2 <= 14 ** 2) {
         return { kind: 'photo', spot: marker.spot, cssX, cssY };
+      }
+    }
+
+    for (const marker of questMarkers) {
+      const px = marker.x * mapScaleX;
+      const py = marker.y * mapScaleY;
+      if ((cx - px) ** 2 + (cy - py) ** 2 <= 13 ** 2) {
+        return { kind: 'quest', marker, cssX, cssY };
       }
     }
 
@@ -426,6 +713,7 @@ function mountTourSession(
         fullMapHoveredPointId = null;
         fullMapHoveredExtra = null;
         fullMapHoveredPhotoId = null;
+        fullMapHoveredQuestId = null;
         fullMapCanvas.style.cursor = debugCoordsEnabled ? 'crosshair' : 'default';
         hud.hideFullMapTooltip();
         return;
@@ -435,6 +723,16 @@ function mountTourSession(
       const rect = fullMapCanvas.getBoundingClientRect();
       const clampedX = Math.max(12, Math.min(rect.width - 210, hit.cssX + 14));
       const clampedY = Math.max(12, Math.min(rect.height - 62, hit.cssY - 12));
+
+      if (hit.kind === 'quest') {
+        fullMapHoveredPointId = null;
+        fullMapHoveredExtra = null;
+        fullMapHoveredPhotoId = null;
+        fullMapHoveredQuestId = hit.marker.id;
+        hud.showFullMapTooltip(hit.marker.title, hit.marker.subtitle, clampedX, clampedY);
+        return;
+      }
+      fullMapHoveredQuestId = null;
 
       if (hit.kind === 'photo') {
         fullMapHoveredPointId = null;
@@ -484,6 +782,7 @@ function mountTourSession(
     () => {
       fullMapHoveredPointId = null;
       fullMapHoveredExtra = null;
+      fullMapHoveredQuestId = null;
       hud.hideFullMapTooltip();
     },
     { signal }
@@ -515,6 +814,10 @@ function mountTourSession(
 
       if (e.key === 'Escape') {
         e.preventDefault();
+        if (journal.isOpen()) {
+          journal.setOpen(false);
+          return;
+        }
         if (hud.isLightboxOpen()) {
           hud.closeLightbox();
           return;
@@ -539,6 +842,15 @@ function mountTourSession(
       }
 
       const lower = e.key.toLowerCase();
+
+      if (lower === 'j' && !e.repeat) {
+        if (journal.isOpen() || !hud.isBlockingMovement()) {
+          e.preventDefault();
+          journal.toggle();
+        }
+        return;
+      }
+      if (journal.isOpen()) return;
 
       if (lower === 'm' && !e.repeat) {
         if (!manager.getActivePoint() && !hud.isSummaryOpen() && !hud.isLightboxOpen()) {
@@ -813,6 +1125,7 @@ function mountTourSession(
     }
 
     const snapshot = manager.getSnapshot();
+    questMarkers = trackerSnapshot ? buildQuestMarkers(trackerSnapshot, duckMuseum.getCenter()) : [];
 
     if (canvas && ctx) {
       renderTourWorld(
@@ -831,7 +1144,8 @@ function mountTourSession(
         currentFlags,
         playerPos,
         viewTransform,
-        elapsedSec
+        elapsedSec,
+        duckMuseum
       );
     }
 
@@ -846,7 +1160,9 @@ function mountTourSession(
         playerPos.y,
         infoPoints,
         photoSpotMarkers,
-        snapshot
+        snapshot,
+        questMarkers,
+        museumIcon
       );
     }
 
@@ -864,7 +1180,10 @@ function mountTourSession(
         snapshot,
         fullMapHoveredPointId,
         fullMapHoveredExtra,
-        fullMapHoveredPhotoId
+        fullMapHoveredPhotoId,
+        questMarkers,
+        fullMapHoveredQuestId,
+        museumIcon
       );
     }
 
@@ -884,7 +1203,10 @@ function mountTourSession(
       infoPoints = [];
       photoSpotMarkers.forEach((m) => m.destroy());
       manager.destroy();
+      flushSave();
+      sessionClosed = true;
       hud.destroy();
+      journal.destroy();
       dialogueBox.destroy();
       hunterAnimator.clear();
       musicManager.stop(true);
@@ -908,7 +1230,8 @@ function renderTourWorld(
   flags: Readonly<Record<string, boolean | string | number>>,
   playerPos: { x: number; y: number },
   viewTransform: { camX: number; camY: number; zoom: number },
-  elapsedSec: number
+  elapsedSec: number,
+  duckMuseum: DuckMuseum
 ): void {
   ctx.clearRect(0, 0, canvas.width, canvas.height);
   ctx.save();
@@ -983,21 +1306,37 @@ function renderTourWorld(
     hunterAnim: hunterAnimator.get(LOCAL_VISITOR_ID)
   });
 
-  renderables.sort((a, b) => a.y + a.prop.hitboxRadius - (b.y + b.prop.hitboxRadius));
   applyProximityFade(renderables, playerPos.x, playerPos.y - 16);
 
-  for (const r of renderables) {
-    drawCharacter(ctx, r, propImages, false, hunterSprites);
-  }
-
+  // Tri en profondeur commun : décor, visiteur, PNJ, objets à ramasser et statues du musée.
+  // (Avant, PNJ et objets étaient dessinés après tout le reste et passaient devant le mobilier.)
   const nowMs = Date.now();
+  // Apparence du visiteur choisie auprès du PNJ de la salle TP9 : robot (par défaut) ou canard des props
+  const visitorIsDuck = flags[AVATAR_FLAG] === 'duck';
+  const drawables: Array<{ y: number; draw: () => void }> = renderables.map((r) => ({
+    y: r.y + r.prop.hitboxRadius,
+    draw: () => {
+      if (visitorIsDuck && r.label === 'Visiteur' && drawDuckAvatar(ctx, r.x, r.y, r.prop.hitboxRadius, nowMs)) {
+        return;
+      }
+      drawCharacter(ctx, r, propImages, false, hunterSprites);
+    }
+  }));
   for (const entity of freeplayEntities) {
     if (!entity.isVisible(flags)) continue;
-    entity.drawBody(ctx, hunterSprites, nowMs);
+    const { x, y } = entity.position;
+    if (x < minX || x > maxX || y < minY || y > maxY) continue;
+    drawables.push({ y, draw: () => entity.drawBody(ctx, hunterSprites, nowMs) });
   }
+  for (const item of duckMuseum.getDrawables(ctx, flags, elapsedSec)) {
+    drawables.push(item);
+  }
+  drawables.sort((a, b) => a.y - b.y);
+  for (const d of drawables) d.draw();
 
   map.drawAbove(ctx, playerPos.x, playerPos.y - 16);
 
+  duckMuseum.drawLabels(ctx, flags, playerPos.x, playerPos.y);
   for (const ip of infoPoints) {
     ip.drawFloatingMarker(ctx, elapsedSec, ip === nearestPointInRange);
   }
@@ -1045,7 +1384,9 @@ function renderTourMinimap(
   playerY: number,
   infoPoints: readonly InfoPoint[],
   photoSpotMarkers: readonly PhotoSpotMarker[],
-  progress: TourProgressSnapshot
+  progress: TourProgressSnapshot,
+  questMarkers: readonly QuestMapMarker[],
+  museumIcon: HTMLImageElement | null
 ): void {
   const w = canvas.width;
   const h = canvas.height;
@@ -1092,6 +1433,13 @@ function renderTourMinimap(
     const mx = cx + (marker.position.x - playerX) * scale;
     const my = cy + (marker.position.y - playerY) * scale;
     drawMinimapDot(ctx, cx, cy, radius, mx, my, '#2dd4bf');
+  }
+
+  for (const marker of questMarkers) {
+    const mx = cx + (marker.x - playerX) * scale;
+    const my = cy + (marker.y - playerY) * scale;
+    if ((mx - cx) ** 2 + (my - cy) ** 2 > (radius + 10) ** 2) continue;
+    drawQuestMarker(ctx, marker, mx, my, marker.kind === 'museum' ? 7.5 : 5.5, false, museumIcon);
   }
 
   // Joueur au centre
@@ -1237,7 +1585,10 @@ function renderTourFullMap(
   progress: TourProgressSnapshot,
   hoveredPointId: string | null,
   hoveredExtra: { pointId: string; index: number } | null,
-  hoveredPhotoId: string | null
+  hoveredPhotoId: string | null,
+  questMarkers: readonly QuestMapMarker[],
+  hoveredQuestId: string | null,
+  museumIcon: HTMLImageElement | null
 ): void {
   const w = canvas.width;
   const h = canvas.height;
@@ -1365,6 +1716,13 @@ function renderTourFullMap(
     ctx.translate(px, py);
     drawCameraGlyph(ctx, '#2dd4bf', isHovered ? 0.86 : 0.74);
     ctx.restore();
+  }
+
+  // 2c. PNJ à quêtes (« ? », « ! », ✓) et musée des canards
+  for (const marker of questMarkers) {
+    const highlighted = hoveredQuestId === marker.id;
+    const r = marker.kind === 'museum' ? (highlighted ? 13 : 11) : highlighted ? 10.5 : 8.5;
+    drawQuestMarker(ctx, marker, marker.x * scaleX, marker.y * scaleY, r, highlighted, museumIcon);
   }
 
   // 3. Position actuelle du visiteur

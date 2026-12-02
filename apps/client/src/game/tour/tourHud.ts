@@ -5,6 +5,10 @@ import type {
   TourProgressSnapshot
 } from './tourTypes.js';
 import { renderDialogueBoxTemplate } from './DialogueBox.js';
+import { renderQuestJournalTemplate } from './questJournal.js';
+
+/** Couleur du toast : découverte (vert), quête (bleu), succès (or) */
+export type TourToastTone = 'discovery' | 'quest' | 'achievement';
 
 export interface TourHudCallbacks {
   onExitTour: () => void;
@@ -77,6 +81,8 @@ export function renderGuidedTourTemplate(meta: TourMetadata): string {
           </div>
         </div>
       </div>
+
+      ${renderQuestJournalTemplate()}
 
       <!-- Minimap permanente compacte (haut-droite, clic = ouvrir le grand plan en lecture seule) -->
       <button
@@ -170,6 +176,8 @@ export function renderGuidedTourTemplate(meta: TourMetadata): string {
               <span class="tour-legend-item"><i class="dot-todo"></i> À découvrir</span>
               <span class="tour-legend-item"><i class="dot-optional"></i> Sanitaires</span>
               <span class="tour-legend-item"><i class="dot-photo"></i> Points photo</span>
+              <span class="tour-legend-item"><i class="dot-quest"></i> Quêtes</span>
+              <span class="tour-legend-item"><i class="dot-museum"></i> Musée</span>
               <span class="tour-legend-item"><i class="dot-done"></i> Visité</span>
             </div>
             <button type="button" id="btn-tour-fullmap-close" class="tour-btn-secondary">
@@ -218,6 +226,9 @@ export class TourHud {
   private lightboxOpen = false;
   private welcomeDismissed = false;
   private toastTimer: number | null = null;
+  /** Messages en attente : plusieurs événements au même moment s'affichent l'un après l'autre */
+  private toastQueue: Array<{ text: string; tone: TourToastTone }> = [];
+  private toastBusy = false;
   private latestSnapshot: TourProgressSnapshot | null = null;
   private currentPoiImageUrl: string | null = null;
   private currentPoiTitle = '';
@@ -414,19 +425,28 @@ export class TourHud {
   }
 
   public showDiscoveryToast(point: ResolvedTourPoint, snapshot: TourProgressSnapshot): void {
-    const toast = document.getElementById('tour-discovery-toast');
-    if (!toast) return;
-
-    if (this.toastTimer !== null) {
-      window.clearTimeout(this.toastTimer);
-      this.toastTimer = null;
-    }
-
     const message = point.optional
       ? `Lieu découvert : ${point.title}`
       : `Étape validée : ${point.title} (${snapshot.visitedRequiredCount}/${snapshot.totalRequiredCount})`;
+    this.showToast(message, 'discovery');
+  }
 
-    toast.textContent = message;
+  /** Affiche un message en bas de l'écran ; s'il y en a déjà un, il attend son tour */
+  public showToast(text: string, tone: TourToastTone = 'discovery'): void {
+    this.toastQueue.push({ text, tone });
+    if (!this.toastBusy) this.showNextToast();
+  }
+
+  private showNextToast(): void {
+    const toast = document.getElementById('tour-discovery-toast');
+    const next = this.toastQueue.shift();
+    if (!toast || !next) {
+      this.toastBusy = false;
+      return;
+    }
+    this.toastBusy = true;
+    toast.textContent = next.text;
+    toast.dataset.tone = next.tone;
     toast.hidden = false;
     toast.classList.add('is-visible');
 
@@ -435,8 +455,9 @@ export class TourHud {
       this.toastTimer = window.setTimeout(() => {
         toast.hidden = true;
         this.toastTimer = null;
+        this.showNextToast();
       }, 260);
-    }, DISCOVERY_TOAST_DURATION_MS);
+    }, next.tone === 'achievement' ? DISCOVERY_TOAST_DURATION_MS + 1000 : DISCOVERY_TOAST_DURATION_MS);
   }
 
   public setSummaryOpen(open: boolean): void {
@@ -677,6 +698,8 @@ export class TourHud {
       window.clearTimeout(this.toastTimer);
       this.toastTimer = null;
     }
+    this.toastQueue = [];
+    this.toastBusy = false;
     const toast = document.getElementById('tour-discovery-toast');
     if (toast) {
       toast.classList.remove('is-visible');

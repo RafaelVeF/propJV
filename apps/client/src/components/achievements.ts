@@ -5,7 +5,11 @@ import {
   AchievementsServiceError
 } from '../services/achievementsService';
 import { getSession, onAuthChange, fetchCurrentUser } from '../services/authService';
-import type { AchievementItem, AchievementCategory } from '@prop-hunt/shared';
+import { VISIT_ACHIEVEMENT_PREFIX, type AchievementItem, type AchievementCategory } from '@prop-hunt/shared';
+import freeplayContent from '../data/freeplayContent.json';
+import { createLocalAchievementStore } from '../game/tour/QuestTracker';
+import type { FreeplayDataset } from '../game/tour/freeplayTypes';
+import { syncVisitAchievements } from '../services/visitAchievementsSync';
 
 export interface AchievementCategoryTab {
   id: AchievementCategory;
@@ -17,8 +21,60 @@ const CATEGORIES: AchievementCategoryTab[] = [
   { id: 'general', label: 'GÉNÉRAL' },
   { id: 'hunter', label: 'CHASSEUR' },
   { id: 'prop', label: 'PROP' },
-  { id: 'fun', label: 'INSOLITES' }
+  { id: 'fun', label: 'INSOLITES' },
+  { id: 'visit', label: 'VISITE' }
 ];
+
+/** Icônes des succès de la visite (le nom interne en base est "visit_<id>") */
+const VISIT_ICONS: Record<string, string> = {
+  explorateur: '🧭',
+  futur_bde: '🎉',
+  premiere_quete: '🤝',
+  diplome: '🎓',
+  debogueur: '🐛',
+  camp: '⚔️',
+  collectionneur: '🦆',
+  serviable: '💙'
+};
+
+/** Récompenses des succès de la visite (identiques à database/sql/seed.sql) */
+const VISIT_REWARDS: Record<string, number> = {
+  explorateur: 50,
+  futur_bde: 25,
+  premiere_quete: 25,
+  diplome: 50,
+  debogueur: 25,
+  camp: 25,
+  collectionneur: 75,
+  serviable: 100
+};
+
+/**
+ * Aperçu hors connexion des succès de la visite : tirés de freeplayContent.json, débloqués selon
+ * la progression gardée dans ce navigateur. Une fois connecté, c'est la liste du serveur qui s'affiche.
+ */
+function buildVisitPreview(): AchievementItem[] {
+  const unlocked = new Set(createLocalAchievementStore().load());
+  return ((freeplayContent as FreeplayDataset).achievements ?? []).map((a, index) => {
+    const done = unlocked.has(a.id);
+    const hidden = a.secret && !done;
+    return {
+      id: 90000 + index,
+      internalName: `${VISIT_ACHIEVEMENT_PREFIX}${a.id}`,
+      displayName: hidden ? 'Succès secret' : a.title,
+      description: hidden ? 'Continuez la visite pour le découvrir…' : a.description,
+      reward: VISIT_REWARDS[a.id] ?? 0,
+      targetValue: 1,
+      progress: done ? 1 : 0,
+      progressPercent: done ? 100 : 0,
+      isUnlocked: done,
+      unlockedAt: null,
+      isClaimed: false,
+      category: 'visit',
+      icon: VISIT_ICONS[a.id] ?? '🏛️'
+    };
+  });
+}
 
 // État local du module des succès
 const COIN_ICON_HTML = '<img src="/assets/coin.svg" class="coin-icon" alt="🪙" />';
@@ -286,6 +342,8 @@ function getCategoryLabel(category: AchievementCategory): string {
       return 'Prop';
     case 'fun':
       return 'Insolite';
+    case 'visit':
+      return 'Visite';
     default:
       return 'Défi';
   }
@@ -418,7 +476,9 @@ function renderCard(ach: AchievementItem, isAuthenticated: boolean): string {
 function updateAchievementsView(): void {
   const session = getSession();
   const isAuthenticated = Boolean(session);
-  const activeList = isAuthenticated && achievementsList.length > 0 ? achievementsList : PREVIEW_ACHIEVEMENTS;
+  const activeList = isAuthenticated && achievementsList.length > 0
+    ? achievementsList
+    : [...PREVIEW_ACHIEVEMENTS, ...buildVisitPreview()];
 
   // Filtrage selon la catégorie sélectionnée
   const filteredList = currentCategory === 'all'
@@ -515,8 +575,8 @@ export async function loadAchievements(): Promise<void> {
   if (!session) {
     achievementsList = [];
     unclaimedCount = 0;
-    totalUnlocked = 0;
-    totalAchievements = PREVIEW_ACHIEVEMENTS.length;
+    totalUnlocked = buildVisitPreview().filter((a) => a.isUnlocked).length;
+    totalAchievements = PREVIEW_ACHIEVEMENTS.length + buildVisitPreview().length;
     totalCoinsEarned = 0;
     isLoading = false;
     errorMessage = null;
@@ -529,6 +589,8 @@ export async function loadAchievements(): Promise<void> {
   updateAchievementsView();
 
   try {
+    // Succès de la visite débloqués hors ligne : envoyés avant d'afficher la liste du serveur
+    await syncVisitAchievements();
     const data = await fetchAchievementsOverview();
     achievementsList = data.achievements;
     unclaimedCount = data.unclaimedCount;
