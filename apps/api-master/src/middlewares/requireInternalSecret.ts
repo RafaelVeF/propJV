@@ -1,13 +1,18 @@
 import { Request, Response, NextFunction } from 'express';
 import crypto from 'crypto';
+import { getInternalApiSecret, MissingSecretError } from '../config/secrets.js';
 
 export const requireInternalSecret = (
     req: Request,
     res: Response,
     next: NextFunction
 ): void => {
-    const expectedSecret = process.env.INTERNAL_API_SECRET?.trim() || 'prop-hunt-internal-secret-local-dev';
-    if (!expectedSecret) {
+    let expectedSecret: string;
+    try {
+        // Pas de valeur par défaut : un secret écrit dans le code est public.
+        expectedSecret = getInternalApiSecret();
+    } catch (error) {
+        if (!(error instanceof MissingSecretError)) throw error;
         console.error('[InternalAuth] INTERNAL_API_SECRET non configuré dans .env');
         res.status(500).json({
             success: false,

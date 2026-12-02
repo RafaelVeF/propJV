@@ -1,12 +1,12 @@
 import { Router, Request, Response } from 'express';
 import bcrypt from 'bcrypt';
-import jwt from 'jsonwebtoken';
 import rateLimit from 'express-rate-limit';
 import { z } from 'zod';
 import { RowDataPacket, ResultSetHeader } from 'mysql2';
 import { AuthUser, AuthResponsePayload } from '@prop-hunt/shared';
 import { pool } from '../db.js';
 import { requireAuth, AuthRequest } from '../middlewares/requireAuth.js';
+import { createSession, revokeSession, revokeAllSessions } from '../services/sessions.js';
 
 const router: Router = Router();
 
@@ -104,12 +104,8 @@ router.post('/register', registerLimiter, async (req: Request, res: Response): P
             console.warn("Initialisation users_stats (déjà existant ou géré) :", statsError);
         }
 
-        // 5. Génération du JWT de session valide 24 heures
-        const token = jwt.sign(
-            { userId: newUserId, username },
-            process.env.JWT_SECRET as string,
-            { expiresIn: '24h' }
-        );
+        // 5. Création de la session en base et du jeton associé
+        const token = await createSession({ userId: newUserId, username }, req.get('user-agent'));
 
         res.status(201).json({
             success: true,
@@ -168,10 +164,9 @@ router.post('/login', loginLimiter, async (req: Request, res: Response): Promise
                 console.warn("Impossible de mettre à jour last_connection :", updateErr);
             }
 
-            const token = jwt.sign(
+            const token = await createSession(
                 { userId: user.user_id, username: user.username },
-                process.env.JWT_SECRET as string,
-                { expiresIn: '24h' }
+                req.get('user-agent')
             );
 
             res.json({
@@ -203,8 +198,8 @@ router.post('/login', loginLimiter, async (req: Request, res: Response): Promise
 // Route GET /me : Récupérer le profil et les données du joueur connecté (protégée par JWT)
 router.get('/me', requireAuth, async (req: AuthRequest, res: Response): Promise<void> => {
     try {
-        const payload = req.user as { userId?: number; username?: string } | undefined;
-        if (!payload || !payload.userId) {
+        const payload = req.user;
+        if (!payload) {
             res.status(401).json({ success: false, message: "Session invalide." });
             return;
         }
@@ -244,6 +239,28 @@ router.get('/me', requireAuth, async (req: AuthRequest, res: Response): Promise<
     } catch (error) {
         console.error("Erreur récupération /me :", error);
         res.status(500).json({ success: false, message: "Erreur interne du serveur." });
+    }
+});
+
+// Route POST /logout : révoque la session courante en base
+router.post('/logout', requireAuth, async (req: AuthRequest, res: Response): Promise<void> => {
+    try {
+        await revokeSession(req.user!.sessionHash);
+        res.json({ success: true, message: "Déconnecté." });
+    } catch (error) {
+        console.error("Erreur déconnexion :", error);
+        res.status(500).json({ success: false, message: "Erreur interne du serveur lors de la déconnexion." });
+    }
+});
+
+// Route POST /logout-all : révoque toutes les sessions du joueur (tous les appareils)
+router.post('/logout-all', requireAuth, async (req: AuthRequest, res: Response): Promise<void> => {
+    try {
+        await revokeAllSessions(req.user!.userId);
+        res.json({ success: true, message: "Toutes les sessions ont été fermées." });
+    } catch (error) {
+        console.error("Erreur déconnexion globale :", error);
+        res.status(500).json({ success: false, message: "Erreur interne du serveur lors de la déconnexion." });
     }
 });
 

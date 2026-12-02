@@ -76,6 +76,7 @@ export class MatchTelemetryTracker {
     private startTimeMs = 0;
     private players = new Map<string, TrackedPlayerStats>();
     private events: TelemetryEvent[] = [];
+    private unranked = false;
 
     public isActive(): boolean {
         return this.active;
@@ -86,8 +87,18 @@ export class MatchTelemetryTracker {
         return Math.max(0, Math.floor((nowMs - this.startTimeMs) / 1000));
     }
 
+    /** L'hôte a utilisé une commande de triche : la partie ne compte pas pour les stats. */
+    public markUnranked(): void {
+        if (this.active) this.unranked = true;
+    }
+
+    public isUnranked(): boolean {
+        return this.unranked;
+    }
+
     public startMatch(mapInternalName: string, initialPlayers: TelemetryInitPlayer[]): void {
         this.active = true;
+        this.unranked = false;
         this.mapInternalName = normalizeMapInternalName(mapInternalName);
         this.startTimeMs = Date.now();
         this.players.clear();
@@ -383,6 +394,7 @@ export class MatchTelemetryTracker {
             endTime: new Date(endTimeMs).toISOString(),
             durationSec,
             winningTeam,
+            unranked: this.unranked,
             players: finalizedPlayers,
             events: [...this.events],
         };
@@ -390,6 +402,7 @@ export class MatchTelemetryTracker {
 
     public reset(): void {
         this.active = false;
+        this.unranked = false;
         this.players.clear();
         this.events = [];
     }
