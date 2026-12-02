@@ -3,7 +3,7 @@ import type {
   ShopItemCategory,
   ShopPurchaseResponse
 } from '@prop-hunt/shared';
-import { API_ORIGIN, getToken } from './authService';
+import { createAuthFetch } from './authFetch';
 
 export class ShopServiceError extends Error {
   readonly status: number;
@@ -15,29 +15,10 @@ export class ShopServiceError extends Error {
   }
 }
 
-async function authFetch<T>(endpoint: string, options: RequestInit = {}): Promise<T> {
-  const token = getToken();
-  if (!token) {
-    throw new ShopServiceError('Vous devez être connecté pour accéder à la boutique.', 401);
-  }
-
-  const url = `${API_ORIGIN}${endpoint}`;
-  const headers = new Headers(options.headers);
-  headers.set('Authorization', `Bearer ${token}`);
-  if (!headers.has('Content-Type') && options.body) {
-    headers.set('Content-Type', 'application/json');
-  }
-
-  const response = await fetch(url, { ...options, headers });
-  const data = await response.json().catch(() => null);
-
-  if (!response.ok) {
-    const errorMsg = data?.message || `Erreur serveur (${response.status})`;
-    throw new ShopServiceError(errorMsg, response.status);
-  }
-
-  return data as T;
-}
+const authFetch = createAuthFetch(
+  'Vous devez être connecté pour accéder à la boutique.',
+  (message, status) => new ShopServiceError(message, status)
+);
 
 /**
  * Récupère le catalogue de la boutique avec les prix, soldes et statuts de possession

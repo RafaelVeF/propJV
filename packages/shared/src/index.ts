@@ -118,6 +118,24 @@ export interface CharacterColorOption {
   achievementHint?: string;
 }
 
+function achievementColor(
+  id: CharacterColorId,
+  label: string,
+  swatchHex: string,
+  swatchGradient: string
+): CharacterColorOption {
+  return {
+    id,
+    label,
+    hunterBaseLabel: label,
+    propBaseLabel: label,
+    swatchHex,
+    swatchGradient,
+    unlockSource: 'achievement',
+    achievementHint: '???'
+  };
+}
+
 export const CHARACTER_COLOR_OPTIONS: CharacterColorOption[] = [
   {
     id: 'base',
@@ -179,77 +197,28 @@ export const CHARACTER_COLOR_OPTIONS: CharacterColorOption[] = [
     swatchGradient: 'linear-gradient(135deg, #fb923c 0%, #ef4444 45%, #7c3aed 100%)',
     unlockSource: 'shop'
   },
-  {
-    id: 'iron',
-    label: 'Fer',
-    hunterBaseLabel: 'Fer',
-    propBaseLabel: 'Fer',
-    swatchHex: '#64748b',
-    swatchGradient: 'linear-gradient(135deg, #b8c6d8 0%, #64748b 52%, #1e293b 100%)',
-    unlockSource: 'achievement',
-    achievementHint: '???'
-  },
-  {
-    id: 'bronze',
-    label: 'Bronze',
-    hunterBaseLabel: 'Bronze',
-    propBaseLabel: 'Bronze',
-    swatchHex: '#b45309',
-    swatchGradient: 'linear-gradient(135deg, #fed7aa 0%, #c2641e 50%, #3b1908 100%)',
-    unlockSource: 'achievement',
-    achievementHint: '???'
-  },
-  {
-    id: 'silver',
-    label: 'Argent',
-    hunterBaseLabel: 'Argent',
-    propBaseLabel: 'Argent',
-    swatchHex: '#cbd5e1',
-    swatchGradient: 'linear-gradient(135deg, #ffffff 0%, #b8c6d8 52%, #3a4658 100%)',
-    unlockSource: 'achievement',
-    achievementHint: '???'
-  },
-  {
-    id: 'gold',
-    label: 'Or',
-    hunterBaseLabel: 'Or',
-    propBaseLabel: 'Or',
-    swatchHex: '#facc15',
-    swatchGradient: 'linear-gradient(135deg, #fef9c3 0%, #eab308 50%, #683404 100%)',
-    unlockSource: 'achievement',
-    achievementHint: '???'
-  },
-  {
-    id: 'platinum',
-    label: 'Platine',
-    hunterBaseLabel: 'Platine',
-    propBaseLabel: 'Platine',
-    swatchHex: '#a5b4fc',
-    swatchGradient: 'linear-gradient(135deg, #ffffff 0%, #b4bef8 50%, #363a62 100%)',
-    unlockSource: 'achievement',
-    achievementHint: '???'
-  },
-  {
-    id: 'crystal',
-    label: 'Cristal',
-    hunterBaseLabel: 'Cristal',
-    propBaseLabel: 'Cristal',
-    swatchHex: '#38bdf8',
-    swatchGradient: 'linear-gradient(135deg, #d8f8ff 0%, #38bdf8 48%, #a855f7 82%, #1e2a76 100%)',
-    unlockSource: 'achievement',
-    achievementHint: '???'
-  },
-  {
-    id: 'diamond',
-    label: 'Diamant',
-    hunterBaseLabel: 'Diamant',
-    propBaseLabel: 'Diamant',
-    swatchHex: '#22d3ee',
-    swatchGradient: 'linear-gradient(135deg, #ffffff 0%, #9ce8ff 45%, #2492d8 80%, #0e4888 100%)',
-    unlockSource: 'achievement',
-    achievementHint: '???'
-  }
+  achievementColor('iron', 'Fer', '#64748b', 'linear-gradient(135deg, #b8c6d8 0%, #64748b 52%, #1e293b 100%)'),
+  achievementColor('bronze', 'Bronze', '#b45309', 'linear-gradient(135deg, #fed7aa 0%, #c2641e 50%, #3b1908 100%)'),
+  achievementColor('silver', 'Argent', '#cbd5e1', 'linear-gradient(135deg, #ffffff 0%, #b8c6d8 52%, #3a4658 100%)'),
+  achievementColor('gold', 'Or', '#facc15', 'linear-gradient(135deg, #fef9c3 0%, #eab308 50%, #683404 100%)'),
+  achievementColor('platinum', 'Platine', '#a5b4fc', 'linear-gradient(135deg, #ffffff 0%, #b4bef8 50%, #363a62 100%)'),
+  achievementColor('crystal', 'Cristal', '#38bdf8', 'linear-gradient(135deg, #d8f8ff 0%, #38bdf8 48%, #a855f7 82%, #1e2a76 100%)'),
+  achievementColor('diamond', 'Diamant', '#22d3ee', 'linear-gradient(135deg, #ffffff 0%, #9ce8ff 45%, #2492d8 80%, #0e4888 100%)')
 ];
+
+/** Identifiant d'icône vectorielle associée à un taunt. */
+export function getTauntIcon(name: string): string {
+  if (name.includes('chicken') || name.includes('quack')) return 'bird';
+  if (name.includes('laugh')) return 'flame';
+  if (name.includes('whistle') || name.includes('boing')) return 'music';
+  return 'megaphone';
+}
+
+/** Identifiant d'icône vectorielle associée à une classe de Chasseur. */
+export function getClassIcon(name: string): string {
+  if (name.includes('juggernaut') || name.includes('colosse')) return 'shield';
+  return 'crosshair';
+}
 
 const VALID_CHARACTER_COLOR_IDS = new Set<string>(CHARACTER_COLOR_OPTIONS.map((c) => c.id));
 const ACHIEVEMENT_COLOR_ID_SET = new Set<string>(

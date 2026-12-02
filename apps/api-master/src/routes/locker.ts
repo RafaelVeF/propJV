@@ -2,42 +2,24 @@ import { Router, Response } from 'express';
 import { RowDataPacket } from 'mysql2/promise';
 import { pool } from '../db.js';
 import { requireAuth, AuthRequest } from '../middlewares/requireAuth.js';
+import { getAuthenticatedUserId, loadUserCosmeticState } from '../utils/cosmeticHelpers.js';
 import {
   LockerOverviewResponse,
   EquippedTauntSlot,
   ShopItem,
   LockerActionResponse,
   DEFAULT_HUNTER_EMOTES,
+  getClassIcon,
+  getTauntIcon,
   isValidCharacterColorId,
   normalizeCharacterColorId,
   isValidCharacterHatId,
   normalizeCharacterHatId,
-  parseUserSettingsJson,
-  resolveUnlockedColors,
-  resolveUnlockedHats,
   type CharacterColorId,
   type CharacterHatId
 } from '@prop-hunt/shared';
 
 const router: Router = Router();
-
-function getTauntIcon(name: string): string {
-  if (name.includes('chicken') || name.includes('quack')) return 'bird';
-  if (name.includes('laugh')) return 'flame';
-  if (name.includes('whistle') || name.includes('boing')) return 'music';
-  return 'megaphone';
-}
-
-function getClassIcon(name: string): string {
-  if (name.includes('juggernaut') || name.includes('colosse')) return 'shield';
-  return 'crosshair';
-}
-
-interface UserBalanceRow extends RowDataPacket {
-  currency_balance: number;
-  settings?: unknown;
-  admin_flag?: number | boolean;
-}
 
 interface OwnedTauntRow extends RowDataPacket {
   taunt_id: number;
@@ -73,24 +55,16 @@ interface UserClassCheckRow extends RowDataPacket {
  */
 router.get('/', requireAuth, async (req: AuthRequest, res: Response): Promise<void> => {
   try {
-    const userId = Number((req.user as any)?.userId);
-    if (!userId || Number.isNaN(userId)) {
-      res.status(401).json({ success: false, message: 'Utilisateur non authentifié.' });
-      return;
-    }
+    const userId = getAuthenticatedUserId(req, res);
+    if (!userId) return;
 
     // 1. Solde et réglages du joueur (dont la tenue active)
-    const [balanceRows] = await pool.query<UserBalanceRow[]>(
-      `SELECT currency_balance, settings, admin_flag FROM users WHERE user_id = ? LIMIT 1`,
-      [userId]
-    );
-    const balance = Number(balanceRows[0]?.currency_balance ?? 0);
-    const isAdmin = Boolean(
-      Number(balanceRows[0]?.admin_flag) === 1 || balanceRows[0]?.admin_flag === true
-    );
-    const parsedSettings = parseUserSettingsJson(balanceRows[0]?.settings);
-    const unlockedColors = resolveUnlockedColors(parsedSettings, isAdmin);
-    const unlockedHats = resolveUnlockedHats(parsedSettings, isAdmin);
+    const userState = await loadUserCosmeticState(pool, userId);
+    if (!userState) {
+      res.status(404).json({ success: false, message: 'Joueur introuvable.' });
+      return;
+    }
+    const { balance, isAdmin, parsedSettings, unlockedColors, unlockedHats } = userState;
     const savedClassId = Number(parsedSettings.activeSeekerClassId);
 
     // 2. Taunts possédés par le joueur et leurs slots d'équipement (wheel_slot 1..6)
@@ -266,11 +240,8 @@ router.get('/', requireAuth, async (req: AuthRequest, res: Response): Promise<vo
 router.put('/taunts/slots', requireAuth, async (req: AuthRequest, res: Response): Promise<void> => {
   const connection = await pool.getConnection();
   try {
-    const userId = Number((req.user as any)?.userId);
-    if (!userId || Number.isNaN(userId)) {
-      res.status(401).json({ success: false, message: 'Utilisateur non authentifié.' });
-      return;
-    }
+    const userId = getAuthenticatedUserId(req, res);
+    if (!userId) return;
 
     const { slots } = req.body || {};
     if (!Array.isArray(slots) || slots.length !== 6) {
@@ -379,11 +350,8 @@ router.put('/taunts/slots', requireAuth, async (req: AuthRequest, res: Response)
  */
 router.put('/emotes/slots', requireAuth, async (req: AuthRequest, res: Response): Promise<void> => {
   try {
-    const userId = Number((req.user as any)?.userId);
-    if (!userId || Number.isNaN(userId)) {
-      res.status(401).json({ success: false, message: 'Utilisateur non authentifié.' });
-      return;
-    }
+    const userId = getAuthenticatedUserId(req, res);
+    if (!userId) return;
 
     const { slots } = req.body || {};
     if (!Array.isArray(slots) || slots.length !== 6) {
@@ -443,11 +411,8 @@ router.put('/emotes/slots', requireAuth, async (req: AuthRequest, res: Response)
  */
 router.put('/classes/active', requireAuth, async (req: AuthRequest, res: Response): Promise<void> => {
   try {
-    const userId = Number((req.user as any)?.userId);
-    if (!userId || Number.isNaN(userId)) {
-      res.status(401).json({ success: false, message: 'Utilisateur non authentifié.' });
-      return;
-    }
+    const userId = getAuthenticatedUserId(req, res);
+    if (!userId) return;
 
     const { classId } = req.body || {};
     const numericClassId = Number(classId);
@@ -502,32 +467,10 @@ async function saveUserCustomizationFields(
   );
 }
 
-async function getUserUnlockContext(
-  userId: number
-): Promise<{ unlockedColors: CharacterColorId[]; unlockedHats: CharacterHatId[] }> {
-  const [rows] = await pool.query<UserBalanceRow[]>(
-    `SELECT settings, admin_flag FROM users WHERE user_id = ? LIMIT 1`,
-    [userId]
-  );
-  const isAdmin = Boolean(Number(rows[0]?.admin_flag) === 1 || rows[0]?.admin_flag === true);
-  const parsed = parseUserSettingsJson(rows[0]?.settings);
-  return {
-    unlockedColors: resolveUnlockedColors(parsed, isAdmin),
-    unlockedHats: resolveUnlockedHats(parsed, isAdmin)
-  };
-}
-
-/**
- * PUT /api/locker/colors
- * Sauvegarde les couleurs équipées du Hunter et/ou du Prop (Canard) dans users.settings
- */
 router.put('/colors', requireAuth, async (req: AuthRequest, res: Response): Promise<void> => {
   try {
-    const userId = Number((req.user as any)?.userId);
-    if (!userId || Number.isNaN(userId)) {
-      res.status(401).json({ success: false, message: 'Utilisateur non authentifié.' });
-      return;
-    }
+    const userId = getAuthenticatedUserId(req, res);
+    if (!userId) return;
 
     const body = (req.body || {}) as {
       hunterColor?: unknown;
@@ -555,7 +498,8 @@ router.put('/colors', requireAuth, async (req: AuthRequest, res: Response): Prom
       return;
     }
 
-    const { unlockedColors } = await getUserUnlockContext(userId);
+    const userState = await loadUserCosmeticState(pool, userId);
+    const unlockedColors = userState?.unlockedColors ?? ['base'];
     if (
       (hasHunter && !unlockedColors.includes(body.hunterColor as CharacterColorId)) ||
       (hasProp && !unlockedColors.includes(body.propColor as CharacterColorId)) ||
@@ -604,11 +548,8 @@ router.put('/colors', requireAuth, async (req: AuthRequest, res: Response): Prom
  */
 router.put('/equipment', requireAuth, async (req: AuthRequest, res: Response): Promise<void> => {
   try {
-    const userId = Number((req.user as any)?.userId);
-    if (!userId || Number.isNaN(userId)) {
-      res.status(401).json({ success: false, message: 'Utilisateur non authentifié.' });
-      return;
-    }
+    const userId = getAuthenticatedUserId(req, res);
+    if (!userId) return;
 
     const body = (req.body || {}) as { hunterHat?: unknown; propHat?: unknown };
     const hasHunter = body.hunterHat !== undefined;
@@ -627,7 +568,8 @@ router.put('/equipment', requireAuth, async (req: AuthRequest, res: Response): P
       return;
     }
 
-    const { unlockedHats } = await getUserUnlockContext(userId);
+    const userState = await loadUserCosmeticState(pool, userId);
+    const unlockedHats = userState?.unlockedHats ?? ['none'];
     if (
       (hasHunter && !unlockedHats.includes(body.hunterHat as CharacterHatId)) ||
       (hasProp && !unlockedHats.includes(body.propHat as CharacterHatId))

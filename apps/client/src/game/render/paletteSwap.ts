@@ -359,6 +359,30 @@ const SHADE_BASE_LEVEL: Record<ShadeKey, number> = {
   D: 0.26
 };
 
+function writePixelRgb(data: Uint8ClampedArray, i: number, rgb: Rgb): void {
+  data[i] = rgb[0];
+  data[i + 1] = rgb[1];
+  data[i + 2] = rgb[2];
+}
+
+function forEachOpaqueFramePixel(
+  data: Uint8ClampedArray,
+  width: number,
+  height: number,
+  frameSize: number,
+  visit: (i: number, lx: number, ly: number, r: number, g: number, b: number) => void
+): void {
+  for (let y = 0; y < height; y++) {
+    const ly = frameSize > 0 ? y % frameSize : y;
+    for (let x = 0; x < width; x++) {
+      const lx = frameSize > 0 ? x % frameSize : x;
+      const i = (y * width + x) * 4;
+      if (data[i + 3] === 0) continue;
+      visit(i, lx, ly, data[i], data[i + 1], data[i + 2]);
+    }
+  }
+}
+
 function recolorHunterImageData(
   data: Uint8ClampedArray,
   width: number,
@@ -368,50 +392,35 @@ function recolorHunterImageData(
   frameSize = 64
 ): void {
   const preciousId = isPreciousMaterialId(colorId) ? colorId : null;
-  for (let y = 0; y < height; y++) {
-    const ly = frameSize > 0 ? y % frameSize : y;
-    for (let x = 0; x < width; x++) {
-      const lx = frameSize > 0 ? x % frameSize : x;
-      const i = (y * width + x) * 4;
-      if (data[i + 3] === 0) continue;
-
-      const r = data[i];
-      const g = data[i + 1];
-      const b = data[i + 2];
-
-      if (isVisorCyan(r, g, b)) {
-        const lum = (r + g + b) / 3;
-        const eyeRgb = lum >= 150 ? palette.eye[0] : lum >= 105 ? palette.eye[1] : palette.eye[2];
-        data[i] = eyeRgb[0];
-        data[i + 1] = eyeRgb[1];
-        data[i + 2] = eyeRgb[2];
-        continue;
-      }
-
-      const shade = classifyGrey(r, g, b);
-      if (!shade) continue;
-
-      if (preciousId) {
-        const c = samplePreciousReliefRgb(preciousId, lx, ly, SHADE_BASE_LEVEL[shade], 30, 35, 22, 11);
-        data[i] = c[0];
-        data[i + 1] = c[1];
-        data[i + 2] = c[2];
-        continue;
-      }
-
-      let targetMap = palette.armor;
-      if (ly >= 57 && palette.bootsArmor) {
-        targetMap = palette.bootsArmor;
-      } else if (ly >= 43 && ly <= 56 && palette.legsArmor) {
-        targetMap = palette.legsArmor;
-      }
-
-      const c = targetMap[shade];
-      data[i] = c[0];
-      data[i + 1] = c[1];
-      data[i + 2] = c[2];
+  forEachOpaqueFramePixel(data, width, height, frameSize, (i, lx, ly, r, g, b) => {
+    if (isVisorCyan(r, g, b)) {
+      const lum = (r + g + b) / 3;
+      const eyeRgb = lum >= 150 ? palette.eye[0] : lum >= 105 ? palette.eye[1] : palette.eye[2];
+      writePixelRgb(data, i, eyeRgb);
+      return;
     }
-  }
+
+    const shade = classifyGrey(r, g, b);
+    if (!shade) return;
+
+    if (preciousId) {
+      writePixelRgb(
+        data,
+        i,
+        samplePreciousReliefRgb(preciousId, lx, ly, SHADE_BASE_LEVEL[shade], 30, 35, 22, 11)
+      );
+      return;
+    }
+
+    let targetMap = palette.armor;
+    if (ly >= 57 && palette.bootsArmor) {
+      targetMap = palette.bootsArmor;
+    } else if (ly >= 43 && ly <= 56 && palette.legsArmor) {
+      targetMap = palette.legsArmor;
+    }
+
+    writePixelRgb(data, i, targetMap[shade]);
+  });
 }
 
 function recolorDroneImageData(
@@ -426,29 +435,22 @@ function recolorDroneImageData(
   const cx = width / 2;
   const cy = height / 2;
   const halfR = Math.max(10, Math.min(width, height) * 0.44);
-  for (let y = 0; y < height; y++) {
-    for (let x = 0; x < width; x++) {
-      const i = (y * width + x) * 4;
-      if (data[i + 3] === 0) continue;
+  forEachOpaqueFramePixel(data, width, height, 0, (i, lx, ly, r, g, b) => {
+    const shade = classifyGrey(r, g, b, 195);
+    if (!shade) return;
 
-      const shade = classifyGrey(data[i], data[i + 1], data[i + 2], 195);
-      if (!shade) continue;
-
-      if (preciousId) {
-        const c = samplePreciousReliefRgb(preciousId, x, y, SHADE_BASE_LEVEL[shade], cx, cy, halfR, 7);
-        data[i] = c[0];
-        data[i + 1] = c[1];
-        data[i + 2] = c[2];
-        continue;
-      }
-
-      const zoneMap = y >= splitY && palette.legsArmor ? palette.legsArmor : palette.armor;
-      const c = zoneMap[shade];
-      data[i] = c[0];
-      data[i + 1] = c[1];
-      data[i + 2] = c[2];
+    if (preciousId) {
+      writePixelRgb(
+        data,
+        i,
+        samplePreciousReliefRgb(preciousId, lx, ly, SHADE_BASE_LEVEL[shade], cx, cy, halfR, 7)
+      );
+      return;
     }
-  }
+
+    const zoneMap = ly >= splitY && palette.legsArmor ? palette.legsArmor : palette.armor;
+    writePixelRgb(data, i, zoneMap[shade]);
+  });
 }
 
 function recolorDuckImageData(
@@ -460,49 +462,41 @@ function recolorDuckImageData(
   frameSize = 32
 ): void {
   const preciousId = isPreciousMaterialId(colorId) ? colorId : null;
-  for (let y = 0; y < height; y++) {
-    const ly = frameSize > 0 ? y % frameSize : y;
-    for (let x = 0; x < width; x++) {
-      const lx = frameSize > 0 ? x % frameSize : x;
-      const i = (y * width + x) * 4;
-      if (data[i + 3] === 0) continue;
+  forEachOpaqueFramePixel(data, width, height, frameSize, (i, lx, ly, r, g, b) => {
+    const isOutlineOrEye = Math.max(r, g, b) < 60 || (r > 205 && g > 205 && b > 205);
+    const isBeak = ly <= 17 && b <= 20 && r - g >= 58;
+    const isFoot = ly >= 26 && b <= 75 && r - g >= 48;
+    if (isOutlineOrEye || isBeak || isFoot) return;
 
-      const r = data[i];
-      const g = data[i + 1];
-      const b = data[i + 2];
-
-      const isOutlineOrEye = Math.max(r, g, b) < 60 || (r > 205 && g > 205 && b > 205);
-      const isBeak = ly <= 17 && b <= 20 && r - g >= 58;
-      const isFoot = ly >= 26 && b <= 75 && r - g >= 48;
-      if (isOutlineOrEye || isBeak || isFoot) continue;
-
-      const lum = 0.299 * r + 0.587 * g + 0.114 * b;
-      if (preciousId) {
-        const duckBaseLevel = 0.44 + clamp01((lum - 150) / 65) * 0.34;
-        const c = samplePreciousReliefRgb(preciousId, lx, ly, duckBaseLevel, 15.5, 16, 11.5, 7);
-        data[i] = c[0];
-        data[i + 1] = c[1];
-        data[i + 2] = c[2];
-        continue;
-      }
-
-      let baseRgb = colors.main;
-      if (colors.accent) {
-        if (colors.pantStartY !== undefined) {
-          baseRgb = ly >= colors.pantStartY ? colors.accent : colors.main;
-        } else {
-          // Dégradé doux des ailes / bas du plumage sans ligne de pantalon
-          const t = Math.max(0, Math.min(1, (ly - 12) / 14));
-          baseRgb = mixRgb(colors.main, colors.accent, t);
-        }
-      }
-
-      const ratio = Math.min(1.22, Math.max(0.35, lum / 215));
-      data[i] = Math.min(255, Math.round(baseRgb[0] * ratio));
-      data[i + 1] = Math.min(255, Math.round(baseRgb[1] * ratio));
-      data[i + 2] = Math.min(255, Math.round(baseRgb[2] * ratio));
+    const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+    if (preciousId) {
+      const duckBaseLevel = 0.44 + clamp01((lum - 150) / 65) * 0.34;
+      writePixelRgb(
+        data,
+        i,
+        samplePreciousReliefRgb(preciousId, lx, ly, duckBaseLevel, 15.5, 16, 11.5, 7)
+      );
+      return;
     }
-  }
+
+    let baseRgb = colors.main;
+    if (colors.accent) {
+      if (colors.pantStartY !== undefined) {
+        baseRgb = ly >= colors.pantStartY ? colors.accent : colors.main;
+      } else {
+        // Dégradé doux des ailes / bas du plumage sans ligne de pantalon
+        const t = Math.max(0, Math.min(1, (ly - 12) / 14));
+        baseRgb = mixRgb(colors.main, colors.accent, t);
+      }
+    }
+
+    const ratio = Math.min(1.22, Math.max(0.35, lum / 215));
+    writePixelRgb(data, i, [
+      Math.min(255, Math.round(baseRgb[0] * ratio)),
+      Math.min(255, Math.round(baseRgb[1] * ratio)),
+      Math.min(255, Math.round(baseRgb[2] * ratio))
+    ]);
+  });
 }
 
 /**

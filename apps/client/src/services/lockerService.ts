@@ -4,7 +4,7 @@ import {
   type LockerActionResponse,
   type LockerOverviewResponse
 } from '@prop-hunt/shared';
-import { API_ORIGIN, getToken } from './authService';
+import { createAuthFetch } from './authFetch';
 
 const GUEST_COLORS_STORAGE_KEY = 'propjv:guest:colors';
 const GUEST_TAUNTS_STORAGE_KEY = 'propjv:guest:taunts';
@@ -84,29 +84,10 @@ export class LockerServiceError extends Error {
   }
 }
 
-async function authFetch<T>(endpoint: string, options: RequestInit = {}): Promise<T> {
-  const token = getToken();
-  if (!token) {
-    throw new LockerServiceError('Vous devez être connecté pour accéder à votre casier.', 401);
-  }
-
-  const url = `${API_ORIGIN}${endpoint}`;
-  const headers = new Headers(options.headers);
-  headers.set('Authorization', `Bearer ${token}`);
-  if (!headers.has('Content-Type') && options.body) {
-    headers.set('Content-Type', 'application/json');
-  }
-
-  const response = await fetch(url, { ...options, headers });
-  const data = await response.json().catch(() => null);
-
-  if (!response.ok) {
-    const errorMsg = data?.message || `Erreur serveur (${response.status})`;
-    throw new LockerServiceError(errorMsg, response.status);
-  }
-
-  return data as T;
-}
+const authFetch = createAuthFetch(
+  'Vous devez être connecté pour accéder à votre casier.',
+  (message, status) => new LockerServiceError(message, status)
+);
 
 /**
  * Récupère l'inventaire du casier : taunts possédés, 6 slots équipés, classes possédées, etc.
