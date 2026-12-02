@@ -37,9 +37,9 @@ const DEFAULT_LAMP = {
 };
 
 const DEFAULT_WINDOW = {
-    radius: 165,
-    color: { r: 215, g: 236, b: 255 }, // Lumière naturelle du jour
-    intensity: 0.85
+    radius: 380,
+    color: { r: 245, g: 240, b: 228 },
+    intensity: 0.28
 };
 
 function getTiledProp(obj: any, name: string): any {

@@ -659,10 +659,10 @@ function softenLightMap(px: LightPixels): void {
 /** Fenêtres de façade générées : largeur, espacement (en cases) et réglages de lumière */
 const FACADE_WINDOW_TILES = 2;
 const FACADE_WINDOW_SPACING = 4;
-const FACADE_WINDOW_COLOR = { r: 215, g: 236, b: 255 };
 // Plus faible que les fenêtres dessinées : elles sont proches les unes des autres et leurs lumières se cumulent
-const FACADE_WINDOW_INTENSITY = 0.45;
-const FACADE_WINDOW_RADIUS = 165;
+const FACADE_WINDOW_COLOR = { r: 245, g: 240, b: 228 };
+const FACADE_WINDOW_INTENSITY = 0.14;
+const FACADE_WINDOW_RADIUS = 380;
 
 /**
  * Fenêtres des façades est, ouest et sud du bâtiment. La vue de dessus ne montre que les fenêtres des
@@ -707,7 +707,10 @@ function generateFacadeWindows(grid: LightWallGrid, existing: LightSource[]): Li
             for (let b = 0; b <= innerCount; b++) {
                 const c = vertical ? a : b;
                 const r = vertical ? b : a;
-                const ok = b < innerCount && !solid(c, r) && exterior(c, r, dc, dr);
+                const perpC = vertical ? 0 : 1;
+                const perpR = vertical ? 1 : 0;
+                const isWallFace = solid(c + dc + perpC, r + dr + perpR) && solid(c + dc - perpC, r + dr - perpR);
+                const ok = b < innerCount && !solid(c, r) && isWallFace && exterior(c, r, dc, dr);
                 if (ok && runStart === -1) runStart = b;
                 if (ok || runStart === -1) continue;
                 const length = b - runStart;
@@ -819,6 +822,17 @@ export class LightingSystem {
             const { r, g, b } = src.color;
             // Même dégradé que le rendu d'origine
             const grad = bctx.createRadialGradient(src.x, src.y, src.radius * 0.06, src.x, src.y, src.radius);
+            if (kind === 'window') {
+                grad.addColorStop(0, `rgba(${r}, ${g}, ${b}, ${k.toFixed(4)})`);
+                grad.addColorStop(0.2, `rgba(${r}, ${g}, ${b}, ${(k * 0.65).toFixed(4)})`);
+                grad.addColorStop(0.45, `rgba(${r}, ${g}, ${b}, ${(k * 0.35).toFixed(4)})`);
+                grad.addColorStop(0.72, `rgba(${r}, ${g}, ${b}, ${(k * 0.12).toFixed(4)})`);
+                grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+            } else {
+                grad.addColorStop(0, `rgba(${r}, ${g}, ${b}, ${k.toFixed(4)})`);
+                grad.addColorStop(0.55, `rgba(${r}, ${g}, ${b}, ${(k * 0.42).toFixed(4)})`);
+                grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+            }
             grad.addColorStop(0, `rgba(${r}, ${g}, ${b}, ${k.toFixed(4)})`);
             grad.addColorStop(0.55, `rgba(${r}, ${g}, ${b}, ${(k * 0.42).toFixed(4)})`);
             grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
@@ -1112,7 +1126,7 @@ export class LightingSystem {
         this.offCtx.imageSmoothingEnabled = true;
         const layers: Array<[HTMLCanvasElement | null, number]> = [
             [this.lampMap, 0.10 + 0.90 * nightFactor],
-            [this.windowMap, 1 - nightFactor]
+            [this.windowMap, Math.pow(1 - nightFactor, 2.2) * 0.42]
         ];
         for (const [map, factor] of layers) {
             if (!map || factor <= 0.01) continue;
