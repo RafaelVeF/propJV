@@ -7505,10 +7505,10 @@ body {
   text-shadow: 0 2px 8px #000;
 }
 
-.lobby-slot.pos-center { left: 54%; bottom: 4%; transform: translateX(-50%) scale(1.14); z-index: 4; }
-.lobby-slot.pos-left { left: 30%; bottom: 7%; transform: translateX(-50%) scale(0.96); z-index: 2; }
-.lobby-slot.pos-far-left { left: 13%; bottom: 9%; transform: translateX(-50%) scale(0.86); z-index: 1; }
-.lobby-slot.pos-far-right { left: 81%; bottom: 7%; transform: translateX(-50%) scale(0.96); z-index: 2; }
+.lobby-slot.pos-center { left: 54%; bottom: 9%; transform: translateX(-50%) scale(1.14); z-index: 4; }
+.lobby-slot.pos-left { left: 30%; bottom: 12%; transform: translateX(-50%) scale(0.96); z-index: 2; }
+.lobby-slot.pos-far-left { left: 13%; bottom: 14%; transform: translateX(-50%) scale(0.86); z-index: 1; }
+.lobby-slot.pos-far-right { left: 81%; bottom: 12%; transform: translateX(-50%) scale(0.96); z-index: 2; }
 
 .lobby-slot-header {
   flex-wrap: nowrap;
