@@ -50,6 +50,8 @@ export interface RenderableCharacter {
   fadeKey?: string;
   /** Opacité du sprite (1 = opaque), calculée par applyProximityFade */
   alpha?: number;
+  /** Pas d'ombre projetée (propriété Tiled "ombre" = false sur l'objet ou sur son image) */
+  noShadow?: boolean;
 }
 
 /**
@@ -134,7 +136,8 @@ export function collectCharacters(state: GameState, hunterAnimator?: HunterAnima
       bodyColor: '#a855f7',
       glowColor: '#7c3aed',
       fadeKey: `decor:${decor.id}`,
-      label: `Décor : ${prop.displayName}`
+      label: `Décor : ${prop.displayName}`,
+      noShadow: decor.noShadow
     });
   });
 
@@ -254,18 +257,6 @@ export function drawCharacter(
   // Opacité de proximité : appliquée à l'ombre et au sprite (pas à la barre de vie ni au debug)
   const spriteAlpha = character.alpha ?? 1;
 
-  // A. Ombre au sol, uniquement sous les personnages (humain, chasseur) : les objets n'en ont pas,
-  // ni dans le décor ni quand un joueur s'est transformé, pour rester identiques à l'œil
-  if (hunterAnim || prop.internalName === 'prop_human') {
-    ctx.save();
-    ctx.globalAlpha = spriteAlpha;
-    ctx.beginPath();
-    // L'ancrage du sprite dépasse le centre de hitbox : place l'ombre sous les pieds.
-    ctx.ellipse(posX, posY + radius - 2, radius + 2, radius * 0.5, 0, 0, Math.PI * 2);
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.35)';
-    ctx.fill();
-    ctx.restore();
-  }
 
   // B. Rendu du Chasseur animé ou du Prop (Méthode 2 sur les bases Hunter & Duck)
   const propImg = getImage(propImages, assetPath);
@@ -316,8 +307,8 @@ export function drawCharacter(
   // C. BARRE DE VIE DYNAMIQUE (Visible UNIQUEMENT pendant shows_infos_duration après un hit)
   const now = Date.now();
   const timeSinceHit = now - (lastHitTimestamp || 0);
-  const isHealthBarVisible = (lastHitTimestamp !== undefined && lastHitTimestamp > 0) &&
-                             (timeSinceHit < GAMEPLAY_CONFIG.shows_infos_duration);
+  const isHealthBarVisible = (lastHitTimestamp !== undefined && lastHitTimestamp > 0)
+    && (timeSinceHit < GAMEPLAY_CONFIG.shows_infos_duration);
 
   if (isHealthBarVisible) {
     const safeMax = Math.max(1, maxHealth);

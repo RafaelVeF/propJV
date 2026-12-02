@@ -7,8 +7,17 @@ import {
   computeAboveTileAlpha,
   type SolidGrid
 } from './aboveFade';
+import {
+  buildLightWallGrid,
+  parseLightBlockers,
+  parseLightSources,
+  type LightBlocker,
+  type LightSource,
+  type LightWallGrid
+} from './lightParser';
 
 const ABOVE_LAYER_NAME = 'above';
+const NIGHT_LAYER_NAME = 'Night';
 const COLLISION_LAYER_NAME = 'Collision';
 
 /**
@@ -20,6 +29,10 @@ export class MapRenderer {
   private mapData: any = null;
   private decorLayout: DecorLayout | null = null;
   private readonly tilesetImg = new Image();
+
+  private lightSources: LightSource[] | null = null;
+  private lightWallGrid: LightWallGrid | null = null;
+  private lightBlockers: LightBlocker[] | null = null;
 
   // Données précalculées pour la transparence du calque "above"
   private aboveTileAlpha: Float32Array | null = null;
@@ -45,6 +58,8 @@ export class MapRenderer {
     this.aboveTileAlpha = null;
     this.aboveTileIsPillar = null;
     this.solidGrid = null;
+    this.lightSources = null;
+    this.lightWallGrid = null;
     this.load();
   }
 
@@ -114,12 +129,50 @@ export class MapRenderer {
   public drawGround(ctx: CanvasRenderingContext2D, subMap: SubMap | null = null): void {
     if (!this.isReady()) return;
     this.mapData.layers.forEach((layer: any) => {
-      if (layer.type !== 'tilelayer' || layer.name === ABOVE_LAYER_NAME) return;
+      if (layer.type !== 'tilelayer' || layer.name === ABOVE_LAYER_NAME || layer.name === NIGHT_LAYER_NAME) return;
       for (let i = 0; i < layer.data.length; i++) {
         if (layer.data[i] !== 0) this.drawTile(ctx, layer.data[i], i, layer.width);
       }
     });
     subMap?.closureTiles.forEach(t => this.drawTile(ctx, t.gid, t.index, this.mapData.width));
+  }
+
+  public drawNightLayer(ctx: CanvasRenderingContext2D, nightFactor: number): void {
+    if (!this.isReady() || nightFactor <= 0.01) return;
+    ctx.save();
+    ctx.globalAlpha = Math.max(0, Math.min(1, nightFactor));
+    this.mapData.layers.forEach((layer: any) => {
+      if (layer.type !== 'tilelayer' || layer.name !== NIGHT_LAYER_NAME) return;
+      for (let i = 0; i < layer.data.length; i++) {
+        if (layer.data[i] !== 0) this.drawTile(ctx, layer.data[i], i, layer.width);
+      }
+    });
+    ctx.restore();
+  }
+
+  public getLightSources(): LightSource[] {
+    if (!this.mapData) return [];
+    if (!this.lightSources) {
+      this.lightSources = parseLightSources(this.mapData);
+      console.log(`[LIGHTING] ${this.lightSources.length} sources lumineuses chargées sur ${this.mapId}`);
+    }
+    return this.lightSources;
+  }
+
+  public getLightWallGrid(): LightWallGrid | null {
+    if (!this.mapData) return null;
+    if (!this.lightWallGrid) {
+      this.lightWallGrid = buildLightWallGrid(this.mapData);
+    }
+    return this.lightWallGrid;
+  }
+
+  public getLightBlockers(): LightBlocker[] {
+    if (!this.mapData) return [];
+    if (!this.lightBlockers) {
+      this.lightBlockers = parseLightBlockers(this.mapData);
+    }
+    return this.lightBlockers;
   }
 
   /** Assombrit tout ce qui est hors de la zone jouable de la sous-carte */

@@ -220,3 +220,64 @@ export function drawHunterSprite(
   drawGridFrame(ctx, source, frameIndex, spec.cols, spec.frameWidth, spec.frameHeight, posX, posY, radius, hunterHat, anim.currentKey);
   return true;
 }
+
+export interface HunterCurrentFrame {
+  cacheKey: string;
+  sheet: HTMLImageElement;
+  sx: number;
+  sy: number;
+  sw: number;
+  sh: number;
+  drawW: number;
+  drawH: number;
+}
+
+export function getHunterCurrentFrame(
+  sprites: HunterSprites,
+  anim: HunterAnimState,
+  now = Date.now(),
+  emoteImages?: Map<string, HTMLImageElement>
+): HunterCurrentFrame | null {
+  if (anim.activeEmote && emoteImages) {
+    const { def, startedAt } = anim.activeEmote;
+    const emoteSheet = emoteImages.get(def.assetPath);
+    const frameMs = 1000 / (def.fps ?? HUNTER_RENDER_CONFIG.defaultFps);
+    const frameIndex = Math.floor(Math.max(0, now - startedAt) / frameMs);
+    if (frameIndex < def.frameCount && isImageReady(emoteSheet)) {
+      const col = frameIndex % def.cols;
+      const row = Math.floor(frameIndex / def.cols);
+      const scale = HUNTER_DRAW_SIZE / def.frameHeight;
+      return {
+        cacheKey: def.assetPath,
+        sheet: emoteSheet,
+        sx: col * def.frameWidth,
+        sy: row * def.frameHeight,
+        sw: def.frameWidth,
+        sh: def.frameHeight,
+        drawW: def.frameWidth * scale,
+        drawH: def.frameHeight * scale
+      };
+    }
+  }
+
+  const spec = HUNTER_SPRITE_SPECS[anim.currentKey];
+  const sheet = sprites[anim.currentKey];
+  if (!isImageReady(sheet)) return null;
+
+  const frameMs = 1000 / (spec.fps || HUNTER_RENDER_CONFIG.defaultFps);
+  const frameIndex = Math.floor(Math.max(0, now - anim.animStartedAt) / frameMs) % spec.frameCount;
+  const col = frameIndex % spec.cols;
+  const row = Math.floor(frameIndex / spec.cols);
+  const scale = HUNTER_DRAW_SIZE / spec.frameHeight;
+
+  return {
+    cacheKey: spec.assetPath,
+    sheet,
+    sx: col * spec.frameWidth,
+    sy: row * spec.frameHeight,
+    sw: spec.frameWidth,
+    sh: spec.frameHeight,
+    drawW: spec.frameWidth * scale,
+    drawH: spec.frameHeight * scale
+  };
+}

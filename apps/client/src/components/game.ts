@@ -1,6 +1,8 @@
 import { switchView } from './viewManager';
 import { networkManager } from '../network/networkManager';
 import { EmoteWheel } from '../game/ui/EmoteWheel';
+import { LightingSystem } from '../game/render/lightingSystem';
+import { drawProjectedShadows } from '../game/render/spriteShadows';
 import { DEFAULT_PLAYABLE_TAUNTS, TauntWheel } from '../game/ui/TauntWheel';
 import { TransformationWheel } from '../game/ui/TransformationWheel';
 import {
@@ -9,6 +11,7 @@ import {
   MessageType,
   normalizeCharacterColorId,
   normalizeCharacterHatId,
+  type DayTimePayload,
   type EquippedTauntSlot,
   type HunterEmoteDefinition,
   type PropDefinition
@@ -103,6 +106,18 @@ export function initGame(): void {
   const effects = new CombatEffects();
   const drones = new DroneController();
   const vfx = new VisualEffectsManager();
+  const lighting = new LightingSystem();
+  networkManager.on(MessageType.ROUND_START, (payload) => {
+    lighting.onRoundStart(payload.hidingDuration, payload.roundDuration);
+  });
+  networkManager.on(MessageType.ROUND_TIMER_TICK, (payload) => {
+    lighting.syncWithRoundTimer(payload.phase, payload.timeRemaining);
+  });
+  // Moment de la journée figé ou relancé par l'hôte (/daytime), et réglage du salon à l'arrivée
+  networkManager.on<DayTimePayload>(MessageType.DAY_TIME_SET, (payload) => {
+    lighting.setFrozenTime(typeof payload?.frozenAt === 'number' ? payload.frozenAt : null);
+    lighting.setTimeSpeed(typeof payload?.speed === 'number' ? payload.speed : 1);
+  });
   const transformationWheel = createTransformationWheel(state, propImages, vfx);
   const emoteWheel = new EmoteWheel({
     emotesList: DEFAULT_HUNTER_EMOTES,
@@ -325,6 +340,7 @@ export function initGame(): void {
   // Catalogue des props (props de base + objets transformables du tileset), connu une fois la carte chargée
   // La carte jouée est celle choisie par le vote (annoncée par le serveur avec la disposition du décor)
   let catalogLayout: ReturnType<MapRenderer['getDecorLayout']> = null;
+
   const applyMapData = () => {
     if (state.mapLayout && state.mapLayout.mapId && state.mapLayout.mapId !== map.getMapId()) {
       map.loadMap(state.mapLayout.mapId);
@@ -334,6 +350,7 @@ export function initGame(): void {
     if (layout && layout !== catalogLayout) {
       catalogLayout = layout;
       preloadPropImages(propImages, layout.catalog.props);
+      lighting.setMapLighting(map.getLightSources(), map.getLightWallGrid(), map.getLightBlockers());
       transformationWheel.setItems(layout.catalog.transformable);
     }
     syncDecor(state, layout);
@@ -348,8 +365,11 @@ export function initGame(): void {
 
     // 1. Sol et murs (+ fermetures de la sous-carte), puis objets posés au sol (tapis)
     map.drawGround(ctx, state.subMap);
+    map.drawNightLayer(ctx, lighting.getNightFactor());
     effects.drawMines(ctx, mineGroundImage);
     drawGroundDecor(ctx, state.decor, propImages);
+    lighting.drawBeamDust(ctx, state.view, canvas.width, canvas.height);
+
     // 2. Personnages triés par profondeur
     // Seuls les objets de décor proches de l'écran sont dessinés (la carte en compte un millier)
     const halfW = canvas.width / 2 / state.view.zoom + 128;
@@ -358,17 +378,34 @@ export function initGame(): void {
     const characters = collectCharacters(state, hunterAnimator, viewport);
     // Objets proches du point de vue estompés (décor et props joués, même règle) pour voir derrière
     applyProximityFade(characters, state.camera.x, state.camera.y - 16);
+
+    drawProjectedShadows(
+      ctx,
+      characters,
+      propImages,
+      lighting,
+      hunterSprites,
+      emoteImages,
+      viewport
+    );
+
     characters.forEach(c => drawCharacter(ctx, c, propImages, state.showHitbox, hunterSprites, emoteImages));
+
     // 3. Drones accompagnants + armes orientées, aides à la visée, effets combat et VFX monde
     weapons.drawHeldWeapons(ctx, effects, drones);
     effects.draw(ctx);
     vfx.updateAndDrawWorld(ctx, dtVfx);
+
     // 4. Calque "above" (haut des murs / piliers), transparent autour du point de vue
     map.drawAbove(ctx, state.camera.x, state.camera.y - 16);
+
     // 5. Hors de la sous-carte jouée : assombri
     map.drawOutsideZone(ctx, state.subMap?.zone ?? null);
 
     ctx.restore();
+
+    lighting.update(dtVfx);
+    lighting.render(ctx, canvas.width, canvas.height, state.view);
 
     // 5. Vignette & flash d'impact en espace écran
     vfx.updateAndDrawScreen(ctx, canvas.width, canvas.height, dtVfx);
