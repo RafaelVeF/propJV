@@ -3,6 +3,10 @@ import {
   MessageType,
   PlayerRole,
   CHAT_COMMANDS,
+  parseDayTimeArg,
+  describeDayTime,
+  parseTimeSpeedArg,
+  describeTimeSpeed,
   isAlive,
   type Player,
   type NetworkMessage,
@@ -28,7 +32,10 @@ export interface ChatContext {
   kickTarget: (targetId: string, kickerName: string) => boolean;
   adjustTime: (deltaSeconds: number) => { timeRemaining: number } | null;
   endMatch: () => boolean;
-  /** Appelé quand l'hôte utilise une commande qui fausse la partie (la partie devient non classée) */
+  getDayTime: () => number | null;
+  setDayTime: (frozenAt: number | null) => void;
+  getDayTimeSpeed: () => number;
+  setDayTimeSpeed: (speed: number) => void;
   onCheatCommand?: (commandName: string) => void;
 }
 
@@ -340,6 +347,41 @@ export function handleChatMessage(payload: unknown, ctx: ChatContext): void {
         if (!target) return;
         const enabled = ctx.toggleGod(target.id);
         broadcastSystemMessage(`${target.name} : Mode God ${enabled ? 'ACTIVÉ' : 'DÉSACTIVÉ'}.`);
+        return;
+      }
+
+      case 'daytime': {
+        if (!parts[1]) {
+          sendSystemMessage(`Moment de la journée : ${describeDayTime(ctx.getDayTime())}. Utilisation : ${def.syntax}`);
+          return;
+        }
+        const value = parseDayTimeArg(parts[1]);
+        if (value === 'invalid') {
+          sendSystemMessage(`Moment invalide. Utilisation : ${def.syntax}`);
+          return;
+        }
+        ctx.setDayTime(value);
+        broadcastSystemMessage(
+          value === null
+            ? `${senderName} a relancé le cycle jour/nuit.`
+            : `${senderName} a figé le moment de la journée : ${describeDayTime(value)}.`
+        );
+        return;
+      }
+
+      case 'timespeed': {
+        if (!parts[1]) {
+          sendSystemMessage(`Cycle jour/nuit : ${describeTimeSpeed(ctx.getDayTimeSpeed())}. Utilisation : ${def.syntax}`);
+          return;
+        }
+        const speed = parseTimeSpeedArg(parts[1]);
+        if (speed === 'invalid') {
+          sendSystemMessage(`Vitesse invalide. Utilisation : ${def.syntax}`);
+          return;
+        }
+        ctx.setDayTimeSpeed(speed);
+        const frozen = ctx.getDayTime() !== null ? ' (le moment est figé : tapez /daytime auto pour relancer le cycle)' : '';
+        broadcastSystemMessage(`${senderName} a réglé le cycle jour/nuit : ${describeTimeSpeed(speed)}.${frozen}`);
         return;
       }
 

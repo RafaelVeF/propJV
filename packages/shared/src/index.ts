@@ -45,6 +45,8 @@ export enum MessageType {
   HUNTER_EMOTE = 'HUNTER_EMOTE',
   CHAT_MESSAGE = 'CHAT_MESSAGE',
   HITBOX_TOGGLE = 'HITBOX_TOGGLE',
+  /** Moment de la journée figé par l'hôte (/daytime), ou cycle normal rétabli */
+  DAY_TIME_SET = 'DAY_TIME_SET',
 
   // État général
   GAME_START = 'GAME_START',
@@ -337,6 +339,8 @@ export interface PropVariant {
    * Absent : le joueur transformé garde un cercle de rayon hitboxRadius.
    */
   collision?: { x: number; y: number; width: number; height: number };
+  /** Pas d'ombre projetée (propriété "ombre" décochée sur l'image dans Tiled) : objet ET joueur transformé */
+  noShadow?: boolean;
 }
 
 export interface PropDefinition {

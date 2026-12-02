@@ -255,6 +255,10 @@ interface GameRoom {
     playerRegenTimers: Map<string, number>;
     /** Joueurs en mode God (0 dégât, traverse les obstacles) */
     godPlayers: Set<string>;
+    /** Moment de la journée figé par l'hôte (/daytime), null = cycle normal */
+    frozenDayTime: number | null;
+    /** Vitesse du cycle jour/nuit choisie par l'hôte (/timespeed), 1 = normale */
+    dayTimeSpeed: number;
     /** Multiplicateurs de vitesse personnalisés (/speed) */
     playerSpeeds: Map<string, number>;
     /** Armes de chaque chasseur (munitions, délais), recréées à chaque manche */
@@ -1145,6 +1149,8 @@ function createRoom(isFreeplay: boolean = false): GameRoom {
         playerInputs: roomInputs,
         playerRegenTimers: roomRegenTimers,
         godPlayers: new Set<string>(),
+        frozenDayTime: null,
+        dayTimeSpeed: 1,
         playerSpeeds: new Map<string, number>(),
         arsenals: roomArsenals,
         pendingGrenades: [],
@@ -1326,6 +1332,12 @@ function joinRoom(ws: WebSocket, playerId: string, room: GameRoom, customName?: 
     // Le nouveau joueur reçoit la disposition actuelle des objets de décor
     if (ws.readyState === WebSocket.OPEN) {
         ws.send(JSON.stringify({ type: MessageType.MAP_LAYOUT, payload: room.decor } satisfies NetworkMessage));
+        // Moment de la journée du salon (figé par l'hôte ou cycle normal) : toujours envoyé,
+        // pour qu'un joueur venant d'un autre salon ne garde pas l'ancien réglage
+        ws.send(JSON.stringify({
+            type: MessageType.DAY_TIME_SET,
+            payload: { frozenAt: room.frozenDayTime, speed: room.dayTimeSpeed }
+        } satisfies NetworkMessage));
     }
 
     // Notifie les autres joueurs du salon
@@ -1842,6 +1854,22 @@ wss.on('connection', (ws) => {
                             kickPlayerFromRoom(room, targetId, `Vous avez été expulsé par ${kickerName}.`),
                         adjustTime: (deltaSeconds) => room.roundManager.adjustTime(deltaSeconds),
                         endMatch: () => endRoomMatch(room),
+                        getDayTime: () => room.frozenDayTime,
+                        setDayTime: (frozenAt) => {
+                            room.frozenDayTime = frozenAt;
+                            broadcastToRoom(room.key, {
+                                type: MessageType.DAY_TIME_SET,
+                                payload: { frozenAt, speed: room.dayTimeSpeed }
+                            });
+                        },
+                        getDayTimeSpeed: () => room.dayTimeSpeed,
+                        setDayTimeSpeed: (speed) => {
+                            room.dayTimeSpeed = speed;
+                            broadcastToRoom(room.key, {
+                                type: MessageType.DAY_TIME_SET,
+                                payload: { frozenAt: room.frozenDayTime, speed }
+                            });
+                        },
                         onCheatCommand: (commandName) => {
                             if (room.isFreeplay || !room.telemetryTracker.isActive() || room.telemetryTracker.isUnranked()) return;
                             room.telemetryTracker.markUnranked();
