@@ -466,3 +466,13 @@ CREATE TABLE user_sessions (
     CONSTRAINT fk_user_sessions_user FOREIGN KEY (user_id) REFERENCES users (user_id) ON DELETE CASCADE,
     INDEX idx_user_sessions_user (user_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 24. Progression de la visite libre (JPO) : flags de quêtes et lieux découverts, un enregistrement par joueur
+CREATE TABLE users_visit_progress (
+    user_id INT NOT NULL,
+    progress JSON NOT NULL,
+    creation_date DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    modification_date DATETIME NULL DEFAULT NULL ON UPDATE CURRENT_TIMESTAMP,
+    CONSTRAINT pk_users_visit_progress PRIMARY KEY (user_id),
+    CONSTRAINT fk_users_visit_progress_user FOREIGN KEY (user_id) REFERENCES users (user_id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

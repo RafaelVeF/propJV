@@ -5,12 +5,15 @@ import { requireAuth, AuthRequest } from '../middlewares/requireAuth.js';
 import {
   computeAchievementProgress,
   ACHIEVEMENTS_METADATA,
-  PlayerStatsContext
+  PlayerStatsContext,
+  parseVisitAchievementIds
 } from '../services/achievementsLogic.js';
 import {
   AchievementItem,
   AchievementsOverviewResponse,
-  ClaimAchievementResponse
+  ClaimAchievementResponse,
+  VISIT_ACHIEVEMENT_PREFIX,
+  VisitAchievementsReportResponse
 } from '@prop-hunt/shared';
 
 const router: Router = Router();
@@ -222,6 +225,62 @@ router.get('/', requireAuth, async (req: AuthRequest, res: Response): Promise<vo
   } catch (error) {
     console.error('Erreur GET /achievements :', error);
     res.status(500).json({ success: false, message: 'Erreur interne lors de la récupération des succès.' });
+  }
+});
+
+interface VisitAchievementRow extends RowDataPacket {
+  achievement_id: number;
+  internal_name: string;
+  target_value: number;
+  is_unlocked: number | null;
+}
+
+// POST /api/achievements/visit : succès de la visite libre débloqués par le client (body : { ids: string[] })
+// La visite se joue hors ligne : le client envoie ses succès dès que le joueur est connecté.
+// Seuls les succès "visit_*" peuvent être débloqués ainsi, une seule fois chacun.
+router.post('/visit', requireAuth, async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const userId = Number((req.user as any)?.userId);
+    if (!userId || Number.isNaN(userId)) {
+      res.status(401).json({ success: false, message: 'Utilisateur non authentifié.' });
+      return;
+    }
+
+    const names = parseVisitAchievementIds(req.body);
+    if (names.length === 0) {
+      res.status(400).json({ success: false, message: 'Aucun succès de visite valide.' });
+      return;
+    }
+
+    const [rows] = await pool.query<VisitAchievementRow[]>(
+      `SELECT a.achievement_id, a.internal_name, a.target_value, ua.is_unlocked
+       FROM achievements a
+       LEFT JOIN users_achievements ua ON ua.achievement_id = a.achievement_id AND ua.user_id = ?
+       WHERE a.internal_name IN (?)`,
+      [userId, names]
+    );
+
+    const toUnlock = rows.filter((r) => !r.is_unlocked);
+    for (const row of toUnlock) {
+      await pool.query(
+        `INSERT INTO users_achievements (user_id, achievement_id, progress, is_unlocked, unlocked_at, created_by)
+         VALUES (?, ?, ?, 1, NOW(), ?)
+         ON DUPLICATE KEY UPDATE
+           progress = VALUES(progress),
+           is_unlocked = 1,
+           unlocked_at = COALESCE(users_achievements.unlocked_at, NOW())`,
+        [userId, row.achievement_id, row.target_value, userId]
+      );
+    }
+
+    const response: VisitAchievementsReportResponse = {
+      success: true,
+      newlyUnlocked: toUnlock.map((r) => r.internal_name.slice(VISIT_ACHIEVEMENT_PREFIX.length))
+    };
+    res.json(response);
+  } catch (error) {
+    console.error('Erreur POST /achievements/visit :', error);
+    res.status(500).json({ success: false, message: "Erreur interne lors de l'enregistrement des succès de visite." });
   }
 });
 

@@ -14,6 +14,7 @@ import { renderHowToPlay, initHowToPlay } from './components/howToPlay';
 import { renderFriends, initFriends } from './components/friends';
 import { renderStats, initStats } from './components/stats';
 import { renderGame, initGame } from './components/game';
+import { renderGuidedTour, initGuidedTour } from './components/guidedTour';
 import { renderAchievements, initAchievements } from './components/achievements';
 import { renderAuth, initAuth } from './components/auth';
 
@@ -32,6 +33,7 @@ if (uiLayer) {
     renderFriends(),
     renderStats(),
     renderGame(),
+    renderGuidedTour(),
     renderAchievements(),
     renderAuth(),
   ].join('\n');
@@ -55,5 +57,6 @@ initHowToPlay();
 initFriends();
 initStats();
 initGame();
+initGuidedTour();
 initAchievements();
 initAuth();

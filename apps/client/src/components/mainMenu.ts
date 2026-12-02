@@ -1,8 +1,6 @@
 import logoUrl from '../assets/propJV_logo.png';
 import { switchView } from './viewManager';
-import { networkManager } from '../network/networkManager';
 import {
-  MessageType,
   DEFAULT_HUNTER_EMOTES,
   normalizeCharacterColorId,
   normalizeCharacterHatId,
@@ -89,7 +87,7 @@ export function renderMainMenu(): string {
               </button>
 
               <button type="button" class="mm-freeplay-link" id="btn-freeplay" data-mm-nav="freeplay">
-                <span>MODE FREEPLAY · ENTRAÎNEMENT SOLO</span>
+                <span>VISITE GUIDÉE · JPO VIRTUELLE</span>
                 <span class="mm-link-arrow" aria-hidden="true">→</span>
               </button>
             </div>
@@ -696,7 +694,7 @@ export function initMainMenu(): void {
   if (!viewMain) return;
 
   const viewLocal = document.getElementById('view-local');
-  const viewGame = document.getElementById('view-game');
+  const viewTour = document.getElementById('view-tour');
   const viewSettings = document.getElementById('view-settings');
   const viewProfile = document.getElementById('view-profile');
   const viewLocker = document.getElementById('view-locker');
@@ -719,8 +717,7 @@ export function initMainMenu(): void {
         switchView(viewMain, viewLocal);
         break;
       case 'freeplay':
-        networkManager.send(MessageType.CREATE_ROOM, { isFreeplay: true });
-        if (viewGame) switchView(viewMain, viewGame);
+        if (viewTour) switchView(viewMain, viewTour);
         break;
       case 'how-to-play':
         switchView(viewMain, viewHowToPlay);

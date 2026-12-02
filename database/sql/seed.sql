@@ -1,4 +1,7 @@
 -- Référentiel statique essentiel de PropJV (idempotent, compatible MySQL 8+ et TiDB Cloud).
+-- Les textes écrits dans ce fichier sont comparés aux colonnes utf8mb4_unicode_ci des tables :
+-- la connexion doit utiliser la même collation, sinon « Illegal mix of collations » (TiDB Cloud).
+SET NAMES utf8mb4 COLLATE utf8mb4_unicode_ci;
 -- Les cartes (maps), props et associations (maps_props) sont gérés séparément par catalog_sync.sql (généré via pnpm sync:catalog).
 
 -- 1. Langues supportées
@@ -25,7 +28,16 @@ INSERT INTO achievements (internal_name, reward, target_value) VALUES
 ('ach_streak_3',      150,    3),
 ('ach_make_friend',    50,    1),
 ('ach_damage_dealer', 150,  500),
-('ach_veteran',       150,   10)
+('ach_veteran',       150,   10),
+-- Succès de la visite libre (JPO), débloqués par le client puis envoyés via POST /api/achievements/visit
+('visit_explorateur',     50, 1),
+('visit_futur_bde',       25, 1),
+('visit_premiere_quete',  25, 1),
+('visit_diplome',         50, 1),
+('visit_debogueur',       25, 1),
+('visit_camp',            25, 1),
+('visit_collectionneur',  75, 1),
+('visit_serviable',      100, 1)
 ON DUPLICATE KEY UPDATE
     reward = VALUES(reward),
     target_value = VALUES(target_value);
@@ -66,6 +78,22 @@ FROM (
     UNION ALL SELECT 'ach_damage_dealer',  'fr', 'Gros Calibres',          'Infligez un total de 500 dégâts aux adversaires.'
     UNION ALL SELECT 'ach_veteran',        'en', 'PropJV Veteran',         'Play at least 10 full matches.'
     UNION ALL SELECT 'ach_veteran',        'fr', 'Vétéran de PropJV',      'Disputez au moins 10 parties complètes.'
+    UNION ALL SELECT 'visit_explorateur',    'en', 'Department Explorer',     'Discover every place of the guided tour.'
+    UNION ALL SELECT 'visit_explorateur',    'fr', 'Explorateur du département', 'Découvrez tous les lieux de la visite.'
+    UNION ALL SELECT 'visit_futur_bde',      'en', 'Future BDE Member',       'Complete the student union quiz during the tour.'
+    UNION ALL SELECT 'visit_futur_bde',      'fr', 'Futur membre du BDE',     'Terminez le quiz du BDE pendant la visite.'
+    UNION ALL SELECT 'visit_premiere_quete', 'en', 'Helping Hand',            'Complete your first quest during the tour.'
+    UNION ALL SELECT 'visit_premiere_quete', 'fr', 'Premier coup de main',    'Terminez une première quête pendant la visite.'
+    UNION ALL SELECT 'visit_diplome',        'en', 'Guest of Honour',         'Receive the diploma from the thesis jury.'
+    UNION ALL SELECT 'visit_diplome',        'fr', 'Visiteur d’honneur',      'Recevez le diplôme du Jury de soutenance.'
+    UNION ALL SELECT 'visit_debogueur',      'en', 'Budding Debugger',        'Fix Nathan’s bug.'
+    UNION ALL SELECT 'visit_debogueur',      'fr', 'Débogueur en herbe',      'Résolvez le bug de Nathan.'
+    UNION ALL SELECT 'visit_camp',           'en', 'Pick a Side',             'Take sides in the Java vs C# debate.'
+    UNION ALL SELECT 'visit_camp',           'fr', 'Choisis ton camp',        'Prenez parti dans le débat Java contre C#.'
+    UNION ALL SELECT 'visit_collectionneur', 'en', 'Grand Duck Master',       'Gather the seven debugging ducks in the museum.'
+    UNION ALL SELECT 'visit_collectionneur', 'fr', 'Grand maître du canard',  'Réunissez les sept canards de débogage au musée.'
+    UNION ALL SELECT 'visit_serviable',      'en', 'Most Helpful Visitor',    'Complete every quest of the tour.'
+    UNION ALL SELECT 'visit_serviable',      'fr', 'Le plus serviable du département', 'Terminez toutes les quêtes de la visite.'
 ) AS v
 INNER JOIN achievements a ON a.internal_name = v.internal_name
 INNER JOIN languages l ON l.language_code = v.lang_code

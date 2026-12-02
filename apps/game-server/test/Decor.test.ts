@@ -3,6 +3,7 @@ import assert from 'node:assert';
 import {
   parseDecorLayout,
   pickRoomVariants,
+  pickTourRoomVariants,
   getDecorObjects,
   getDecorColliders,
   getDecorSolidColliders,
@@ -387,6 +388,28 @@ describe('Objets de décor, props transformables et sous-cartes', () => {
       seen.add(`${v.cuisine}-${v.bureau}`);
     }
     assert.strictEqual(seen.size, 6, 'toutes les combinaisons cuisine x bureau sortent');
+  });
+
+  it('7b. Variante imposée par la salle : "variante_partie" en partie, "variante_visite" pendant la visite, même vide', () => {
+    const map = makeMap();
+    const rooms = (map.layers as Array<{ name: string; objects?: Array<Record<string, unknown>> }>).find(l => l.name === 'Salles')!;
+    const bureau = rooms.objects!.find(o => o.name === 'bureau')!;
+    bureau.properties = [
+      { name: 'variante_partie', type: 'int', value: 2 },
+      { name: 'variante_visite', type: 'int', value: 3 }
+    ];
+    const layout = parseDecorLayout(map);
+    for (const r of [0, 0.5, 0.99]) {
+      assert.strictEqual(pickRoomVariants(layout, () => r).bureau, 2, 'toujours la V2 en partie');
+    }
+    const tour = pickTourRoomVariants(layout);
+    assert.strictEqual(tour.bureau, 3, 'la V3 pendant la visite, même vide');
+    assert.strictEqual(getDecorObjects(layout, tour).filter(o => o.room === 'bureau').length, 0, 'salle sans mobilier');
+    assert.strictEqual(tour.cuisine, 1, 'les autres salles gardent leur plus petite variante');
+
+    // Sans propriété : la visite prend la plus petite variante non vide
+    const plain = pickTourRoomVariants(parseDecorLayout(makeMap()));
+    assert.strictEqual(plain.bureau, 1);
   });
 
   it('8. Sous-cartes : zone, fermetures, spawns, décalage du groupe et carte entière par défaut', () => {
