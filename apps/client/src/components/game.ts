@@ -1,10 +1,22 @@
 import { switchView } from './viewManager';
 import { networkManager } from '../network/networkManager';
 import { EmoteWheel } from '../game/ui/EmoteWheel';
+import { DEFAULT_PLAYABLE_TAUNTS, TauntWheel } from '../game/ui/TauntWheel';
 import { TransformationWheel } from '../game/ui/TransformationWheel';
-import { DEFAULT_HUNTER_EMOTES, DEFAULT_PROPS, MessageType, type PropDefinition } from '@prop-hunt/shared';
+import {
+  DEFAULT_HUNTER_EMOTES,
+  DEFAULT_PROPS,
+  MessageType,
+  normalizeCharacterColorId,
+  normalizeCharacterHatId,
+  type EquippedTauntSlot,
+  type HunterEmoteDefinition,
+  type PropDefinition
+} from '@prop-hunt/shared';
+import { getSession } from '../services/authService';
+import { fetchLockerOverview, loadGuestCharacterColors, loadGuestTauntSlots } from '../services/lockerService';
 import { createGameState, VISION_RADIUS, type GameState } from '../game/state';
-import { loadDroneImages, loadMineGroundImage, loadEmoteImages, loadHunterSprites, loadPropImages, loadWeaponImages, preloadPropImages } from '../game/assets';
+import { loadDroneImages, loadEmoteImages, loadHunterSprites, loadMineGroundImage, loadPropImages, loadWeaponImages, preloadPropImages } from '../game/assets';
 import { syncDecor } from '../game/map/decorSync';
 import { musicManager } from '../audio/MusicManager';
 import { MapRenderer } from '../game/map/mapRenderer';
@@ -81,7 +93,7 @@ export function initGame(): void {
   const weaponImages = loadWeaponImages();
   const mineGroundImage = loadMineGroundImage();
   const droneImages = loadDroneImages();
-  const hunterSprites = loadHunterSprites();
+  const hunterSprites = loadHunterSprites('Hunter');
   const emoteImages = loadEmoteImages();
   const hunterAnimator = new HunterAnimator();
   const map = new MapRenderer();
@@ -95,6 +107,8 @@ export function initGame(): void {
   const emoteWheel = new EmoteWheel({
     emotesList: DEFAULT_HUNTER_EMOTES,
     emoteImages,
+    getSkinId: () => state.player.skinId,
+    getHunterColor: () => state.player.hunterColor,
     onSelectEmote: (emote) => {
       if (!networkManager.localPlayerId) return;
       hunterAnimator.playEmote(networkManager.localPlayerId, emote.id);
@@ -104,6 +118,69 @@ export function initGame(): void {
       });
     }
   });
+  const tauntWheel = new TauntWheel({
+    onSelectTaunt: (taunt) => {
+      if (!networkManager.localPlayerId) return;
+      networkManager.send(MessageType.PROP_WHISTLE, {
+        playerId: networkManager.localPlayerId,
+        soundKey: taunt.internalName || taunt.audioPath
+      });
+    }
+  });
+
+  const syncLockerPreferences = () => {
+    if (!getSession()) {
+      const guest = loadGuestCharacterColors();
+      state.player.hunterColor = guest.hunterColor;
+      state.player.propColor = guest.propColor;
+      state.player.droneColor = guest.droneColor;
+      state.player.hunterHat = guest.hunterHat;
+      state.player.propHat = guest.propHat;
+      const guestTaunts = loadGuestTauntSlots()
+        .map((id) => DEFAULT_PLAYABLE_TAUNTS.find((t) => t.tauntId === id))
+        .filter((t): t is EquippedTauntSlot => Boolean(t));
+      tauntWheel.setItems(guestTaunts);
+      return;
+    }
+
+    void fetchLockerOverview()
+      .then((overview) => {
+        if (!overview?.success) return;
+        if (overview.activeClassId) {
+          state.player.skinId = overview.activeClassId;
+        }
+        state.player.hunterColor = normalizeCharacterColorId(overview.hunterColor);
+        state.player.propColor = normalizeCharacterColorId(overview.propColor);
+        state.player.droneColor = normalizeCharacterColorId(overview.droneColor);
+        state.player.hunterHat = normalizeCharacterHatId(overview.hunterHat);
+        state.player.propHat = normalizeCharacterHatId(overview.propHat);
+        if (Array.isArray(overview.equippedEmoteSlots)) {
+          const equipped = overview.equippedEmoteSlots
+            .map((id) => DEFAULT_HUNTER_EMOTES.find((e) => e.id === id))
+            .filter((e): e is HunterEmoteDefinition => Boolean(e));
+          if (equipped.length > 0) {
+            emoteWheel.setItems(equipped);
+          }
+        }
+        if (Array.isArray(overview.equippedTauntSlots)) {
+          const equippedTaunts = overview.equippedTauntSlots.filter(
+            (slot): slot is EquippedTauntSlot => Boolean(slot)
+          );
+          tauntWheel.setItems(equippedTaunts);
+        }
+      })
+      .catch(() => {
+        // Repli silencieux sur les valeurs actuelles
+      });
+  };
+
+  syncLockerPreferences();
+  const gameViewObserver = new MutationObserver(() => {
+    if (viewGame.classList.contains('active') && !viewGame.classList.contains('hidden')) {
+      syncLockerPreferences();
+    }
+  });
+  gameViewObserver.observe(viewGame, { attributes: true, attributeFilter: ['class'] });
   const weapons = new WeaponController(state, canvas, document.getElementById('weapon-hud'), weaponImages, droneImages);
   const roundHud = new RoundHud();
   const minimap = new MinimapController(state, map);
@@ -128,6 +205,7 @@ export function initGame(): void {
     minimap.setFullMapOpen(false);
     drones.clear();
     emoteWheel.close();
+    tauntWheel.close();
     chat.close();
     chat.clearMessages();
     musicManager.stop();
@@ -145,6 +223,7 @@ export function initGame(): void {
   const spectator = new SpectatorController(state, () => {
     if (state.spectator.active && transformationWheel.getIsOpen()) transformationWheel.toggle();
     if (state.spectator.active && emoteWheel.getIsOpen()) emoteWheel.close();
+    if (state.spectator.active && tauntWheel.getIsOpen()) tauntWheel.close();
     weapons.updateHud();
     updateStatus();
   });
@@ -167,6 +246,7 @@ export function initGame(): void {
       hud.setPauseMenuOpen(false);
       minimap.setFullMapOpen(false);
       emoteWheel.close();
+      tauntWheel.close();
       chat.close();
       chat.clearMessages();
       switchView(viewGame, viewLobby);
@@ -189,6 +269,7 @@ export function initGame(): void {
     viewGame,
     transformationWheel,
     emoteWheel,
+    tauntWheel,
     weapons,
     spectator,
     chat,
@@ -204,7 +285,7 @@ export function initGame(): void {
   /** Entrées, envoi de l'intention de mouvement, interpolation et mise à jour des drones / animations */
   const update = () => {
     const { player } = state;
-    const freezeMovement = transformationWheel.getIsOpen() || emoteWheel.getIsOpen() || chat.getIsOpen();
+    const freezeMovement = transformationWheel.getIsOpen() || emoteWheel.getIsOpen() || tauntWheel.getIsOpen() || chat.getIsOpen();
     let { vx, vy } = freezeMovement ? { vx: 0, vy: 0 } : readMovementInput(state);
 
     if (spectator.isActive) {
@@ -293,7 +374,7 @@ export function initGame(): void {
     vfx.updateAndDrawScreen(ctx, canvas.width, canvas.height, dtVfx);
 
     // 6. Réticule, HUD unifié, roues radiales et minimap
-    const wheelOpen = transformationWheel.getIsOpen() || emoteWheel.getIsOpen();
+    const wheelOpen = transformationWheel.getIsOpen() || emoteWheel.getIsOpen() || tauntWheel.getIsOpen();
     if (!wheelOpen) drawCrosshair(ctx, state, weapons, effects);
     weapons.updateHud();
     if (wheelOpen) canvas.style.cursor = 'default';
@@ -302,6 +383,8 @@ export function initGame(): void {
       transformationWheel.render(ctx, canvas.width, canvas.height);
     } else if (emoteWheel.getIsOpen()) {
       emoteWheel.render(ctx, canvas.width, canvas.height);
+    } else if (tauntWheel.getIsOpen()) {
+      tauntWheel.render(ctx, canvas.width, canvas.height);
     }
     hud.update();
     minimap.render();

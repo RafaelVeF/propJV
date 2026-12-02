@@ -172,7 +172,17 @@ export function renderSettings(): string {
 
               <div class="settings-keycap-row">
                 <div class="keycap-row-info">
-                  <span class="binding-action">Rechargement arme (Hunter) / Rotation &amp; Sifflet (Prop)</span>
+                  <span class="binding-action">Roue des Taunts (Prop)</span>
+                  <span class="binding-camp blue-text">PROP</span>
+                </div>
+                <div class="keycap-group">
+                  <kbd class="keycap">F</kbd>
+                </div>
+              </div>
+
+              <div class="settings-keycap-row">
+                <div class="keycap-row-info">
+                  <span class="binding-action">Rechargement arme (Hunter) / Rotation (Prop)</span>
                   <span class="binding-camp blue-text">TACTIQUE</span>
                 </div>
                 <div class="keycap-group">

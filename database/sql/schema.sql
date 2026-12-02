@@ -205,7 +205,7 @@ CREATE TABLE users_taunts (
     CONSTRAINT pk_users_taunts PRIMARY KEY (user_taunt_id),
     CONSTRAINT uq_users_taunts_entry UNIQUE (user_id, taunt_id),
     CONSTRAINT uq_users_taunts_wheel UNIQUE (user_id, wheel_slot),
-    CONSTRAINT chk_wheel_slot CHECK (wheel_slot IS NULL OR (wheel_slot >= 1 AND wheel_slot <= 5)),
+    CONSTRAINT chk_wheel_slot CHECK (wheel_slot IS NULL OR (wheel_slot >= 1 AND wheel_slot <= 6)),
     CONSTRAINT fk_users_taunts_user FOREIGN KEY (user_id) REFERENCES users (user_id) ON DELETE CASCADE,
     CONSTRAINT fk_users_taunts_taunt FOREIGN KEY (taunt_id) REFERENCES taunts (taunt_id) ON DELETE CASCADE,
     CONSTRAINT fk_users_taunts_created_by FOREIGN KEY (created_by) REFERENCES users (user_id) ON DELETE SET NULL,

@@ -3,6 +3,8 @@ import { networkManager } from '../network/networkManager';
 import { showLocalRoomNotice } from './localGame';
 import {
   MessageType,
+  normalizeCharacterColorId,
+  normalizeCharacterHatId,
   type LobbyPlayerInfo,
   type LobbyStatePayload,
   type StartCountdownPayload,
@@ -17,6 +19,8 @@ import {
   type RoomSettingsUpdatedPayload,
   type RoomVisibility
 } from '@prop-hunt/shared';
+import { drawHatOnHunterFrame } from '../game/render/hatOverlay';
+import { getRecoloredSpriteSource } from '../game/render/paletteSwap';
 import { getMapPreview } from '../game/map/mapPreview';
 import { preloadMap } from '../game/map/mapLoader';
 import { LobbyChatManager } from '../game/ui/LobbyChatManager';
@@ -741,6 +745,7 @@ export function initLobby(): void {
   let animFrame = 0;
 
   // Chargement des spritesheets IdleHuntLeft / IdleHuntRight (grille 3x3, 8 frames actives + 9e case vide)
+  // et recolorisation dynamique via Méthode 2
   const hunterSpriteLeft = new Image();
   hunterSpriteLeft.src = '/assets/characters/Hunter/IdleHuntLeft.png';
   hunterSpriteLeft.onload = () => drawLobbyAvatars();
@@ -752,11 +757,15 @@ export function initLobby(): void {
     const canvases = document.querySelectorAll<HTMLCanvasElement>('.lobby-avatar-canvas');
     canvases.forEach((canvas, idx) => {
       const facing = canvas.dataset.facing === 'right' ? 'right' : 'left';
-      const sprite = facing === 'right' && hunterSpriteRight.complete && hunterSpriteRight.naturalWidth > 0
-        ? hunterSpriteRight
-        : hunterSpriteLeft;
+      const sprite =
+        facing === 'right' && hunterSpriteRight.complete && hunterSpriteRight.naturalWidth > 0
+          ? hunterSpriteRight
+          : hunterSpriteLeft;
       if (!sprite.complete || sprite.naturalWidth === 0) return;
 
+      const hunterColor = normalizeCharacterColorId(canvas.dataset.hunterColor);
+      const hunterHat = normalizeCharacterHatId(canvas.dataset.hunterHat);
+      const source = getRecoloredSpriteSource(sprite, 'hunter', hunterColor);
       const frameW = sprite.width / 3;
       const frameH = sprite.height / 3;
       const ctx = canvas.getContext('2d');
@@ -769,7 +778,7 @@ export function initLobby(): void {
       const row = Math.floor(frameIndex / 3);
 
       ctx.drawImage(
-        sprite,
+        source,
         col * frameW,
         row * frameH,
         frameW,
@@ -778,6 +787,16 @@ export function initLobby(): void {
         0,
         canvas.width,
         canvas.height
+      );
+      drawHatOnHunterFrame(
+        ctx,
+        hunterHat,
+        facing === 'right' ? 'idle_right' : 'idle_left',
+        frameIndex,
+        0,
+        0,
+        canvas.width,
+        frameW
       );
     });
   }
@@ -933,7 +952,7 @@ export function initLobby(): void {
           </div>
           ${kickHtml}
         </div>
-        <canvas class="lobby-avatar-canvas" width="256" height="256" data-facing="${facing}"></canvas>
+        <canvas class="lobby-avatar-canvas" width="256" height="256" data-facing="${facing}" data-hunter-color="${p.hunterColor ?? 'base'}" data-hunter-hat="${p.hunterHat ?? 'none'}"></canvas>
         <div class="lobby-pedestal"></div>
       </div>
     `;

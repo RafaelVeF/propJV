@@ -88,6 +88,215 @@ export const GAMEPLAY_CONFIG: GameplayConfig = {
   regeneration_amount: 1           // +1 PV
 };
 
+export type CharacterColorId =
+  | 'base'
+  | 'red'
+  | 'black'
+  | 'violet'
+  | 'cowboy'
+  | 'emerald'
+  | 'sunset'
+  | 'iron'
+  | 'bronze'
+  | 'silver'
+  | 'gold'
+  | 'platinum'
+  | 'crystal'
+  | 'diamond';
+
+export type CharacterColorUnlockSource = 'free' | 'shop' | 'achievement';
+
+export interface CharacterColorOption {
+  id: CharacterColorId;
+  label: string;
+  hunterBaseLabel: string;
+  propBaseLabel: string;
+  swatchHex: string;
+  swatchGradient?: string;
+  propSwatchHex?: string;
+  unlockSource: CharacterColorUnlockSource;
+  achievementHint?: string;
+}
+
+function achievementColor(
+  id: CharacterColorId,
+  label: string,
+  swatchHex: string,
+  swatchGradient: string
+): CharacterColorOption {
+  return {
+    id,
+    label,
+    hunterBaseLabel: label,
+    propBaseLabel: label,
+    swatchHex,
+    swatchGradient,
+    unlockSource: 'achievement',
+    achievementHint: '???'
+  };
+}
+
+export const CHARACTER_COLOR_OPTIONS: CharacterColorOption[] = [
+  {
+    id: 'base',
+    label: 'Gris / Base',
+    hunterBaseLabel: 'Gris',
+    propBaseLabel: 'Jaune',
+    swatchHex: '#94a3b8',
+    propSwatchHex: '#facc15',
+    unlockSource: 'free'
+  },
+  {
+    id: 'red',
+    label: 'Rouge',
+    hunterBaseLabel: 'Rouge',
+    propBaseLabel: 'Rouge',
+    swatchHex: '#dc2626',
+    unlockSource: 'shop'
+  },
+  {
+    id: 'black',
+    label: 'Noir',
+    hunterBaseLabel: 'Noir',
+    propBaseLabel: 'Noir',
+    swatchHex: '#1f2937',
+    unlockSource: 'shop'
+  },
+  {
+    id: 'violet',
+    label: 'Violet',
+    hunterBaseLabel: 'Violet (Fuchsia)',
+    propBaseLabel: 'Violet (Fuchsia)',
+    swatchHex: '#d946ef',
+    unlockSource: 'shop'
+  },
+  {
+    id: 'cowboy',
+    label: 'Cowboy',
+    hunterBaseLabel: 'Cowboy',
+    propBaseLabel: 'Cowboy',
+    swatchHex: '#c2864e',
+    swatchGradient: 'linear-gradient(135deg, #c2864e 0%, #c2864e 48%, #4772ab 52%, #253b59 100%)',
+    unlockSource: 'shop'
+  },
+  {
+    id: 'emerald',
+    label: 'Émeraude',
+    hunterBaseLabel: 'Émeraude',
+    propBaseLabel: 'Émeraude',
+    swatchHex: '#10b981',
+    swatchGradient: 'linear-gradient(135deg, #34d399 0%, #059669 52%, #06b6d4 100%)',
+    unlockSource: 'shop'
+  },
+  {
+    id: 'sunset',
+    label: 'Crépuscule',
+    hunterBaseLabel: 'Crépuscule',
+    propBaseLabel: 'Crépuscule',
+    swatchHex: '#f97316',
+    swatchGradient: 'linear-gradient(135deg, #fb923c 0%, #ef4444 45%, #7c3aed 100%)',
+    unlockSource: 'shop'
+  },
+  achievementColor('iron', 'Fer', '#64748b', 'linear-gradient(135deg, #b8c6d8 0%, #64748b 52%, #1e293b 100%)'),
+  achievementColor('bronze', 'Bronze', '#b45309', 'linear-gradient(135deg, #fed7aa 0%, #c2641e 50%, #3b1908 100%)'),
+  achievementColor('silver', 'Argent', '#cbd5e1', 'linear-gradient(135deg, #ffffff 0%, #b8c6d8 52%, #3a4658 100%)'),
+  achievementColor('gold', 'Or', '#facc15', 'linear-gradient(135deg, #fef9c3 0%, #eab308 50%, #683404 100%)'),
+  achievementColor('platinum', 'Platine', '#a5b4fc', 'linear-gradient(135deg, #ffffff 0%, #b4bef8 50%, #363a62 100%)'),
+  achievementColor('crystal', 'Cristal', '#38bdf8', 'linear-gradient(135deg, #d8f8ff 0%, #38bdf8 48%, #a855f7 82%, #1e2a76 100%)'),
+  achievementColor('diamond', 'Diamant', '#22d3ee', 'linear-gradient(135deg, #ffffff 0%, #9ce8ff 45%, #2492d8 80%, #0e4888 100%)')
+];
+
+/** Identifiant d'icône vectorielle associée à un taunt. */
+export function getTauntIcon(name: string): string {
+  if (name.includes('chicken') || name.includes('quack')) return 'bird';
+  if (name.includes('laugh')) return 'flame';
+  if (name.includes('whistle') || name.includes('boing')) return 'music';
+  return 'megaphone';
+}
+
+/** Identifiant d'icône vectorielle associée à une classe de Chasseur. */
+export function getClassIcon(name: string): string {
+  if (name.includes('juggernaut') || name.includes('colosse')) return 'shield';
+  return 'crosshair';
+}
+
+const VALID_CHARACTER_COLOR_IDS = new Set<string>(CHARACTER_COLOR_OPTIONS.map((c) => c.id));
+const ACHIEVEMENT_COLOR_ID_SET = new Set<string>(
+  CHARACTER_COLOR_OPTIONS.filter((c) => c.unlockSource === 'achievement').map((c) => c.id)
+);
+
+export function getCharacterColorOption(colorId: CharacterColorId): CharacterColorOption | undefined {
+  return CHARACTER_COLOR_OPTIONS.find((c) => c.id === colorId);
+}
+
+export function isAchievementColorId(colorId: CharacterColorId): boolean {
+  return ACHIEVEMENT_COLOR_ID_SET.has(colorId);
+}
+
+export function isValidCharacterColorId(value: unknown): value is CharacterColorId {
+  return typeof value === 'string' && VALID_CHARACTER_COLOR_IDS.has(value);
+}
+
+export function normalizeCharacterColorId(
+  value: unknown,
+  fallback: CharacterColorId = 'base'
+): CharacterColorId {
+  return isValidCharacterColorId(value) ? value : fallback;
+}
+
+export type CharacterHatId = 'none' | 'cowboy' | 'crown' | 'cap' | 'wizard';
+
+export interface CharacterHatOption {
+  id: CharacterHatId;
+  name: string;
+  description: string;
+}
+
+export const CHARACTER_HAT_OPTIONS: CharacterHatOption[] = [
+  {
+    id: 'none',
+    name: 'Aucun',
+    description: 'Tête libre'
+  },
+  {
+    id: 'cowboy',
+    name: 'Chapeau Cowboy',
+    description: 'Style Western'
+  },
+  {
+    id: 'crown',
+    name: 'Couronne Royale',
+    description: 'Or & gemmes'
+  },
+  {
+    id: 'cap',
+    name: 'Casquette Cyber',
+    description: 'Visière néon'
+  },
+  {
+    id: 'wizard',
+    name: 'Chapeau Sorcier',
+    description: 'Mystique doré'
+  }
+];
+
+export function isValidCharacterHatId(value: unknown): value is CharacterHatId {
+  return (
+    value === 'none' ||
+    value === 'cowboy' ||
+    value === 'crown' ||
+    value === 'cap' ||
+    value === 'wizard'
+  );
+}
+
+export function normalizeCharacterHatId(
+  value: unknown,
+  fallback: CharacterHatId = 'none'
+): CharacterHatId {
+  return isValidCharacterHatId(value) ? value : fallback;
+}
+
 export interface BasePlayer {
   id: string;
   name: string;
@@ -96,6 +305,26 @@ export interface BasePlayer {
   health: number;
   maxHealth?: number;
   lastHitTimestamp?: number; // Timestamp du dernier hit reçu
+  skinId?: number; // ID de la tenue sélectionnée dans le Casier (1 = Hunter, 3 = Black_Hunter, 4 = Cowboy_Hunter)
+  hunterColor?: CharacterColorId;
+  propColor?: CharacterColorId;
+  droneColor?: CharacterColorId;
+  hunterHat?: CharacterHatId;
+  propHat?: CharacterHatId;
+}
+
+/** Retourne le dossier d'assets du Chasseur correspondant à l'ID de tenue */
+export function getHunterSkinFolder(skinId?: number): string {
+  if (skinId === 3) return 'Black_Hunter';
+  if (skinId === 4) return 'Cowboy_Hunter';
+  return 'Hunter';
+}
+
+/** Retourne le chemin d'assets d'une émote adapté au skin donné (avec repli sur le dossier de base /assets/emotes/) */
+export function getHunterEmoteAssetPath(baseAssetPath: string, skinId?: number): string {
+  const folder = getHunterSkinFolder(skinId);
+  if (folder === 'Hunter') return baseAssetPath;
+  return baseAssetPath.replace('/assets/emotes/', `/assets/characters/${folder}/emotes/`);
 }
 
 export interface PropVariant {
@@ -630,6 +859,12 @@ export interface LobbyPlayerInfo {
   name: string;
   isReady: boolean;
   isHost: boolean;
+  skinId?: number;
+  hunterColor?: CharacterColorId;
+  propColor?: CharacterColorId;
+  droneColor?: CharacterColorId;
+  hunterHat?: CharacterHatId;
+  propHat?: CharacterHatId;
 }
 
 export interface CreateRoomPayload {
@@ -838,6 +1073,7 @@ export interface HunterEmoteDefinition {
   frameCount: number;
   previewFrame: number;
   fps?: number;
+  hasLegacySkinVariants?: boolean;
 }
 
 const createEmote = (
@@ -846,7 +1082,7 @@ const createEmote = (
   fileName: string,
   frameCount: number,
   previewFrame: number,
-  opts: { cols?: number; rows?: number; frameWidth?: number; fps?: number } = {}
+  opts: { cols?: number; rows?: number; frameWidth?: number; fps?: number; hasLegacySkinVariants?: boolean } = {}
 ): HunterEmoteDefinition => ({
   id,
   name,
@@ -857,16 +1093,20 @@ const createEmote = (
   frameHeight: 64,
   frameCount,
   previewFrame,
-  fps: opts.fps ?? 10
+  fps: opts.fps ?? 10,
+  hasLegacySkinVariants: opts.hasLegacySkinVariants ?? false
 });
 
 export const DEFAULT_HUNTER_EMOTES: HunterEmoteDefinition[] = [
-  createEmote('amazed', 'Étonné', 'EmoteAmazed.png', 7, 4, { fps: 8 }),
-  createEmote('dance', 'Danse', 'EmoteDance.png', 15, 10, { cols: 4, rows: 4 }),
-  createEmote('love', 'Amour', 'EmoteLove.png', 15, 14, { cols: 3, rows: 5, frameWidth: 84 }),
-  createEmote('aura', 'Aura', 'EmoteAura.png', 13, 5, { cols: 3, rows: 5, frameWidth: 92 }),
-  createEmote('devil', 'Démon', 'EmoteDevil.png', 15, 11, { cols: 4, rows: 4 }),
-  createEmote('ez', 'EZ', 'EmoteEZ.png', 7, 3, { fps: 8 })
+  createEmote('amazed', 'Étonné', 'EmoteAmazed.png', 7, 4, { fps: 8, hasLegacySkinVariants: true }),
+  createEmote('dance', 'Danse', 'EmoteDance.png', 15, 10, { cols: 4, rows: 4, hasLegacySkinVariants: true }),
+  createEmote('love', 'Amour', 'EmoteLove.png', 15, 14, { cols: 3, rows: 5, frameWidth: 84, hasLegacySkinVariants: true }),
+  createEmote('aura', 'Aura', 'EmoteAura.png', 13, 5, { cols: 3, rows: 5, frameWidth: 92, hasLegacySkinVariants: true }),
+  createEmote('devil', 'Démon', 'EmoteDevil.png', 15, 11, { cols: 4, rows: 4, hasLegacySkinVariants: true }),
+  createEmote('ez', 'EZ', 'EmoteEZ.png', 7, 3, { fps: 8, hasLegacySkinVariants: true }),
+  createEmote('victory', 'Victoire !', 'EmoteVictory.png', 8, 4, { fps: 9 }),
+  createEmote('spin', 'Toupie', 'EmoteSpin.png', 8, 2, { fps: 12 }),
+  createEmote('charge', 'Super Charge', 'EmoteCharge.png', 8, 5, { fps: 10 })
 ];
 
 export interface HunterEmotePayload {
@@ -942,6 +1182,291 @@ export interface ClaimAchievementResponse {
   achievementId: number;
   rewardClaimed: number;
   newCurrencyBalance: number;
+}
+
+// =========================================================================
+// =========================================================================
+// BOUTIQUE (SHOP) & CASIER (LOCKER)
+// =========================================================================
+
+export type ShopItemCategory = 'TAUNT' | 'SEEKER_CLASS' | 'EMOTE' | 'COLOR' | 'HAT';
+
+export interface ShopColorDefinition {
+  numericId: number;
+  colorId: Exclude<CharacterColorId, 'base'>;
+  name: string;
+  description: string;
+  price: number;
+  swatchHex: string;
+  swatchGradient?: string;
+}
+
+export const SHOP_COLOR_CATALOG: ShopColorDefinition[] = [
+  {
+    numericId: 1,
+    colorId: 'red',
+    name: 'Couleur Rouge',
+    description: 'Débloque le coloris Rouge pour votre Hunter, votre Drone et votre Prop.',
+    price: 100,
+    swatchHex: '#dc2626'
+  },
+  {
+    numericId: 2,
+    colorId: 'black',
+    name: 'Couleur Noir',
+    description: 'Débloque le coloris Noir furtif pour votre Hunter, votre Drone et votre Prop.',
+    price: 150,
+    swatchHex: '#1f2937'
+  },
+  {
+    numericId: 3,
+    colorId: 'violet',
+    name: 'Couleur Violet (Fuchsia)',
+    description: 'Débloque le coloris Violet Fuchsia pour votre Hunter, votre Drone et votre Prop.',
+    price: 200,
+    swatchHex: '#d946ef'
+  },
+  {
+    numericId: 4,
+    colorId: 'cowboy',
+    name: 'Thème Cowboy',
+    description: 'Coloris bicolore Cuir Brun & Denim pour votre Hunter, votre Drone et votre Prop.',
+    price: 250,
+    swatchHex: '#c2864e',
+    swatchGradient: 'linear-gradient(135deg, #c2864e 0%, #c2864e 48%, #4772ab 52%, #253b59 100%)'
+  },
+  {
+    numericId: 5,
+    colorId: 'emerald',
+    name: 'Thème Émeraude',
+    description: 'Coloris Émeraude & Cyan pour votre Hunter, votre Drone et votre Prop.',
+    price: 200,
+    swatchHex: '#10b981',
+    swatchGradient: 'linear-gradient(135deg, #34d399 0%, #059669 52%, #06b6d4 100%)'
+  },
+  {
+    numericId: 6,
+    colorId: 'sunset',
+    name: 'Thème Crépuscule',
+    description: 'Coloris Corail & Indigo pour votre Hunter, votre Drone et votre Prop.',
+    price: 250,
+    swatchHex: '#f97316',
+    swatchGradient: 'linear-gradient(135deg, #fb923c 0%, #ef4444 45%, #7c3aed 100%)'
+  }
+];
+
+export interface ShopHatDefinition {
+  numericId: number;
+  hatId: Exclude<CharacterHatId, 'none'>;
+  name: string;
+  description: string;
+  price: number;
+}
+
+export const SHOP_HAT_CATALOG: ShopHatDefinition[] = [
+  {
+    numericId: 1,
+    hatId: 'cowboy',
+    name: 'Chapeau Cowboy',
+    description: 'Débloque le calque Chapeau Cowboy pixel-art pour votre Hunter et votre Prop.',
+    price: 250
+  },
+  {
+    numericId: 2,
+    hatId: 'crown',
+    name: 'Couronne Royale',
+    description: 'Couronne dorée sertie de gemmes en pixel-art pour briller en chasse.',
+    price: 300
+  },
+  {
+    numericId: 3,
+    hatId: 'cap',
+    name: 'Casquette Cyber',
+    description: 'Casquette tactique sombre avec visière et logo néon cyan.',
+    price: 200
+  },
+  {
+    numericId: 4,
+    hatId: 'wizard',
+    name: 'Chapeau Sorcier',
+    description: 'Chapeau pointu indigo ceinturé d’un bandeau doré.',
+    price: 280
+  }
+];
+
+export function parseUserSettingsJson(raw: unknown): Record<string, unknown> {
+  if (typeof raw === 'string') {
+    try {
+      const parsed = JSON.parse(raw);
+      return parsed && typeof parsed === 'object' ? (parsed as Record<string, unknown>) : {};
+    } catch {
+      return {};
+    }
+  }
+  return raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
+}
+
+export function resolveUnlockedColors(
+  settings: Record<string, unknown>,
+  isAdmin = false
+): CharacterColorId[] {
+  if (isAdmin) return CHARACTER_COLOR_OPTIONS.map((c) => c.id);
+  const owned = new Set<CharacterColorId>(['base']);
+  if (Array.isArray(settings.unlockedColors)) {
+    settings.unlockedColors.forEach((entry) => {
+      if (isValidCharacterColorId(entry) && !isAchievementColorId(entry)) owned.add(entry);
+    });
+  }
+  if (Array.isArray(settings.unlockedAchievementColors)) {
+    settings.unlockedAchievementColors.forEach((entry) => {
+      if (isValidCharacterColorId(entry) && isAchievementColorId(entry)) owned.add(entry);
+    });
+  }
+  return Array.from(owned);
+}
+
+export function resolveUnlockedHats(
+  settings: Record<string, unknown>,
+  isAdmin = false
+): CharacterHatId[] {
+  if (isAdmin) return CHARACTER_HAT_OPTIONS.map((h) => h.id);
+  const owned = new Set<CharacterHatId>(['none']);
+  if (Array.isArray(settings.unlockedHats)) {
+    settings.unlockedHats.forEach((entry) => {
+      if (isValidCharacterHatId(entry)) owned.add(entry);
+    });
+  }
+  return Array.from(owned);
+}
+
+export interface ShopItem {
+  id: string; // Ex: 'taunt_1', 'color_red', 'hat_cowboy', 'emote_dance'
+  numericId: number;
+  category: ShopItemCategory;
+  name: string;
+  description: string;
+  price: number;
+  icon: string;
+  assetPath?: string;
+  colorId?: CharacterColorId;
+  hatId?: CharacterHatId;
+  swatchHex?: string;
+  swatchGradient?: string;
+  isOwned: boolean;
+  isDefault?: boolean;
+  cooldown?: number;
+  health?: number;
+  speed?: string;
+  role?: string;
+  previewFrame?: number;
+}
+
+export interface ShopCatalogResponse {
+  success: boolean;
+  balance: number;
+  items: ShopItem[];
+  categories: { id: string; label: string; count: number }[];
+}
+
+export interface ShopPurchasePayload {
+  category: ShopItemCategory;
+  numericId: number;
+}
+
+export interface ShopPurchaseResponse {
+  success: boolean;
+  message: string;
+  newBalance: number;
+  purchasedItem?: ShopItem;
+  errors?: unknown[];
+}
+
+export interface EquippedTauntSlot {
+  slot: number; // 1 à 6
+  tauntId: number;
+  internalName: string;
+  displayName: string;
+  audioPath: string;
+  icon: string;
+  cooldown: number;
+}
+
+export function resolveTauntAudioPath(soundKeyOrPath?: string): string {
+  const key = (soundKeyOrPath || '').toLowerCase();
+  if (key.includes('quack') || key.includes('coin')) {
+    return '/assets/audio/duck_quack.wav';
+  }
+  if (key.includes('chicken') || key.includes('poule')) {
+    return '/assets/audio/chicken.ogg';
+  }
+  if (key.includes('laugh') || key.includes('rire')) {
+    return '/assets/audio/evil_laugh.ogg';
+  }
+  if (key.includes('horn') || key.includes('klaxon')) {
+    return '/assets/audio/horn.wav';
+  }
+  if (key.includes('boing') || key.includes('ressort')) {
+    return '/assets/audio/boing.wav';
+  }
+  if (key.startsWith('/assets/audio/') && (key.endsWith('.ogg') || key.endsWith('.wav'))) {
+    return soundKeyOrPath as string;
+  }
+  return '/assets/audio/whistle.ogg';
+}
+
+export interface LockerOverviewResponse {
+  success: boolean;
+  balance: number;
+  equippedTauntSlots: (EquippedTauntSlot | null)[]; // 6 emplacements
+  equippedEmoteSlots?: (string | null)[]; // 6 emplacements (IDs d'émotes)
+  ownedTaunts: ShopItem[];
+  ownedClasses: ShopItem[];
+  activeClassId: number;
+  hunterColor?: CharacterColorId;
+  propColor?: CharacterColorId;
+  droneColor?: CharacterColorId;
+  hunterHat?: CharacterHatId;
+  propHat?: CharacterHatId;
+  unlockedColors?: CharacterColorId[];
+  unlockedHats?: CharacterHatId[];
+  ownedEmotes: ShopItem[];
+}
+
+export interface UpdateTauntSlotsPayload {
+  slots: (number | null)[]; // Tableau de 6 éléments (ID de taunt ou null)
+}
+
+export interface UpdateEmoteSlotsPayload {
+  slots: (string | null)[]; // Tableau de 6 éléments (ID d'émote ou null)
+}
+
+export interface SelectSeekerClassPayload {
+  classId: number;
+}
+
+export interface UpdateCharacterColorsPayload {
+  hunterColor?: CharacterColorId;
+  propColor?: CharacterColorId;
+  droneColor?: CharacterColorId;
+}
+
+export interface UpdateCharacterEquipmentPayload {
+  hunterHat?: CharacterHatId;
+  propHat?: CharacterHatId;
+}
+
+export interface LockerActionResponse {
+  success: boolean;
+  message: string;
+  equippedTauntSlots?: (EquippedTauntSlot | null)[];
+  equippedEmoteSlots?: (string | null)[];
+  activeClassId?: number;
+  hunterColor?: CharacterColorId;
+  propColor?: CharacterColorId;
+  droneColor?: CharacterColorId;
+  hunterHat?: CharacterHatId;
+  propHat?: CharacterHatId;
+  errors?: unknown[];
 }
 
 // =========================================================================
