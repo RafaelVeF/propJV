@@ -140,7 +140,11 @@ export class SpectatorController {
     const { deathOverlay, deathOverlayKiller, deathOverlayProp } = this.dom;
     if (!deathOverlay) return;
     if (deathOverlayKiller) {
-      deathOverlayKiller.innerText = death?.killerName ? `Éliminé par ${death.killerName}` : 'Vous avez été éliminé';
+      deathOverlayKiller.innerText = death?.killerName
+        ? `Éliminé par ${death.killerName}`
+        : this.state.localPlayerRole === PlayerRole.HUNTER
+          ? "Vous n'avez plus de PV (tirs manqués)"
+          : 'Vous avez été éliminé';
     }
     if (deathOverlayProp) {
       deathOverlayProp.innerText = death?.propDisplayName ? `Vous étiez caché en : ${death.propDisplayName}` : '';

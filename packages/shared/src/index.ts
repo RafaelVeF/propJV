@@ -468,6 +468,9 @@ export interface WeaponStatePayload {
   weapons: WeaponSlotState[];
 }
 
+export const DEFAULT_SEEKER_MAX_HP = 100;
+export const SEEKER_MISS_PENALTY = 10;
+
 export interface PlayerHitPayload {
   targetPlayerId: string;
   damage: number;
@@ -477,6 +480,7 @@ export interface PlayerHitPayload {
   health?: number;
   maxHealth?: number;
   lastHitTimestamp?: number;
+  isMissPenalty?: boolean;
 }
 
 /** Mort d'un joueur : il passe en rôle SPECTATOR jusqu'à la fin de la manche */
@@ -703,6 +707,7 @@ export interface RoundScoreItem {
 
 export type RoundEndReason =
   | 'ALL_PROPS_ELIMINATED'
+  | 'ALL_HUNTERS_ELIMINATED'
   | 'TIME_EXPIRED'
   | 'ALL_HUNTERS_LEFT'
   | 'ALL_PROPS_LEFT';

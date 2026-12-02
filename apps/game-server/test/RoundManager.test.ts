@@ -283,5 +283,47 @@ describe('RoundManager - Gestion du Salon et Cycle de Manche Autoritaire', () =>
     assert.strictEqual(rm.getTimeRemaining(), 0);
   });
 
+  it('10. Élimination de tous les Seekers (PV à 0) -> victoire immédiate des Hiders (ALL_HUNTERS_ELIMINATED)', () => {
+    let roundResult: any = null;
+    const rm = new RoundManager({
+      onRoundEnded: (res) => { roundResult = res; }
+    }, {
+      autoStartTimer: false,
+      hidingDuration: 1,
+      huntingDuration: 120,
+      roundEndDuration: 2,
+      seekerMaxHp: 100
+    });
+
+    rm.addPlayer('h1', 'Seeker1');
+    rm.addPlayer('h2', 'Seeker2');
+    rm.addPlayer('p1', 'Hider1');
+
+    rm.startRound();
+    rm.players.get('h1')!.role = PlayerRole.HUNTER;
+    rm.players.get('h2')!.role = PlayerRole.HUNTER;
+    rm.players.get('p1')!.role = PlayerRole.PROP;
+    rm.players.get('h1')!.health = 100;
+    rm.players.get('h2')!.health = 100;
+
+    rm.tick();
+    assert.strictEqual(rm.getPhase(), GamePhase.HUNTING);
+
+    // Le 1er Seeker meurt (PV à 0) : il reste un 2e Seeker vivant -> la manche continue
+    rm.handlePlayerDeath('h1');
+    assert.strictEqual(rm.getPhase(), GamePhase.HUNTING);
+    assert.strictEqual(rm.canPlayerShoot('h1'), false, 'Un Seeker mort ne peut plus tirer');
+    assert.strictEqual(rm.canPlayerMove('h1'), false, 'Un Seeker mort ne peut plus bouger');
+    assert.strictEqual(roundResult, null);
+
+    // Le dernier Seeker vivant meurt -> victoire immédiate des Props !
+    rm.handlePlayerDeath('h2');
+    assert.strictEqual(rm.getPhase(), GamePhase.ROUND_END);
+    assert.ok(roundResult);
+    assert.strictEqual(roundResult.winner, PlayerRole.PROP);
+    assert.strictEqual(roundResult.reason, 'ALL_HUNTERS_ELIMINATED');
+    assert.strictEqual(rm.players.get('p1')!.score, 250);
+  });
+
 });
 

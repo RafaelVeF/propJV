@@ -101,6 +101,7 @@ export class RoundHud {
 
     const reasonMessages: Record<RoundEndPayload['reason'], string> = {
       ALL_PROPS_ELIMINATED: 'Tous les Props ont été débusqués et éliminés !',
+      ALL_HUNTERS_ELIMINATED: 'Tous les Chasseurs ont été éliminés ! Les Props remportent la manche !',
       TIME_EXPIRED: 'Temps écoulé ! Les Props survivants remportent la manche !',
       ALL_HUNTERS_LEFT: 'Victoire par forfait : tous les Chasseurs ont quitté la partie !',
       ALL_PROPS_LEFT: 'Victoire par forfait : tous les Props ont quitté la partie !'

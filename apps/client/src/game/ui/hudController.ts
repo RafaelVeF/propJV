@@ -18,12 +18,16 @@ export class HudController {
   private readonly btnToggleMusic = document.getElementById('btn-toggle-music');
   private readonly btnLeaveGame = document.getElementById('btn-leave-game');
 
+  private readonly hudHealthCard = document.getElementById('hud-health-card');
+  private readonly hudHpDelta = document.getElementById('hud-hp-delta');
   private readonly hudHpText = document.getElementById('hud-hp-text');
   private readonly hudHpFill = document.getElementById('hud-hp-fill');
   private readonly gameRoleBadge = document.getElementById('game-role-badge');
   private readonly propActionsHud = document.getElementById('prop-actions-hud');
   private readonly gameSurvivorsBadge = document.getElementById('game-survivors-badge');
   private readonly gameControlsBar = document.getElementById('game-controls-bar');
+  private damageFlashTimer: ReturnType<typeof setTimeout> | null = null;
+  private deltaFadeTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(
     private readonly state: GameState,
@@ -55,8 +59,42 @@ export class HudController {
     }
   }
 
+  /** Retour visuel rapide sur la carte de PV (flash rouge + badge -X PV) lors d'une perte de PV */
+  public triggerHealthDamageFlash(damage: number): void {
+    if (damage <= 0) return;
+
+    if (this.hudHealthCard) {
+      this.hudHealthCard.classList.remove('is-damaged');
+      // Force un reflow pour relancer l'animation même lors de tirs rapides successifs
+      void this.hudHealthCard.offsetWidth;
+      this.hudHealthCard.classList.add('is-damaged');
+      if (this.damageFlashTimer) clearTimeout(this.damageFlashTimer);
+      this.damageFlashTimer = setTimeout(() => {
+        this.hudHealthCard?.classList.remove('is-damaged');
+        this.damageFlashTimer = null;
+      }, 360);
+    }
+
+    if (this.hudHpDelta) {
+      this.hudHpDelta.textContent = `-${Math.round(damage)}`;
+      this.hudHpDelta.classList.add('is-visible');
+      if (this.deltaFadeTimer) clearTimeout(this.deltaFadeTimer);
+      this.deltaFadeTimer = setTimeout(() => {
+        this.hudHpDelta?.classList.remove('is-visible');
+        this.deltaFadeTimer = null;
+      }, 650);
+    }
+  }
+
   public update(): void {
     const { player, otherPlayers, localPlayerRole, currentPhase, spectator } = this.state;
+
+    if (this.hudHealthCard) {
+      this.hudHealthCard.classList.toggle(
+        'is-hunter',
+        !spectator.active && localPlayerRole === PlayerRole.HUNTER
+      );
+    }
 
     if (this.hudHpText && this.hudHpFill) {
       const curHp = Math.max(0, Math.round(player.health));

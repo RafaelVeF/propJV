@@ -1,4 +1,5 @@
 import {
+  DEFAULT_SEEKER_MAX_HP,
   GamePhase,
   PlayerRole,
   LobbyPlayerInfo,
@@ -36,6 +37,7 @@ export interface RoundManagerConfig {
   hidingDuration?: number;    // secondes (défaut: 30)
   huntingDuration?: number;   // secondes (défaut: 210 -> 3min30, total = 4min)
   roundEndDuration?: number;  // secondes (défaut: 10)
+  seekerMaxHp?: number;       // PV max par défaut d'un Seeker (défaut: 100, extensible par map)
   autoStartTimer?: boolean;   // true en prod (setInterval), false en test unitaire
 }
 
@@ -59,6 +61,7 @@ export class RoundManager {
       hidingDuration: config.hidingDuration ?? 30,
       huntingDuration: config.huntingDuration ?? 210,
       roundEndDuration: config.roundEndDuration ?? 10,
+      seekerMaxHp: config.seekerMaxHp ?? DEFAULT_SEEKER_MAX_HP,
       autoStartTimer: config.autoStartTimer ?? true
     };
   }
@@ -177,7 +180,7 @@ export class RoundManager {
       p => p.role === PlayerRole.PROP && p.health > 0
     );
     const activeHunters = Array.from(this.players.values()).filter(
-      p => p.role === PlayerRole.HUNTER
+      p => p.role === PlayerRole.HUNTER && p.health > 0
     );
 
     if (activeHunters.length === 0) {
@@ -264,8 +267,9 @@ export class RoundManager {
 
     // 2. Réinitialisation de la vie des joueurs
     this.players.forEach(p => {
-      p.health = 100;
-      p.maxHealth = 100;
+      const maxHp = p.role === PlayerRole.HUNTER ? this.config.seekerMaxHp : 100;
+      p.health = maxHp;
+      p.maxHealth = maxHp;
     });
 
     this.events.onRoundStarted?.(assignments);
@@ -361,7 +365,7 @@ export class RoundManager {
    */
   public canPlayerMove(playerId: string): boolean {
     const player = this.players.get(playerId);
-    if (!player) return false;
+    if (!player || player.health <= 0) return false;
 
     // Pendant la phase de cachette, les chasseurs sont strictement bloqués
     if (this.phase === GamePhase.HIDING && player.role === PlayerRole.HUNTER) {
@@ -378,17 +382,17 @@ export class RoundManager {
 
   /**
    * Vérifie si un joueur a le droit de tirer.
-   * Règle stricte : Seuls les Hunters peuvent tirer, et uniquement en phase HUNTING.
+   * Règle stricte : Seuls les Hunters vivants peuvent tirer, et uniquement en phase HUNTING.
    */
   public canPlayerShoot(playerId: string): boolean {
     const player = this.players.get(playerId);
-    if (!player) return false;
+    if (!player || player.health <= 0) return false;
 
     return this.phase === GamePhase.HUNTING && player.role === PlayerRole.HUNTER;
   }
 
   /**
-   * Gère la mort d'un joueur et vérifie instantanément si la partie est terminée.
+   * Gère la mort d'un joueur (Prop ou Hunter) et vérifie instantanément si la partie est terminée.
    */
   public handlePlayerDeath(victimId: string, attackerId?: string): RoundEndPayload | null {
     const victim = this.players.get(victimId);
@@ -396,20 +400,29 @@ export class RoundManager {
 
     victim.health = 0;
 
-    if (attackerId && this.players.has(attackerId)) {
+    if (attackerId && attackerId !== victimId && this.players.has(attackerId)) {
       const attacker = this.players.get(attackerId)!;
       attacker.kills += 1;
       attacker.score += 100;
     }
 
-    // Si un Prop meurt en phase HUNTING, on vérifie s'il reste des Props vivants
-    if (this.phase === GamePhase.HUNTING && victim.role === PlayerRole.PROP) {
+    if (this.phase !== GamePhase.HUNTING && this.phase !== GamePhase.HIDING) {
+      return null;
+    }
+
+    if (victim.role === PlayerRole.PROP) {
       const aliveProps = Array.from(this.players.values()).filter(
         p => p.role === PlayerRole.PROP && p.health > 0
       );
-
       if (aliveProps.length === 0) {
         return this.endRound(PlayerRole.HUNTER, 'ALL_PROPS_ELIMINATED');
+      }
+    } else if (victim.role === PlayerRole.HUNTER) {
+      const aliveHunters = Array.from(this.players.values()).filter(
+        p => p.role === PlayerRole.HUNTER && p.health > 0
+      );
+      if (aliveHunters.length === 0) {
+        return this.endRound(PlayerRole.PROP, 'ALL_HUNTERS_ELIMINATED');
       }
     }
 

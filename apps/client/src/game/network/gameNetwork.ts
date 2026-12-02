@@ -1,5 +1,6 @@
 import {
   DEFAULT_PROPS,
+  DEFAULT_SEEKER_MAX_HP,
   GamePhase,
   MessageType,
   PlayerRole,
@@ -47,6 +48,8 @@ export interface GameNetworkDeps {
   roundHud: RoundHud;
   /** Rafraîchit le bandeau de statut (connexion + touches) */
   updateStatus: () => void;
+  /** Retour visuel HUD quand le joueur local perd des PV (ex : pénalité de tir Seeker) */
+  onLocalDamage?: (damage: number) => void;
   /** Revient à l'écran du salon. onlyIfInGame : uniquement si l'écran de jeu est affiché */
   returnToLobby: (onlyIfInGame: boolean) => void;
   /** Nettoie l'écran de jeu et ramène au menu principal si expulsé (/kick) */
@@ -55,7 +58,7 @@ export interface GameNetworkDeps {
 
 /** Abonne l'écran de jeu à tous les messages du serveur */
 export function registerGameNetworkHandlers(deps: GameNetworkDeps): void {
-  const { state, weapons, effects, drones, hunterAnimator, vfx, chat, spectator, roundHud, updateStatus, returnToLobby, onKicked } = deps;
+  const { state, weapons, effects, drones, hunterAnimator, vfx, chat, spectator, roundHud, updateStatus, onLocalDamage, returnToLobby, onKicked } = deps;
   const { player, otherPlayers } = state;
 
   networkManager.onOpen(updateStatus);
@@ -169,16 +172,25 @@ export function registerGameNetworkHandlers(deps: GameNetworkDeps): void {
     }
     if (targetId === networkManager.localPlayerId) {
       player.lastHitTimestamp = hitTime;
-      if (payload.damage > 0) vfx.triggerDamageFlash();
+      if (payload.maxHealth !== undefined) {
+        player.maxHealth = payload.maxHealth;
+      }
+      if (payload.damage > 0) {
+        vfx.triggerDamageFlash();
+        onLocalDamage?.(payload.damage);
+      }
       if (payload.health !== undefined) {
         player.health = payload.health;
       } else {
         player.health = Math.max(0, player.health - (payload.damage || 10));
       }
-      console.log(`[COMBAT] Dégâts subis : -${payload.damage} HP (Vie restante : ${player.health}/${player.maxHealth}) - Barre de vie affichée pendant 5s`);
+      console.log(`[COMBAT] Dégâts subis : -${payload.damage} HP (Vie restante : ${player.health}/${player.maxHealth})`);
     } else if (targetId && otherPlayers.has(targetId)) {
       const op = otherPlayers.get(targetId)!;
       op.lastHitTimestamp = hitTime;
+      if (payload.maxHealth !== undefined) {
+        op.maxHealth = payload.maxHealth;
+      }
       if (payload.health !== undefined) {
         op.health = payload.health;
       } else {
@@ -339,6 +351,9 @@ export function registerGameNetworkHandlers(deps: GameNetworkDeps): void {
   networkManager.on<RoundStartPayload>(MessageType.ROUND_START, (payload) => {
     state.localPlayerRole = payload.role;
     state.currentPhase = GamePhase.HIDING;
+    const startMaxHp = payload.role === PlayerRole.HUNTER ? DEFAULT_SEEKER_MAX_HP : DEFAULT_PROPS[0].health;
+    player.health = startMaxHp;
+    player.maxHealth = startMaxHp;
     spectator.exit();
     weapons.resetView();
     weapons.select(WeaponType.PISTOL);
