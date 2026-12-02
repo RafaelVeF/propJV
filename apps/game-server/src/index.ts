@@ -30,6 +30,7 @@ import {
     type ZapStatePayload,
     type PlayerDiedPayload,
     type PlayerHitPayload,
+    type RoundStartPayload,
     type SpectatorPlayer,
     type KickPlayerPayload,
     Rectangle,
@@ -73,6 +74,7 @@ import { parseTiledCollisions } from './utils/mapLoader.js';
 import { resolvePlayerName } from './utils/playerIdentity.js';
 import { fetchAuthenticatedPlayerIdentity } from './services/playerIdentityService.js';
 import { GAME_CONFIG } from './config/game.js';
+import { DEFAULT_MAP_CONFIG, getMapConfig } from './config/maps.js';
 import { RoundManager } from './RoundManager.js';
 import {
     HunterArsenal,
@@ -306,7 +308,12 @@ function sendToPlayer(roomKey: string, playerId: string, message: NetworkMessage
  * Recrée l'état "en jeu" d'un joueur pour une nouvelle manche (ou le retour au salon).
  * Indispensable car un joueur mort a été remplacé par un SpectatorPlayer sans prop.
  */
-function buildRoundPlayer(previous: Player, role: PlayerRole.HUNTER | PlayerRole.PROP, spawn: { x: number; y: number }): Player {
+function buildRoundPlayer(
+    previous: Player,
+    role: PlayerRole.HUNTER | PlayerRole.PROP,
+    spawn: { x: number; y: number },
+    seekerMaxHp: number = GAME_CONFIG.SEEKER_DEFAULT_MAX_HP
+): Player {
     const base = {
         id: previous.id,
         name: previous.name,
@@ -318,8 +325,8 @@ function buildRoundPlayer(previous: Player, role: PlayerRole.HUNTER | PlayerRole
         return {
             ...base,
             role: PlayerRole.HUNTER,
-            health: GAME_CONFIG.SEEKER_DEFAULT_MAX_HP,
-            maxHealth: GAME_CONFIG.SEEKER_DEFAULT_MAX_HP,
+            health: seekerMaxHp,
+            maxHealth: seekerMaxHp,
             ammo: WEAPONS[WeaponType.PISTOL].magazineSize
         };
     }
@@ -452,7 +459,11 @@ function tryStartVotedRound(room: GameRoom) {
         console.warn(`[GameServer][${room.key}] Carte pas encore chargée par tous les joueurs après ${MAP_LOAD_TIMEOUT_MS / 1000} s : lancement quand même`);
     }
     clearMapVote(room);
-    room.roundManager.startRound();
+    const mapCfg = getMapConfig(room.mapId, room.subMapName);
+    room.roundManager.startRound({
+        seekerMaxHp: mapCfg.seekerMaxHp,
+        huntingDuration: mapCfg.searchDuration
+    });
 }
 
 /**
@@ -467,6 +478,11 @@ function closeMapVote(room: GameRoom) {
     const { winner, chosen } = resolveMapVote(room.vote.options, room.vote.votes, secureRandom);
     room.mapId = chosen.mapId ?? CURRENT_MAP;
     room.subMapName = chosen.subMap;
+    const chosenMapCfg = getMapConfig(room.mapId, room.subMapName);
+    room.roundManager.configureRoundSettings({
+        seekerMaxHp: chosenMapCfg.seekerMaxHp,
+        huntingDuration: chosenMapCfg.searchDuration
+    });
     console.log(`[GameServer][${room.key}] Vote de carte : ${winner.label}${winner.id !== chosen.id ? ` -> ${chosen.label}` : ''} (${room.vote.votes.size} vote(s))`);
     broadcastToRoom(room.key, {
         type: MessageType.MAP_VOTE_RESULT,
@@ -981,6 +997,12 @@ function createRoom(isFreeplay: boolean = false): GameRoom {
             console.log(`[GameServer][${roomKey}] Démarrage de la manche #${roundManager.getRoundNumber()} !`);
             closeMapVote(room); // Sécurité (ex : /timeadd pendant le vote)
             clearMapVote(room);
+            // Applique l'équilibrage dynamique (PV Seeker + durée de recherche) de la carte active
+            const mapCfg = getMapConfig(room.mapId, room.subMapName);
+            roundManager.configureRoundSettings({
+                seekerMaxHp: mapCfg.seekerMaxHp,
+                huntingDuration: mapCfg.searchDuration
+            });
             // Nouvelle disposition des objets à chaque manche (envoyée avant ROUND_START)
             rollDecor(room);
             roomArsenals.clear();
@@ -991,10 +1013,15 @@ function createRoom(isFreeplay: boolean = false): GameRoom {
                 const previous = roomPlayers.get(assignedPlayerId);
                 if (previous && (role === PlayerRole.HUNTER || role === PlayerRole.PROP)) {
                     // On reconstruit le joueur : il a pu mourir (spectateur) à la manche précédente
-                    const p = buildRoundPlayer(previous, role, getSpawnPoint(room, role));
+                    const p = buildRoundPlayer(previous, role, getSpawnPoint(room, role), mapCfg.seekerMaxHp);
                     roomPlayers.set(assignedPlayerId, p);
                     roomInputs.set(assignedPlayerId, { vx: 0, vy: 0 });
                     roomRegenTimers.delete(assignedPlayerId);
+                    const session = roundManager.players.get(assignedPlayerId);
+                    if (session && role === PlayerRole.HUNTER) {
+                        session.health = mapCfg.seekerMaxHp;
+                        session.maxHealth = mapCfg.seekerMaxHp;
+                    }
                     if (role === PlayerRole.HUNTER) {
                         roomArsenals.set(assignedPlayerId, new HunterArsenal());
                     }
@@ -1006,7 +1033,7 @@ function createRoom(isFreeplay: boolean = false): GameRoom {
                         initialProp: role === PlayerRole.PROP && 'currentProp' in p ? p.currentProp?.internalName ?? null : null,
                         seekerClass: role === PlayerRole.HUNTER ? 'seeker_recruit' : null,
                     });
-                    console.log(`  - ${p.name} (userId=${clientUserIds.get(assignedPlayerId) ?? 'guest'}) : ${role} (Spawn: ${p.x}, ${p.y})`);
+                    console.log(`  - ${p.name} (userId=${clientUserIds.get(assignedPlayerId) ?? 'guest'}) : ${role} (HP: ${p.health}/${p.maxHealth}, Spawn: ${p.x}, ${p.y})`);
                 }
 
                 clients.forEach((clientPlayerId, clientWs) => {
@@ -1021,9 +1048,11 @@ function createRoom(isFreeplay: boolean = false): GameRoom {
                                 roundNumber: roundManager.getRoundNumber(),
                                 role: role,
                                 hidingDuration: roundManager.config.hidingDuration,
-                                roundDuration: roundManager.config.huntingDuration + roundManager.config.hidingDuration,
+                                searchDuration: mapCfg.searchDuration,
+                                roundDuration: mapCfg.searchDuration + roundManager.config.hidingDuration,
+                                seekerMaxHp: mapCfg.seekerMaxHp,
                                 mapId: room.mapId
-                            }
+                            } satisfies RoundStartPayload
                         } satisfies NetworkMessage));
                     }
                 });
@@ -1097,7 +1126,8 @@ function createRoom(isFreeplay: boolean = false): GameRoom {
         minPlayers: 2,
         countdownDuration: MAP_VOTE_DURATION_SECONDS + 1,
         hidingDuration: 30,
-        huntingDuration: 210,
+        huntingDuration: DEFAULT_MAP_CONFIG.searchDuration,
+        seekerMaxHp: DEFAULT_MAP_CONFIG.seekerMaxHp,
         roundEndDuration: 10
     });
 
@@ -1201,7 +1231,8 @@ function swapPlayerRole(room: GameRoom, targetId: string): PlayerRole.HUNTER | P
     if (!current) return null;
 
     const newRole = current.role === PlayerRole.HUNTER ? PlayerRole.PROP : PlayerRole.HUNTER;
-    const updated = buildRoundPlayer(current, newRole, { x: current.x, y: current.y });
+    const mapCfg = getMapConfig(room.mapId, room.subMapName);
+    const updated = buildRoundPlayer(current, newRole, { x: current.x, y: current.y }, mapCfg.seekerMaxHp);
     room.players.set(targetId, updated);
 
     const session = room.roundManager.players.get(targetId);

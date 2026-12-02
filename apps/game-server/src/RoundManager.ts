@@ -255,7 +255,20 @@ export class RoundManager {
     this.events.onPhaseChanged?.(GamePhase.LOBBY, 0);
   }
 
-  public startRound(): void {
+  /** Met à jour dynamiquement les paramètres d'équilibrage de la manche (ex : selon la carte choisie). */
+  public configureRoundSettings(settings: { seekerMaxHp?: number; huntingDuration?: number }): void {
+    if (settings.seekerMaxHp !== undefined && settings.seekerMaxHp > 0) {
+      this.config.seekerMaxHp = Math.round(settings.seekerMaxHp);
+    }
+    if (settings.huntingDuration !== undefined && settings.huntingDuration > 0) {
+      this.config.huntingDuration = Math.round(settings.huntingDuration);
+    }
+  }
+
+  public startRound(overrides?: { seekerMaxHp?: number; huntingDuration?: number }): void {
+    if (overrides) {
+      this.configureRoundSettings(overrides);
+    }
     this.countdownPaused = false;
     this.roundNumber += 1;
     this.phase = GamePhase.HIDING;

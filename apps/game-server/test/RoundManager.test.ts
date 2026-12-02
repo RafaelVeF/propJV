@@ -2,6 +2,7 @@ import test, { describe, it } from 'node:test';
 import assert from 'node:assert';
 import { GamePhase, PlayerRole } from '@prop-hunt/shared';
 import { RoundManager } from '../src/RoundManager.js';
+import { DEFAULT_MAP_CONFIG, getMapConfig, MAP_SIZE_PRESETS } from '../src/config/maps.js';
 
 describe('RoundManager - Gestion du Salon et Cycle de Manche Autoritaire', () => {
 
@@ -323,6 +324,40 @@ describe('RoundManager - Gestion du Salon et Cycle de Manche Autoritaire', () =>
     assert.strictEqual(roundResult.winner, PlayerRole.PROP);
     assert.strictEqual(roundResult.reason, 'ALL_HUNTERS_ELIMINATED');
     assert.strictEqual(rm.players.get('p1')!.score, 250);
+  });
+
+  it('11. Configuration dynamique par taille de carte (MAP_CONFIG -> seekerMaxHp et searchDuration)', () => {
+    assert.deepStrictEqual(getMapConfig('map_01_16p'), MAP_SIZE_PRESETS.small);
+    assert.deepStrictEqual(getMapConfig('map_01_32p', 'Salle Examen'), MAP_SIZE_PRESETS.small);
+    assert.deepStrictEqual(getMapConfig('map_01_32p', 'Salle de TP'), MAP_SIZE_PRESETS.medium);
+    assert.deepStrictEqual(getMapConfig('map_01_32p', null), MAP_SIZE_PRESETS.large);
+    assert.deepStrictEqual(getMapConfig('unknown_map_id'), DEFAULT_MAP_CONFIG);
+
+    const rm = new RoundManager({}, { autoStartTimer: false, hidingDuration: 1 });
+    rm.addPlayer('p1', 'Alice');
+    rm.addPlayer('p2', 'Bob');
+
+    // Manche sur grande carte (200 PV Seeker, 360s recherche)
+    const largeCfg = getMapConfig('map_01_32p', null);
+    rm.startRound({ seekerMaxHp: largeCfg.seekerMaxHp, huntingDuration: largeCfg.searchDuration });
+    const hunter = Array.from(rm.players.values()).find(p => p.role === PlayerRole.HUNTER)!;
+    assert.strictEqual(hunter.health, 200);
+    assert.strictEqual(hunter.maxHealth, 200);
+
+    rm.tick(); // fin HIDING -> début HUNTING
+    assert.strictEqual(rm.getPhase(), GamePhase.HUNTING);
+    assert.strictEqual(rm.getTimeRemaining(), 360);
+
+    // Manche suivante sur petite sous-carte (120 PV Seeker, 180s recherche)
+    const smallCfg = getMapConfig('map_01_32p', 'Salle Examen');
+    rm.startRound({ seekerMaxHp: smallCfg.seekerMaxHp, huntingDuration: smallCfg.searchDuration });
+    const nextHunter = Array.from(rm.players.values()).find(p => p.role === PlayerRole.HUNTER)!;
+    assert.strictEqual(nextHunter.health, 120);
+    assert.strictEqual(nextHunter.maxHealth, 120);
+
+    rm.tick();
+    assert.strictEqual(rm.getPhase(), GamePhase.HUNTING);
+    assert.strictEqual(rm.getTimeRemaining(), 180);
   });
 
 });

@@ -351,7 +351,10 @@ export function registerGameNetworkHandlers(deps: GameNetworkDeps): void {
   networkManager.on<RoundStartPayload>(MessageType.ROUND_START, (payload) => {
     state.localPlayerRole = payload.role;
     state.currentPhase = GamePhase.HIDING;
-    const startMaxHp = payload.role === PlayerRole.HUNTER ? DEFAULT_SEEKER_MAX_HP : DEFAULT_PROPS[0].health;
+    const startMaxHp =
+      payload.role === PlayerRole.HUNTER
+        ? (payload.seekerMaxHp ?? DEFAULT_SEEKER_MAX_HP)
+        : DEFAULT_PROPS[0].health;
     player.health = startMaxHp;
     player.maxHealth = startMaxHp;
     spectator.exit();

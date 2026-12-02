@@ -468,8 +468,8 @@ export interface WeaponStatePayload {
   weapons: WeaponSlotState[];
 }
 
-export const DEFAULT_SEEKER_MAX_HP = 100;
-export const SEEKER_MISS_PENALTY = 10;
+export const DEFAULT_SEEKER_MAX_HP = 150;
+export const SEEKER_MISS_PENALTY = 5;
 
 export interface PlayerHitPayload {
   targetPlayerId: string;
@@ -688,7 +688,9 @@ export interface RoundStartPayload {
   roundNumber: number;
   role: PlayerRole;
   hidingDuration: number;
+  searchDuration: number;
   roundDuration: number;
+  seekerMaxHp: number;
   mapId: string;
 }
 

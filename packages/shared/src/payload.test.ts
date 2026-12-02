@@ -109,7 +109,9 @@ const roundStartMessage: NetworkMessage<RoundStartPayload> = {
     roundNumber: 1,
     role: PlayerRole.PROP,
     hidingDuration: 20,
+    searchDuration: 160,
     roundDuration: 180,
+    seekerMaxHp: 100,
     mapId: 'map_01_32p'
   },
   timestamp: Date.now()
