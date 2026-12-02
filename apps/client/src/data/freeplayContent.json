@@ -410,8 +410,8 @@
             "name": "Jade (En révision)",
             "kind": "npc",
             "position": {
-                "x": 1995,
-                "y": 984
+                "x": 2055,
+                "y": 700
             },
             "facing": "NORTH",
             "ambientBubbles": {
@@ -557,6 +557,490 @@
                 "has_lunettes": true
             },
             "defaultDialogue": "dlg_obj_lunettes"
+        },
+        {
+            "id": "pnj_bde_1",
+            "name": "Clara (BDE)",
+            "kind": "npc",
+            "position": {
+                "x": 2936,
+                "y": 474
+            },
+            "facing": "EAST",
+            "ambientBubbles": {
+                "lines": [
+                    "Viens tester notre quiz BDE !",
+                    "",
+                    "Soirées, LAN, intégration !",
+                    ""
+                ],
+                "intervalSec": 3.4,
+                "offsetSec": 0
+            },
+            "conditionalDialogues": [
+                {
+                    "if": {
+                        "bde_quiz_done": true
+                    },
+                    "dialogueId": "dlg_bde_done"
+                }
+            ],
+            "defaultDialogue": "dlg_bde_quiz"
+        },
+        {
+            "id": "pnj_bde_2",
+            "name": "Matéo (BDE)",
+            "kind": "npc",
+            "position": {
+                "x": 2895,
+                "y": 474
+            },
+            "facing": "WEST",
+            "ambientBubbles": {
+                "lines": [
+                    "",
+                    "Des crêpes et du code !",
+                    "",
+                    "Passe nous voir au stand !"
+                ],
+                "intervalSec": 3.4,
+                "offsetSec": 0
+            },
+            "conditionalDialogues": [
+                {
+                    "if": {
+                        "bde_quiz_done": true
+                    },
+                    "dialogueId": "dlg_bde_done"
+                }
+            ],
+            "defaultDialogue": "dlg_bde_quiz"
+        },
+        {
+            "id": "pnj_dormeur",
+            "name": "Axel (Endormi)",
+            "kind": "npc",
+            "position": {
+                "x": 3222,
+                "y": 650
+            },
+            "facing": "NORTH",
+            "ambientBubbles": {
+                "lines": [
+                    "Zzz... segfault... Zzz...",
+                    "",
+                    "Zzz... git push --force..."
+                ],
+                "intervalSec": 3.2,
+                "offsetSec": 0.5
+            },
+            "conditionalDialogues": [
+                {
+                    "if": {
+                        "quest_sleep_done": true
+                    },
+                    "dialogueId": "dlg_dormeur_awake"
+                },
+                {
+                    "if": {
+                        "has_energy_drink": true
+                    },
+                    "dialogueId": "dlg_dormeur_give"
+                }
+            ],
+            "defaultDialogue": "dlg_dormeur_start"
+        },
+        {
+            "id": "pnj_jury",
+            "name": "Jury de Soutenance",
+            "kind": "npc",
+            "position": {
+                "x": 3363,
+                "y": 2190
+            },
+            "facing": "WEST",
+            "conditionalDialogues": [
+                {
+                    "if": {
+                        "duck_bronze": true,
+                        "duck_fer": true,
+                        "duck_argente": true,
+                        "duck_dore": true,
+                        "duck_platine": true,
+                        "duck_cristal": true,
+                        "duck_diamant": true
+                    },
+                    "dialogueId": "dlg_jury_ducks_master"
+                },
+                {
+                    "if": {
+                        "debug_solved": true,
+                        "quest_printer_done": true,
+                        "quest_lunettes_done": true
+                    },
+                    "dialogueId": "dlg_jury_diploma"
+                }
+            ],
+            "defaultDialogue": "dlg_jury_intro"
+        },
+        {
+            "id": "pnj_retardataire",
+            "name": "Noé (En retard)",
+            "kind": "npc",
+            "position": {
+                "x": 1811,
+                "y": 2304
+            },
+            "facing": "WEST",
+            "ambientBubbles": {
+                "lines": [
+                    "J'suis en retard !",
+                    "",
+                    "Il est 8h02 non ?!"
+                ],
+                "intervalSec": 3.0,
+                "offsetSec": 0
+            },
+            "defaultDialogue": "dlg_retardataire"
+        },
+        {
+            "id": "pnj_linux",
+            "name": "Sébastien (Arch Linux)",
+            "kind": "npc",
+            "position": {
+                "x": 226,
+                "y": 2222
+            },
+            "facing": "SOUTH",
+            "ambientBubbles": {
+                "lines": [
+                    "I use Arch, btw.",
+                    "",
+                    "La souris c'est pour les faibles."
+                ],
+                "intervalSec": 3.8,
+                "offsetSec": 0.4
+            },
+            "conditionalDialogues": [
+                {
+                    "if": {
+                        "vim_master": true
+                    },
+                    "dialogueId": "dlg_linux_respect"
+                }
+            ],
+            "defaultDialogue": "dlg_linux_start"
+        },
+        {
+            "id": "pnj_ancien",
+            "name": "Antoine (Ancien diplômé)",
+            "kind": "npc",
+            "position": {
+                "x": 2775,
+                "y": 1065
+            },
+            "facing": "SOUTH",
+            "defaultDialogue": "dlg_ancien"
+        },
+        {
+            "id": "pnj_coffee",
+            "name": "Mathis (Machine à café)",
+            "kind": "npc",
+            "position": {
+                "x": 661,
+                "y": 2137
+            },
+            "facing": "WEST",
+            "ambientBubbles": {
+                "lines": [
+                    "1er café : compilation...",
+                    "3e café : je vois le code en binaire.",
+                    "5e café : j'entends les couleurs."
+                ],
+                "intervalSec": 3.2,
+                "offsetSec": 0
+            },
+            "conditionalDialogues": [
+                {
+                    "if": {
+                        "quest_coffee_done": true
+                    },
+                    "dialogueId": "dlg_coffee_happy"
+                },
+                {
+                    "if": {
+                        "has_coin_1": true,
+                        "has_coin_2": true,
+                        "has_coin_3": true
+                    },
+                    "dialogueId": "dlg_coffee_give"
+                }
+            ],
+            "defaultDialogue": "dlg_coffee_start"
+        },
+        {
+            "id": "pnj_alternant",
+            "name": "Sami (Alternant BUT3)",
+            "kind": "npc",
+            "position": {
+                "x": 1549,
+                "y": 2252
+            },
+            "facing": "SOUTH",
+            "defaultDialogue": "dlg_alternant"
+        },
+        {
+            "id": "pnj_conseiller",
+            "name": "Conseiller d'Orientation",
+            "kind": "npc",
+            "position": {
+                "x": 2405,
+                "y": 2383
+            },
+            "facing": "SOUTH",
+            "defaultDialogue": "dlg_conseiller"
+        },
+        {
+            "id": "obj_duck_bronze",
+            "name": "Canard de bronze",
+            "kind": "object",
+            "position": {
+                "x": 2533,
+                "y": 2586
+            },
+            "interactionRadius": 80,
+            "sprite": "/assets/interactibles/canard_bronze.png",
+            "spriteSize": {
+                "width": 30,
+                "height": 30
+            },
+            "hideIfFlags": {
+                "duck_bronze": true
+            },
+            "onInteractSetFlags": {
+                "duck_bronze": true
+            },
+            "defaultDialogue": "dlg_duck_bronze"
+        },
+        {
+            "id": "obj_duck_fer",
+            "name": "Canard de fer",
+            "kind": "object",
+            "position": {
+                "x": 66,
+                "y": 1938
+            },
+            "interactionRadius": 80,
+            "sprite": "/assets/interactibles/canard_fer.png",
+            "spriteSize": {
+                "width": 30,
+                "height": 30
+            },
+            "hideIfFlags": {
+                "duck_fer": true
+            },
+            "onInteractSetFlags": {
+                "duck_fer": true
+            },
+            "defaultDialogue": "dlg_duck_fer"
+        },
+        {
+            "id": "obj_duck_argente",
+            "name": "Canard argenté",
+            "kind": "object",
+            "position": {
+                "x": 2019,
+                "y": 134
+            },
+            "interactionRadius": 80,
+            "sprite": "/assets/interactibles/canard_argente.png",
+            "spriteSize": {
+                "width": 30,
+                "height": 30
+            },
+            "hideIfFlags": {
+                "duck_argente": true
+            },
+            "onInteractSetFlags": {
+                "duck_argente": true
+            },
+            "defaultDialogue": "dlg_duck_argente"
+        },
+        {
+            "id": "obj_duck_dore",
+            "name": "Canard doré",
+            "kind": "object",
+            "position": {
+                "x": 3204,
+                "y": 486
+            },
+            "interactionRadius": 80,
+            "sprite": "/assets/interactibles/canard_dore.png",
+            "spriteSize": {
+                "width": 30,
+                "height": 30
+            },
+            "hideIfFlags": {
+                "duck_dore": true
+            },
+            "onInteractSetFlags": {
+                "duck_dore": true
+            },
+            "defaultDialogue": "dlg_duck_dore"
+        },
+        {
+            "id": "obj_duck_platine",
+            "name": "Canard de platine",
+            "kind": "object",
+            "position": {
+                "x": 2546,
+                "y": 283
+            },
+            "interactionRadius": 80,
+            "sprite": "/assets/interactibles/canard_platine.png",
+            "spriteSize": {
+                "width": 30,
+                "height": 30
+            },
+            "hideIfFlags": {
+                "duck_platine": true
+            },
+            "onInteractSetFlags": {
+                "duck_platine": true
+            },
+            "defaultDialogue": "dlg_duck_platine"
+        },
+        {
+            "id": "obj_duck_cristal",
+            "name": "Canard de cristal",
+            "kind": "object",
+            "position": {
+                "x": 2275,
+                "y": 495
+            },
+            "interactionRadius": 80,
+            "sprite": "/assets/interactibles/canard_cristal.png",
+            "spriteSize": {
+                "width": 30,
+                "height": 30
+            },
+            "hideIfFlags": {
+                "duck_cristal": true
+            },
+            "onInteractSetFlags": {
+                "duck_cristal": true
+            },
+            "defaultDialogue": "dlg_duck_cristal"
+        },
+        {
+            "id": "obj_duck_diamant",
+            "name": "Canard de diamant",
+            "kind": "object",
+            "position": {
+                "x": 292,
+                "y": 188
+            },
+            "interactionRadius": 80,
+            "sprite": "/assets/interactibles/canard_diamant.png",
+            "spriteSize": {
+                "width": 30,
+                "height": 30
+            },
+            "hideIfFlags": {
+                "duck_diamant": true
+            },
+            "onInteractSetFlags": {
+                "duck_diamant": true
+            },
+            "defaultDialogue": "dlg_duck_diamant"
+        },
+        {
+            "id": "obj_coin_1",
+            "name": "Pièce de 50c",
+            "kind": "object",
+            "position": {
+                "x": 744,
+                "y": 899
+            },
+            "interactionRadius": 80,
+            "sprite": "/assets/interactibles/piece_50c.png",
+            "spriteSize": {
+                "width": 26,
+                "height": 26
+            },
+            "hideIfFlags": {
+                "has_coin_1": true
+            },
+            "onInteractSetFlags": {
+                "has_coin_1": true
+            },
+            "defaultDialogue": "dlg_obj_coin"
+        },
+        {
+            "id": "obj_coin_2",
+            "name": "Pièce de 50c",
+            "kind": "object",
+            "position": {
+                "x": 59,
+                "y": 902
+            },
+            "interactionRadius": 80,
+            "sprite": "/assets/interactibles/piece_50c.png",
+            "spriteSize": {
+                "width": 26,
+                "height": 26
+            },
+            "hideIfFlags": {
+                "has_coin_2": true
+            },
+            "onInteractSetFlags": {
+                "has_coin_2": true
+            },
+            "defaultDialogue": "dlg_obj_coin"
+        },
+        {
+            "id": "obj_coin_3",
+            "name": "Pièce de 50c",
+            "kind": "object",
+            "position": {
+                "x": 3380,
+                "y": 141
+            },
+            "interactionRadius": 80,
+            "sprite": "/assets/interactibles/piece_50c.png",
+            "spriteSize": {
+                "width": 26,
+                "height": 26
+            },
+            "hideIfFlags": {
+                "has_coin_3": true
+            },
+            "onInteractSetFlags": {
+                "has_coin_3": true
+            },
+            "defaultDialogue": "dlg_obj_coin"
+        },
+        {
+            "id": "obj_energy_drink",
+            "name": "Boisson énergisante",
+            "kind": "object",
+            "position": {
+                "x": 259,
+                "y": 1579
+            },
+            "interactionRadius": 80,
+            "sprite": "/assets/interactibles/boisson_energisante.png",
+            "spriteSize": {
+                "width": 28,
+                "height": 34
+            },
+            "hideIfFlags": {
+                "has_energy_drink": true
+            },
+            "onInteractSetFlags": {
+                "has_energy_drink": true
+            },
+            "defaultDialogue": "dlg_obj_energy_drink"
         }
     ],
     "dialogues": {
@@ -1191,6 +1675,448 @@
                 "n1": {
                     "speaker": "Objet récupéré",
                     "text": "Tu as trouvé une paire de lunettes ! Elles doivent appartenir à l'étudiant dans la régie.",
+                    "next": null
+                }
+            }
+        },
+        "dlg_bde_quiz": {
+            "start": "q1",
+            "nodes": {
+                "q1": {
+                    "speaker": "Stand BDE (Clara & Matéo)",
+                    "text": "Bienvenue au stand du BDE ! Prêt pour un mini-quiz express ? Question 1 : En combien d'années se prépare le BUT Informatique ?",
+                    "choices": [
+                        {
+                            "label": "En 3 ans (grade Licence)",
+                            "next": "q2"
+                        },
+                        {
+                            "label": "En 2 ans",
+                            "next": "q1_retry"
+                        }
+                    ]
+                },
+                "q1_retry": {
+                    "speaker": "Stand BDE",
+                    "text": "Presque ! Ça c'était l'ancien DUT. Le BUT se fait maintenant en 3 ans ! Passons à la suite.",
+                    "next": "q2"
+                },
+                "q2": {
+                    "speaker": "Stand BDE",
+                    "text": "Question 2 : À partir de quelle année peut-on faire de l'alternance en entreprise ?",
+                    "choices": [
+                        {
+                            "label": "Dès la 2e année !",
+                            "next": "q3"
+                        },
+                        {
+                            "label": "Seulement après le diplôme",
+                            "next": "q2_retry"
+                        }
+                    ]
+                },
+                "q2_retry": {
+                    "speaker": "Stand BDE",
+                    "text": "Raté ! On peut partir en alternance dès la 2e année (et/ou en 3e année).",
+                    "next": "q3"
+                },
+                "q3": {
+                    "speaker": "Stand BDE",
+                    "text": "Dernière question : Que fait le BDE toute l'année ?",
+                    "choices": [
+                        {
+                            "label": "Soirées, LAN, ventes de crêpes et intégration !",
+                            "next": "win"
+                        },
+                        {
+                            "label": "Corriger les copies des profs",
+                            "next": "win_joke"
+                        }
+                    ]
+                },
+                "win": {
+                    "speaker": "Stand BDE",
+                    "text": "Sans faute ! Tu viens de débloquer le titre officiel de « Futur Membre du BDE ». On t'attend à la rentrée !",
+                    "setFlags": {
+                        "bde_quiz_done": true
+                    },
+                    "next": null
+                },
+                "win_joke": {
+                    "speaker": "Stand BDE",
+                    "text": "Hahaha, on aimerait bien ! Mais tu es quand même validé « Futur Membre du BDE » !",
+                    "setFlags": {
+                        "bde_quiz_done": true
+                    },
+                    "next": null
+                }
+            }
+        },
+        "dlg_bde_done": {
+            "start": "n1",
+            "nodes": {
+                "n1": {
+                    "speaker": "Stand BDE",
+                    "text": "Toujours un plaisir de voir un Futur Membre du BDE ! Profite bien de la visite.",
+                    "next": null
+                }
+            }
+        },
+        "dlg_dormeur_start": {
+            "start": "n1",
+            "nodes": {
+                "n1": {
+                    "speaker": "Axel",
+                    "text": "C'EST PAS MOI, C'EST GIT QUI A TOUT CASSÉ ! … Oh, pardon… j'ai fait nuit blanche sur ma SAÉ.",
+                    "next": "n2"
+                },
+                "n2": {
+                    "speaker": "Axel",
+                    "text": "Si tu trouves une boisson énergisante quelque part dans le bâtiment, je t'en supplie, ramène-la-moi… Zzz…",
+                    "next": null
+                }
+            }
+        },
+        "dlg_dormeur_give": {
+            "start": "n1",
+            "nodes": {
+                "n1": {
+                    "speaker": "Axel",
+                    "text": "UNE BOISSON ÉNERGISANTE ! *glouglou* … OH OUI ! Je sens mon cerveau recompilé à 144 Hz ! Merci !",
+                    "setFlags": {
+                        "quest_sleep_done": true
+                    },
+                    "next": null
+                }
+            }
+        },
+        "dlg_dormeur_awake": {
+            "start": "n1",
+            "nodes": {
+                "n1": {
+                    "speaker": "Axel",
+                    "text": "Je suis chaud patate ! Je vais refactoriser tout le projet avant midi !",
+                    "next": null
+                }
+            }
+        },
+        "dlg_jury_intro": {
+            "start": "n1",
+            "nodes": {
+                "n1": {
+                    "speaker": "Jury de Soutenance",
+                    "text": "Bienvenue devant le Jury ! Aide les étudiants et le personnel du bâtiment (debug, photocopieuse, lunettes…) pour obtenir ton Diplôme de Visiteur Officiel.",
+                    "next": "n2"
+                },
+                "n2": {
+                    "speaker": "Jury de Soutenance",
+                    "text": "PS : la légende raconte que 7 canards de débogage rares sont cachés dans l'étage… reviens nous voir si tu les trouves tous !",
+                    "next": null
+                }
+            }
+        },
+        "dlg_jury_diploma": {
+            "start": "n1",
+            "nodes": {
+                "n1": {
+                    "speaker": "Jury de Soutenance",
+                    "text": "Félicitations ! Tu as aidé le département avec brio. Le Jury te décerne officiellement le « Diplôme de Visiteur d'Honneur du BUT Informatique » !",
+                    "next": null
+                }
+            }
+        },
+        "dlg_jury_ducks_master": {
+            "start": "n1",
+            "nodes": {
+                "n1": {
+                    "speaker": "Jury de Soutenance",
+                    "text": "INCROYABLE ! Les 7 canards sacrés : Bronze, Fer, Argent, Or, Platine, Cristal ET Diamant !",
+                    "next": "n2"
+                },
+                "n2": {
+                    "speaker": "Jury de Soutenance",
+                    "text": "Tu es officiellement sacré « Grand Maître du Rubber Duck Debugging » avec les félicitations du Jury !",
+                    "next": null
+                }
+            }
+        },
+        "dlg_retardataire": {
+            "start": "n1",
+            "nodes": {
+                "n1": {
+                    "speaker": "Noé",
+                    "text": "*essoufflé* Dis-moi que le prof n'a pas encore fait l'appel ! Il est 8h02, j'ai couru depuis l'arrêt de bus !",
+                    "choices": [
+                        {
+                            "label": "Euh… il est 14h passées, Noé.",
+                            "next": "rep_14h"
+                        },
+                        {
+                            "label": "Cours vite, tu peux encore passer discret !",
+                            "next": "rep_run"
+                        }
+                    ]
+                },
+                "rep_14h": {
+                    "speaker": "Noé",
+                    "text": "QUOI ?! 14h ?! Mon réveil n'a même pas sonné… bon ben je vais dire que j'étais en avance pour demain.",
+                    "next": null
+                },
+                "rep_run": {
+                    "speaker": "Noé",
+                    "text": "Merci, t'es un vrai ! Je rentre par la porte du fond !",
+                    "next": null
+                }
+            }
+        },
+        "dlg_linux_start": {
+            "start": "n1",
+            "nodes": {
+                "n1": {
+                    "speaker": "Sébastien",
+                    "text": "J'espère que tu ne codes pas sous Windows avec une souris… Allez, test de crédibilité : comment on quitte Vim sans sauvegarder ?",
+                    "choices": [
+                        {
+                            "label": ":q!",
+                            "next": "win",
+                            "setFlags": {
+                                "vim_master": true
+                            }
+                        },
+                        {
+                            "label": "Alt + F4",
+                            "next": "fail"
+                        },
+                        {
+                            "label": "On débranche le PC",
+                            "next": "joke"
+                        }
+                    ]
+                },
+                "win": {
+                    "speaker": "Sébastien",
+                    "text": "`:q!` ! Respect total. Tu mérites un terminal transparent avec Neofetch au démarrage.",
+                    "next": null
+                },
+                "fail": {
+                    "speaker": "Sébastien",
+                    "text": "Aïe… tu es bloqué dans Vim pour l'éternité. Indice : ça commence par deux-points.",
+                    "next": null
+                },
+                "joke": {
+                    "speaker": "Sébastien",
+                    "text": "C'est radical, mais statistiquement c'est la méthode la plus utilisée par les débutants.",
+                    "next": null
+                }
+            }
+        },
+        "dlg_linux_respect": {
+            "start": "n1",
+            "nodes": {
+                "n1": {
+                    "speaker": "Sébastien",
+                    "text": "Un vrai connaisseur de Vim. Que le kernel soit avec toi.",
+                    "next": null
+                }
+            }
+        },
+        "dlg_ancien": {
+            "start": "n1",
+            "nodes": {
+                "n1": {
+                    "speaker": "Antoine (Alumni)",
+                    "text": "Salut ! Je suis un ancien du département, je passais dire bonjour aux profs.",
+                    "next": "n2"
+                },
+                "n2": {
+                    "speaker": "Antoine (Alumni)",
+                    "text": "Après le BUT, certains de ma promo sont partis en école d'ingénieurs ou en Master, et moi j'ai signé un CDI directement dans ma boîte d'alternance. Fonce, c'est une super formation !",
+                    "next": null
+                }
+            }
+        },
+        "dlg_coffee_start": {
+            "start": "n1",
+            "nodes": {
+                "n1": {
+                    "speaker": "Mathis",
+                    "text": "Besoin… de… caféine… Il me faut 3 cafés d'affilée pour survivre à l'après-midi, soit 3 pièces de 50 centimes !",
+                    "next": "n2"
+                },
+                "n2": {
+                    "speaker": "Mathis",
+                    "text": "Si tu trouves les 3 pièces de 50c qui traînent dans le bâtiment, ramène-les-moi et je serai l'homme le plus heureux de l'IUT !",
+                    "next": null
+                }
+            }
+        },
+        "dlg_coffee_give": {
+            "start": "n1",
+            "nodes": {
+                "n1": {
+                    "speaker": "Mathis",
+                    "text": "LES 3 PIÈCES DE 50c ! *bruit de machine à café x3* … Aaaah ! Café #1, #2 et #3 engloutis !",
+                    "next": "n2"
+                },
+                "n2": {
+                    "speaker": "Mathis",
+                    "text": "Je suis heureux ! Je vois la Matrice en haute définition ! Merci mille fois !",
+                    "setFlags": {
+                        "quest_coffee_done": true
+                    },
+                    "next": null
+                }
+            }
+        },
+        "dlg_coffee_happy": {
+            "start": "n1",
+            "nodes": {
+                "n1": {
+                    "speaker": "Mathis",
+                    "text": "Trois cafés dans le sang, tout va pour le mieux dans le meilleur des mondes !",
+                    "next": null
+                }
+            }
+        },
+        "dlg_alternant": {
+            "start": "n1",
+            "nodes": {
+                "n1": {
+                    "speaker": "Sami (Alternant)",
+                    "text": "Salut ! Je suis en 3e année en alternance : j'alterne entre les semaines de cours à l'IUT et le développement en entreprise.",
+                    "next": "n2"
+                },
+                "n2": {
+                    "speaker": "Sami (Alternant)",
+                    "text": "L'avantage ? Tu es rémunéré, tu gagnes une vraie expérience pro et tu appliques directement ce qu'on voit en TP !",
+                    "next": null
+                }
+            }
+        },
+        "dlg_conseiller": {
+            "start": "q1",
+            "nodes": {
+                "q1": {
+                    "speaker": "Conseiller d'Orientation",
+                    "text": "Bonjour ! Tu veux savoir quel parcours du BUT Informatique est fait pour toi ? Qu'est-ce qui te plaît le plus ?",
+                    "choices": [
+                        {
+                            "label": "Créer des applis web, mobiles ou des jeux vidéo",
+                            "next": "res_dev"
+                        },
+                        {
+                            "label": "Gérer des serveurs, réseaux et cybersécurité",
+                            "next": "res_infra"
+                        },
+                        {
+                            "label": "Analyser des données, bases de données et IA",
+                            "next": "res_data"
+                        }
+                    ]
+                },
+                "res_dev": {
+                    "speaker": "Conseiller d'Orientation",
+                    "text": "Le parcours « Réalisation d'applications : conception, développement, validation » est fait pour toi !",
+                    "next": null
+                },
+                "res_infra": {
+                    "speaker": "Conseiller d'Orientation",
+                    "text": "Direction le parcours « Déploiement d'applications communicantes et sécurisées » (réseau, systèmes et sécu) !",
+                    "next": null
+                },
+                "res_data": {
+                    "speaker": "Conseiller d'Orientation",
+                    "text": "Tu vas adorer le parcours « Administration, gestion et exploitation des données » (BDD, BI et data) !",
+                    "next": null
+                }
+            }
+        },
+        "dlg_duck_bronze": {
+            "start": "n1",
+            "nodes": {
+                "n1": {
+                    "speaker": "Canard trouvé !",
+                    "text": "Tu as trouvé le Canard de bronze ! Un indispensable pour expliquer tes bugs à voix haute.",
+                    "next": null
+                }
+            }
+        },
+        "dlg_duck_fer": {
+            "start": "n1",
+            "nodes": {
+                "n1": {
+                    "speaker": "Canard trouvé !",
+                    "text": "Tu as trouvé le Canard de fer ! Solide comme un code bien typé.",
+                    "next": null
+                }
+            }
+        },
+        "dlg_duck_argente": {
+            "start": "n1",
+            "nodes": {
+                "n1": {
+                    "speaker": "Canard trouvé !",
+                    "text": "Tu as trouvé le Canard argenté ! Il brille presque autant qu'un 20/20 en algo.",
+                    "next": null
+                }
+            }
+        },
+        "dlg_duck_dore": {
+            "start": "n1",
+            "nodes": {
+                "n1": {
+                    "speaker": "Canard trouvé !",
+                    "text": "Tu as trouvé le Canard doré ! Très rare !",
+                    "next": null
+                }
+            }
+        },
+        "dlg_duck_platine": {
+            "start": "n1",
+            "nodes": {
+                "n1": {
+                    "speaker": "Canard trouvé !",
+                    "text": "Tu as trouvé le Canard de platine ! Le Jury va être impressionné.",
+                    "next": null
+                }
+            }
+        },
+        "dlg_duck_cristal": {
+            "start": "n1",
+            "nodes": {
+                "n1": {
+                    "speaker": "Canard trouvé !",
+                    "text": "Tu as trouvé le Canard de cristal ! Transparent comme du code bien commenté.",
+                    "next": null
+                }
+            }
+        },
+        "dlg_duck_diamant": {
+            "start": "n1",
+            "nodes": {
+                "n1": {
+                    "speaker": "Canard trouvé !",
+                    "text": "Tu as trouvé le légendaire Canard de diamant !",
+                    "next": null
+                }
+            }
+        },
+        "dlg_obj_coin": {
+            "start": "n1",
+            "nodes": {
+                "n1": {
+                    "speaker": "Pièce récupérée",
+                    "text": "Tu as ramassé une pièce de 50 centimes ! Quelqu'un près de la machine à café en cherche 3.",
+                    "next": null
+                }
+            }
+        },
+        "dlg_obj_energy_drink": {
+            "start": "n1",
+            "nodes": {
+                "n1": {
+                    "speaker": "Objet récupéré",
+                    "text": "Tu as trouvé une boisson énergisante bien fraîche ! De quoi réveiller un étudiant endormi.",
                     "next": null
                 }
             }
