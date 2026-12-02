@@ -1,5 +1,6 @@
 import { MessageType, type NetworkMessage } from '@prop-hunt/shared';
 import { getToken } from '../services/authService';
+import { loadGuestCharacterColors } from '../services/lockerService';
 
 export type NetworkMessageHandler<T = any> = (payload: T, message: NetworkMessage<T>) => void;
 
@@ -22,13 +23,9 @@ class NetworkManager {
     }
 
     try {
-      const token = getToken();
-      let connectUrl = url;
-      if (token) {
-        const separator = connectUrl.includes('?') ? '&' : '?';
-        connectUrl = `${connectUrl}${separator}token=${encodeURIComponent(token)}`;
-      }
-      this.socket = new WebSocket(connectUrl);
+      // Le jeton n'est plus mis dans l'URL (elle est écrite dans les journaux des serveurs) :
+      // il est envoyé dans les messages CREATE_ROOM / JOIN_ROOM, et le serveur le fait vérifier en base.
+      this.socket = new WebSocket(url);
 
       this.socket.onopen = () => {
         console.log('[NetworkManager] Connecté au serveur de jeu WebSocket');
@@ -86,11 +83,24 @@ class NetworkManager {
     if (
       (type === MessageType.CREATE_ROOM || type === MessageType.JOIN_ROOM) &&
       payload &&
-      typeof payload === 'object' &&
-      !('token' in (payload as Record<string, unknown>))
+      typeof payload === 'object'
     ) {
-      const token = getToken();
-      enrichedPayload = { ...(payload as Record<string, unknown>), token: token ?? null } as T;
+      const rawObj = payload as Record<string, unknown>;
+      const token = 'token' in rawObj ? (rawObj.token as string | null | undefined) : getToken();
+      const guestColors = !token ? loadGuestCharacterColors() : null;
+      enrichedPayload = {
+        ...rawObj,
+        ...(!('token' in rawObj) ? { token: token ?? null } : {}),
+        ...(guestColors
+          ? {
+              hunterColor: guestColors.hunterColor,
+              propColor: guestColors.propColor,
+              droneColor: guestColors.droneColor,
+              hunterHat: guestColors.hunterHat,
+              propHat: guestColors.propHat
+            }
+          : {})
+      } as T;
     }
 
     const message: NetworkMessage<T> = {

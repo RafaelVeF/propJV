@@ -1,13 +1,19 @@
 import { Request, Response, NextFunction } from 'express';
-import jwt from 'jsonwebtoken';
+import { resolveSession, type SessionUser } from '../services/sessions.js';
 
-// On étend l'interface Request d'Express pour pouvoir y stocker les infos du joueur
+// On étend l'interface Request d'Express pour y stocker le joueur lu en base
 export interface AuthRequest extends Request {
-    user?: string | jwt.JwtPayload;
+    user?: SessionUser;
 }
 
-export const requireAuth = (req: AuthRequest, res: Response, next: NextFunction): void => {
-    // 1. Récupération du token dans l'en-tête de la requête
+/**
+ * Exige une session valide.
+ *
+ * L'utilisateur est lu dans la base (user_sessions + users) à chaque requête :
+ * le contenu du jeton (userId, username) n'est jamais utilisé pour identifier
+ * le joueur.
+ */
+export const requireAuth = async (req: AuthRequest, res: Response, next: NextFunction): Promise<void> => {
     const authHeader = req.headers.authorization;
 
     if (!authHeader || !authHeader.startsWith('Bearer ')) {
@@ -15,17 +21,29 @@ export const requireAuth = (req: AuthRequest, res: Response, next: NextFunction)
         return;
     }
 
-    // 2. Extraction du token (on isole la partie après "Bearer ")
-    const token = authHeader.split(' ')[1];
+    const token = authHeader.slice('Bearer '.length).trim();
 
     try {
-        // 3. Vérification cryptographique du token avec ta clé secrète
-        const decoded = jwt.verify(token, process.env.JWT_SECRET as string);
-        
-        // 4. Si c'est bon, on attache les données du joueur à la requête et on laisse passer
-        req.user = decoded;
+        const user = token ? await resolveSession(token) : null;
+        if (!user) {
+            res.status(401).json({ success: false, message: "Session invalide ou expirée." });
+            return;
+        }
+        req.user = user;
         next();
     } catch (error) {
-        res.status(403).json({ success: false, message: "Token invalide ou expiré." });
+        console.error('[Auth] Erreur de lecture de la session :', (error as Error).message);
+        res.status(503).json({ success: false, message: "Vérification de la session impossible pour le moment." });
     }
+};
+
+/** Exige une session valide ET le drapeau admin_flag en base. */
+export const requireAdmin = async (req: AuthRequest, res: Response, next: NextFunction): Promise<void> => {
+    await requireAuth(req, res, () => {
+        if (!req.user?.isAdmin) {
+            res.status(403).json({ success: false, message: 'Accès refusé. Droits administrateur requis.' });
+            return;
+        }
+        next();
+    });
 };

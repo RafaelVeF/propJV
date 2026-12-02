@@ -797,6 +797,22 @@ router.get('/matches/:matchId', requireAuth, async (req: AuthRequest, res: Respo
             return;
         }
 
+        // Contrôle d'accès (IDOR) : seuls les participants et les administrateurs
+        // voient le détail d'une partie. Réponse 404 pour ne pas révéler son existence.
+        if (!req.user?.isAdmin) {
+            const [participationRows] = await pool.query<RowDataPacket[]>(
+                `SELECT 1 FROM matches_users WHERE match_id = ? AND user_id = ? LIMIT 1`,
+                [matchId, req.user?.userId ?? 0]
+            );
+            if (participationRows.length === 0) {
+                res.status(404).json({
+                    success: false,
+                    message: 'Partie introuvable.',
+                });
+                return;
+            }
+        }
+
         const header = matchRows[0];
         const match = {
             match_id: Number(header.match_id),

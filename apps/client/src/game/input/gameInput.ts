@@ -5,6 +5,7 @@ import type { EmoteWheel } from '../ui/EmoteWheel';
 import type { ChatManager } from '../ui/ChatManager';
 import type { HudController } from '../ui/hudController';
 import type { MinimapController } from '../ui/Minimap';
+import type { TauntWheel } from '../ui/TauntWheel';
 import type { TransformationWheel } from '../ui/TransformationWheel';
 import type { GameState } from '../state';
 import { WeaponController } from '../combat/weaponController';
@@ -16,6 +17,7 @@ export interface GameInputDeps {
   viewGame: HTMLElement;
   transformationWheel: TransformationWheel;
   emoteWheel: EmoteWheel;
+  tauntWheel: TauntWheel;
   weapons: WeaponController;
   spectator: SpectatorController;
   chat: ChatManager;
@@ -35,11 +37,17 @@ function isInputTarget(target: EventTarget | null): boolean {
  * c'est la boucle de jeu qui les lit et envoie l'intention de mouvement au serveur.
  */
 export function registerGameInput(deps: GameInputDeps): void {
-  const { state, canvas, viewGame, transformationWheel, emoteWheel, weapons, spectator, chat, hud, minimap } = deps;
+  const { state, canvas, viewGame, transformationWheel, emoteWheel, tauntWheel, weapons, spectator, chat, hud, minimap } = deps;
   const { keys, mouse, player } = state;
 
   const getActiveWheel = () => (
-    transformationWheel.getIsOpen() ? transformationWheel : emoteWheel.getIsOpen() ? emoteWheel : null
+    transformationWheel.getIsOpen()
+      ? transformationWheel
+      : emoteWheel.getIsOpen()
+        ? emoteWheel
+        : tauntWheel.getIsOpen()
+          ? tauntWheel
+          : null
   );
 
   window.addEventListener('keydown', (e) => {
@@ -58,8 +66,9 @@ export function registerGameInput(deps: GameInputDeps): void {
       return;
     }
 
-    // E ouvre ou ferme les roues une seule fois par appui
-    if (e.key.toLowerCase() === 'e' && e.repeat) {
+    // E et F ouvrent ou ferment les roues une seule fois par appui
+    const repeatKey = (e.key ?? '').toLowerCase();
+    if ((repeatKey === 'e' || repeatKey === 'f') && e.repeat) {
       e.preventDefault();
       return;
     }
@@ -81,7 +90,8 @@ export function registerGameInput(deps: GameInputDeps): void {
       return;
     }
 
-    const key = e.key.toLowerCase();
+    // e.key est absent pour les événements clavier du remplissage automatique du navigateur
+    const key = (e.key ?? '').toLowerCase();
 
     if (key === 't' && viewGame.classList.contains('active') && !state.isPauseMenuOpen && !state.isFullMapOpen) {
       e.preventDefault();
@@ -125,9 +135,13 @@ export function registerGameInput(deps: GameInputDeps): void {
       }
     }
 
-    // 4. Prop : roue de transformation (E) et rotation (R)
+    // 4. Prop : roue de transformation (E), roue des taunts (F) et rotation (R)
     if (key === 'e' && state.localPlayerRole === PlayerRole.PROP) {
       transformationWheel.toggle(player.currentProp.id);
+      return;
+    }
+    if (key === 'f' && state.localPlayerRole === PlayerRole.PROP && player.health > 0) {
+      tauntWheel.toggle();
       return;
     }
     if (key === 'r' && state.localPlayerRole === PlayerRole.PROP) {
@@ -141,7 +155,7 @@ export function registerGameInput(deps: GameInputDeps): void {
   });
 
   window.addEventListener('keyup', (e) => {
-    keys[e.key.toLowerCase()] = false;
+    keys[(e.key ?? '').toLowerCase()] = false;
   });
 
   canvas.addEventListener('mousemove', (e) => {

@@ -1,5 +1,6 @@
 import { Router, Request, Response } from 'express';
 import { DEFAULT_MAP_ID } from '@prop-hunt/shared';
+import type { RowDataPacket } from 'mysql2';
 import { pool } from '../db.js';
 import { getMongoDb } from '../mongo.js';
 import { requireInternalSecret } from '../middlewares/requireInternalSecret.js';
@@ -113,6 +114,26 @@ router.post('/servers/log', async (req: Request, res: Response): Promise<void> =
     }
 });
 
+// POST /api/internal/usernames/check : le nom appartient-il à un compte inscrit ?
+// (le serveur de jeu l'utilise pour empêcher un invité de prendre le nom d'un joueur)
+router.post('/usernames/check', async (req: Request, res: Response): Promise<void> => {
+    const username = typeof req.body?.username === 'string' ? req.body.username.trim() : '';
+    if (!username || username.length > 50) {
+        res.status(400).json({ success: false, message: 'username requis.' });
+        return;
+    }
+    try {
+        const [rows] = await pool.query<RowDataPacket[]>(
+            `SELECT 1 FROM users WHERE LOWER(username) = LOWER(?) LIMIT 1`,
+            [username]
+        );
+        res.json({ success: true, taken: rows.length > 0 });
+    } catch (error) {
+        console.error('[Internal] Erreur vérification du pseudo :', (error as Error).message);
+        res.status(500).json({ success: false, message: 'Vérification impossible.' });
+    }
+});
+
 // 3. POST /api/internal/matches/report : Transaction MySQL/TiDB + Insertion MongoDB match_telemetry
 router.post('/matches/report', async (req: Request, res: Response): Promise<void> => {
     const body = (req.body || {}) as IncomingMatchReportBody;
@@ -122,6 +143,11 @@ router.post('/matches/report', async (req: Request, res: Response): Promise<void
             getSqlConnection: () => pool.getConnection(),
             getMongoDb: () => getMongoDb(),
         });
+
+        if (result.duplicate) {
+            res.status(200).json({ success: true, matchId: result.matchId, duplicate: true });
+            return;
+        }
 
         console.log(
             `[Internal] Match #${result.matchId} (${result.mapInternalName}) enregistré (SQL: ${result.persistedPlayersCount} joueur(s) auth, MongoDB: ${result.telemetryStored ? 'OK' : 'KO'})`

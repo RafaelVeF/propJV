@@ -4,8 +4,13 @@ import {
   claimAchievementReward,
   AchievementsServiceError
 } from '../services/achievementsService';
-import { getSession, onAuthChange, fetchCurrentUser } from '../services/authService';
-import type { AchievementItem, AchievementCategory } from '@prop-hunt/shared';
+import { getSession, onAuthChange, fetchCurrentUser, logout } from '../services/authService';
+import { VISIT_ACHIEVEMENT_PREFIX, type AchievementItem, type AchievementCategory } from '@prop-hunt/shared';
+import { escapeHtml } from '../utils/html';
+import freeplayContent from '../data/freeplayContent.json';
+import { createLocalAchievementStore } from '../game/tour/QuestTracker';
+import type { FreeplayDataset } from '../game/tour/freeplayTypes';
+import { syncVisitAchievements } from '../services/visitAchievementsSync';
 
 export interface AchievementCategoryTab {
   id: AchievementCategory;
@@ -17,8 +22,60 @@ const CATEGORIES: AchievementCategoryTab[] = [
   { id: 'general', label: 'GÉNÉRAL' },
   { id: 'hunter', label: 'CHASSEUR' },
   { id: 'prop', label: 'PROP' },
-  { id: 'fun', label: 'INSOLITES' }
+  { id: 'fun', label: 'INSOLITES' },
+  { id: 'visit', label: 'VISITE' }
 ];
+
+/** Icônes des succès de la visite (le nom interne en base est "visit_<id>") */
+const VISIT_ICONS: Record<string, string> = {
+  explorateur: '🧭',
+  futur_bde: '🎉',
+  premiere_quete: '🤝',
+  diplome: '🎓',
+  debogueur: '🐛',
+  camp: '⚔️',
+  collectionneur: '🦆',
+  serviable: '💙'
+};
+
+/** Récompenses des succès de la visite (identiques à database/sql/seed.sql) */
+const VISIT_REWARDS: Record<string, number> = {
+  explorateur: 50,
+  futur_bde: 25,
+  premiere_quete: 25,
+  diplome: 50,
+  debogueur: 25,
+  camp: 25,
+  collectionneur: 75,
+  serviable: 100
+};
+
+/**
+ * Aperçu hors connexion des succès de la visite : tirés de freeplayContent.json, débloqués selon
+ * la progression gardée dans ce navigateur. Une fois connecté, c'est la liste du serveur qui s'affiche.
+ */
+function buildVisitPreview(): AchievementItem[] {
+  const unlocked = new Set(createLocalAchievementStore().load());
+  return ((freeplayContent as FreeplayDataset).achievements ?? []).map((a, index) => {
+    const done = unlocked.has(a.id);
+    const hidden = a.secret && !done;
+    return {
+      id: 90000 + index,
+      internalName: `${VISIT_ACHIEVEMENT_PREFIX}${a.id}`,
+      displayName: hidden ? 'Succès secret' : a.title,
+      description: hidden ? 'Continuez la visite pour le découvrir…' : a.description,
+      reward: VISIT_REWARDS[a.id] ?? 0,
+      targetValue: 1,
+      progress: done ? 1 : 0,
+      progressPercent: done ? 100 : 0,
+      isUnlocked: done,
+      unlockedAt: null,
+      isClaimed: false,
+      category: 'visit',
+      icon: VISIT_ICONS[a.id] ?? '🏛️'
+    };
+  });
+}
 
 // État local du module des succès
 const COIN_ICON_HTML = '<img src="/assets/coin.svg" class="coin-icon" alt="🪙" />';
@@ -286,6 +343,8 @@ function getCategoryLabel(category: AchievementCategory): string {
       return 'Prop';
     case 'fun':
       return 'Insolite';
+    case 'visit':
+      return 'Visite';
     default:
       return 'Défi';
   }
@@ -378,14 +437,13 @@ function renderCard(ach: AchievementItem, isAuthenticated: boolean): string {
         <div class="ach-icon-circle ${isCompleted ? 'glow-gold' : 'dimmed'}">
           <img
             src="${customIconUrl}"
-            alt="${ach.displayName}"
+            alt="${escapeHtml(ach.displayName)}"
             class="ach-custom-icon"
-            onerror="this.style.display='none'; if(this.nextElementSibling) this.nextElementSibling.style.display='inline-block';"
           />
-          <span class="ach-emoji fallback-emoji" style="display: none;">${ach.icon}</span>
+          <span class="ach-emoji fallback-emoji" style="display: none;">${escapeHtml(ach.icon)}</span>
         </div>
-        <h4 class="ach-card-title">${ach.displayName}</h4>
-        <p class="ach-card-desc">${ach.description}</p>
+        <h4 class="ach-card-title">${escapeHtml(ach.displayName)}</h4>
+        <p class="ach-card-desc">${escapeHtml(ach.description)}</p>
       </div>
 
       <div class="ach-card-progress-wrapper">
@@ -418,7 +476,9 @@ function renderCard(ach: AchievementItem, isAuthenticated: boolean): string {
 function updateAchievementsView(): void {
   const session = getSession();
   const isAuthenticated = Boolean(session);
-  const activeList = isAuthenticated && achievementsList.length > 0 ? achievementsList : PREVIEW_ACHIEVEMENTS;
+  const activeList = isAuthenticated && achievementsList.length > 0
+    ? achievementsList
+    : [...PREVIEW_ACHIEVEMENTS, ...buildVisitPreview()];
 
   // Filtrage selon la catégorie sélectionnée
   const filteredList = currentCategory === 'all'
@@ -439,7 +499,7 @@ function updateAchievementsView(): void {
       grid.innerHTML = `
         <div class="achievements-error-box">
           <span class="error-icon">⚠️</span>
-          <p>${errorMessage}</p>
+          <p>${escapeHtml(errorMessage)}</p>
           <button class="btn retry-btn" id="btn-ach-retry">RÉESSAYER</button>
         </div>
       `;
@@ -451,6 +511,15 @@ function updateAchievementsView(): void {
       `;
     } else {
       grid.innerHTML = filteredList.map((ach) => renderCard(ach, isAuthenticated)).join('');
+      // Icône introuvable : on affiche l'emoji de secours. Écouteur ajouté en JS et non en
+      // attribut onerror="…", que la Content-Security-Policy bloque (script en ligne).
+      grid.querySelectorAll<HTMLImageElement>('img.ach-custom-icon').forEach((img) => {
+        img.addEventListener('error', () => {
+          img.style.display = 'none';
+          const fallback = img.nextElementSibling as HTMLElement | null;
+          if (fallback) fallback.style.display = 'inline-block';
+        }, { once: true });
+      });
     }
   }
 
@@ -515,8 +584,8 @@ export async function loadAchievements(): Promise<void> {
   if (!session) {
     achievementsList = [];
     unclaimedCount = 0;
-    totalUnlocked = 0;
-    totalAchievements = PREVIEW_ACHIEVEMENTS.length;
+    totalUnlocked = buildVisitPreview().filter((a) => a.isUnlocked).length;
+    totalAchievements = PREVIEW_ACHIEVEMENTS.length + buildVisitPreview().length;
     totalCoinsEarned = 0;
     isLoading = false;
     errorMessage = null;
@@ -529,6 +598,8 @@ export async function loadAchievements(): Promise<void> {
   updateAchievementsView();
 
   try {
+    // Succès de la visite débloqués hors ligne : envoyés avant d'afficher la liste du serveur
+    await syncVisitAchievements();
     const data = await fetchAchievementsOverview();
     achievementsList = data.achievements;
     unclaimedCount = data.unclaimedCount;
@@ -542,8 +613,10 @@ export async function loadAchievements(): Promise<void> {
     updateAchievementsView();
   } catch (err) {
     isLoading = false;
-    if (err instanceof AchievementsServiceError && err.status === 401) {
+    if (err instanceof AchievementsServiceError && (err.status === 401 || err.status === 403)) {
       errorMessage = null;
+      logout();
+      return;
     } else {
       errorMessage = (err as Error).message || 'Impossible de récupérer les succès.';
     }
@@ -644,7 +717,17 @@ export function initAchievements(): void {
 
   // Navigation retour au menu principal
   if (btnBackTop) {
-    btnBackTop.addEventListener('click', () => switchView(viewAchievements, viewMain));
+    btnBackTop.addEventListener('click', () => {
+      if (viewAchievements?.classList.contains('lobby-achievements-overlay')) {
+        viewAchievements.classList.remove('active');
+        setTimeout(() => {
+          viewAchievements.classList.add('hidden');
+          viewAchievements.classList.remove('lobby-achievements-overlay');
+        }, 250);
+        return;
+      }
+      switchView(viewAchievements, viewMain);
+    });
   }
 
   // Clic sur l'icône succès dans le menu principal

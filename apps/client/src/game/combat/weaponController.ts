@@ -254,7 +254,19 @@ export class WeaponController {
         this.drawAimAssist(ctx, dx, dy, muzzle.x, muzzle.y, aim, angle, ready);
       }
 
-      drawHunterDrone(ctx, this.droneImages, this.weaponImages, dx, dy, baseY, angle, this.selectedWeapon, ready, recoil);
+      drawHunterDrone(
+        ctx,
+        this.droneImages,
+        this.weaponImages,
+        dx,
+        dy,
+        baseY,
+        angle,
+        this.selectedWeapon,
+        ready,
+        recoil,
+        player.droneColor ?? 'base'
+      );
     }
 
     this.state.otherPlayers.forEach((op, id) => {
@@ -266,7 +278,19 @@ export class WeaponController {
       const baseY = drone ? drone.y : dy;
       const recoil = drone ? drone.recoil : 0;
       const ready = now >= aim.readyAt;
-      drawHunterDrone(ctx, this.droneImages, this.weaponImages, dx, dy, baseY, aim.angle, aim.weapon, ready, recoil);
+      drawHunterDrone(
+        ctx,
+        this.droneImages,
+        this.weaponImages,
+        dx,
+        dy,
+        baseY,
+        aim.angle,
+        aim.weapon,
+        ready,
+        recoil,
+        op.droneColor ?? 'base'
+      );
     });
   }
 

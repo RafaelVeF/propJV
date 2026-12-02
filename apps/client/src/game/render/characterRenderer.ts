@@ -1,4 +1,18 @@
-import { GAMEPLAY_CONFIG, HUNTER_HITBOX_RADIUS, PlayerRole, DEFAULT_PROPS, getPlayerHurtbox, getCircleWallRect, getPropCollisionRect, getPropWallRect, type DecorObject, type PropDefinition, type Rectangle } from '@prop-hunt/shared';
+import {
+  GAMEPLAY_CONFIG,
+  HUNTER_HITBOX_RADIUS,
+  PlayerRole,
+  DEFAULT_PROPS,
+  getPlayerHurtbox,
+  getCircleWallRect,
+  getPropCollisionRect,
+  getPropWallRect,
+  type CharacterColorId,
+  type CharacterHatId,
+  type DecorObject,
+  type PropDefinition,
+  type Rectangle
+} from '@prop-hunt/shared';
 import { networkManager } from '../../network/networkManager';
 import type { HunterSprites } from '../assets';
 import { ABOVE_FADE_SMOOTHING, OBJECT_FADE, OBJECT_FADE_MIN_ALPHA, fadeAlphaForDistance } from '../map/aboveFade';
@@ -27,10 +41,17 @@ export interface RenderableCharacter {
   label: string;
   playerCharacter?: boolean;
   hunterAnim?: HunterAnimState;
+  skinId?: number;
+  hunterColor?: CharacterColorId;
+  propColor?: CharacterColorId;
+  hunterHat?: CharacterHatId;
+  propHat?: CharacterHatId;
   /** Identifiant pour la transparence de proximité (absent = jamais estompé, ex : joueur local) */
   fadeKey?: string;
   /** Opacité du sprite (1 = opaque), calculée par applyProximityFade */
   alpha?: number;
+  /** Pas d'ombre projetée (propriété Tiled "ombre" = false sur l'objet ou sur son image) */
+  noShadow?: boolean;
 }
 
 /**
@@ -60,7 +81,12 @@ export function collectCharacters(state: GameState, hunterAnimator?: HunterAnima
       glowColor: '#dc2626',
       label: state.localPlayerRole === PlayerRole.HUNTER ? 'Moi : Chasseur' : `Moi : ${player.currentProp.displayName}`,
       playerCharacter: state.localPlayerRole !== PlayerRole.HUNTER && player.currentProp.internalName === 'prop_human',
-      hunterAnim: localAnim
+      hunterAnim: localAnim,
+      skinId: player.skinId,
+      hunterColor: player.hunterColor,
+      propColor: player.propColor,
+      hunterHat: player.hunterHat,
+      propHat: player.propHat
     });
   }
 
@@ -84,7 +110,12 @@ export function collectCharacters(state: GameState, hunterAnimator?: HunterAnima
       fadeKey: op.role === PlayerRole.PROP ? `player:${id}` : undefined,
       label: `${isSpectated ? '👁 ' : ''}${op.name || 'Joueur'} : ${op.role === PlayerRole.HUNTER ? 'Chasseur' : propToDraw.displayName}`,
       playerCharacter: op.role === PlayerRole.PROP && propToDraw.internalName === 'prop_human',
-      hunterAnim: remoteAnim
+      hunterAnim: remoteAnim,
+      skinId: op.skinId,
+      hunterColor: op.hunterColor,
+      propColor: op.propColor,
+      hunterHat: op.hunterHat,
+      propHat: op.propHat
     });
   });
 
@@ -105,7 +136,8 @@ export function collectCharacters(state: GameState, hunterAnimator?: HunterAnima
       bodyColor: '#a855f7',
       glowColor: '#7c3aed',
       fadeKey: `decor:${decor.id}`,
-      label: `Décor : ${prop.displayName}`
+      label: `Décor : ${prop.displayName}`,
+      noShadow: decor.noShadow
     });
   });
 
@@ -195,12 +227,12 @@ export function drawCharacter(
   character: RenderableCharacter,
   propImages: Map<string, HTMLImageElement>,
   showHitbox: boolean,
-  hunterSprites?: HunterSprites,
+  hunterSprites?: HunterSprites | Map<string, HunterSprites>,
   emoteImages?: Map<string, HTMLImageElement>
 ): void {
   const {
     characterId, playerCharacter, x: posX, y: posY, prop, variantIndex, health, maxHealth,
-    lastHitTimestamp, bodyColor, glowColor, label, hunterAnim
+    lastHitTimestamp, bodyColor, glowColor, label, hunterAnim, skinId, hunterColor, propColor, hunterHat, propHat
   } = character;
 
   const variants = prop.variants || [];
@@ -225,26 +257,20 @@ export function drawCharacter(
   // Opacité de proximité : appliquée à l'ombre et au sprite (pas à la barre de vie ni au debug)
   const spriteAlpha = character.alpha ?? 1;
 
-  // A. Ombre au sol, uniquement sous les personnages (humain, chasseur) : les objets n'en ont pas,
-  // ni dans le décor ni quand un joueur s'est transformé, pour rester identiques à l'œil
-  if (hunterAnim || prop.internalName === 'prop_human') {
-    ctx.save();
-    ctx.globalAlpha = spriteAlpha;
-    ctx.beginPath();
-    // L'ancrage du sprite dépasse le centre de hitbox : place l'ombre sous les pieds.
-    ctx.ellipse(posX, posY + radius - 2, radius + 2, radius * 0.5, 0, 0, Math.PI * 2);
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.35)';
-    ctx.fill();
-    ctx.restore();
-  }
 
-  // B. Rendu du Chasseur animé ou du Prop (Texture PNG ou forme de repli)
+  // B. Rendu du Chasseur animé ou du Prop (Méthode 2 sur les bases Hunter & Duck)
   const propImg = getImage(propImages, assetPath);
   const drewPlayerCharacter = Boolean(
     playerCharacter && !hunterAnim?.activeEmote && characterId &&
-    drawPlayerDuck(ctx, characterId, posX, posY, radius, Date.now(), spriteAlpha)
+    drawPlayerDuck(ctx, characterId, posX, posY, radius, Date.now(), spriteAlpha, propColor ?? 'base', propHat ?? 'none')
   );
-  const drewHunter = Boolean(!drewPlayerCharacter && hunterAnim && hunterSprites && drawHunterSprite(ctx, hunterSprites, hunterAnim, posX, posY, radius, Date.now(), emoteImages));
+  const resolvedHunterSprites = hunterSprites instanceof Map
+    ? hunterSprites.get('Hunter')
+    : hunterSprites;
+  const drewHunter = Boolean(
+    !drewPlayerCharacter && hunterAnim && resolvedHunterSprites &&
+    drawHunterSprite(ctx, resolvedHunterSprites, hunterAnim, posX, posY, radius, Date.now(), emoteImages, skinId, hunterColor ?? 'base', hunterHat ?? 'none')
+  );
   if (drewPlayerCharacter) {
     // Joueur humain animé à partir des spritesheets Aseprite du canard.
   } else if (drewHunter) {
@@ -281,8 +307,8 @@ export function drawCharacter(
   // C. BARRE DE VIE DYNAMIQUE (Visible UNIQUEMENT pendant shows_infos_duration après un hit)
   const now = Date.now();
   const timeSinceHit = now - (lastHitTimestamp || 0);
-  const isHealthBarVisible = (lastHitTimestamp !== undefined && lastHitTimestamp > 0) &&
-                             (timeSinceHit < GAMEPLAY_CONFIG.shows_infos_duration);
+  const isHealthBarVisible = (lastHitTimestamp !== undefined && lastHitTimestamp > 0)
+    && (timeSinceHit < GAMEPLAY_CONFIG.shows_infos_duration);
 
   if (isHealthBarVisible) {
     const safeMax = Math.max(1, maxHealth);

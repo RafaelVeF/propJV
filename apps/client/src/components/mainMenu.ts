@@ -1,17 +1,22 @@
 import logoUrl from '../assets/propJV_logo.png';
 import { switchView } from './viewManager';
-import { networkManager } from '../network/networkManager';
 import {
-  MessageType,
   DEFAULT_HUNTER_EMOTES,
+  normalizeCharacterColorId,
+  normalizeCharacterHatId,
+  type CharacterColorId,
+  type CharacterHatId,
   type HunterEmoteDefinition,
 } from '@prop-hunt/shared';
 import {
   HUNTER_SPRITE_SPECS,
   type HunterSpriteSpec,
 } from '../game/render/hunterSpriteSpecs';
+import { drawHatOnHunterFrame } from '../game/render/hatOverlay';
+import { getRecoloredSpriteSource } from '../game/render/paletteSwap';
 import { isAuthenticated, onAuthChange } from '../services/authService';
 import { fetchFriendsOverview } from '../services/friendsService';
+import { fetchLockerOverview, loadGuestCharacterColors } from '../services/lockerService';
 
 export function renderMainMenu(): string {
   return `
@@ -41,7 +46,13 @@ export function renderMainMenu(): string {
 
             <nav class="mm-utility-nav" aria-label="Accès rapides">
               <button type="button" class="mm-top-btn" id="btn-profile" data-mm-nav="profile">
-                PROFIL / CASIER
+                PROFIL
+              </button>
+              <button type="button" class="mm-top-btn" id="btn-locker" data-mm-nav="locker">
+                CASIER
+              </button>
+              <button type="button" class="mm-top-btn" id="btn-shop" data-mm-nav="shop">
+                BOUTIQUE
               </button>
               <button type="button" class="mm-top-btn" id="btn-friends" data-mm-nav="friends">
                 <span>AMIS</span>
@@ -76,7 +87,7 @@ export function renderMainMenu(): string {
               </button>
 
               <button type="button" class="mm-freeplay-link" id="btn-freeplay" data-mm-nav="freeplay">
-                <span>MODE FREEPLAY · ENTRAÎNEMENT SOLO</span>
+                <span>VISITE GUIDÉE · JPO VIRTUELLE</span>
                 <span class="mm-link-arrow" aria-hidden="true">→</span>
               </button>
             </div>
@@ -125,7 +136,10 @@ function drawSheetFrame(
   elapsedMs: number,
   destCenterX: number,
   destBottomY: number,
-  destHeight: number
+  destHeight: number,
+  animKey: string,
+  hunterColor: CharacterColorId,
+  hunterHat: CharacterHatId
 ): void {
   const fps = spec.fps ?? 8;
   const frameMs = 1000 / fps;
@@ -138,11 +152,12 @@ function drawSheetFrame(
   const drawH = Math.round(spec.frameHeight * scale);
   const drawX = Math.round(destCenterX - drawW * 0.5);
   const drawY = Math.round(destBottomY - drawH);
+  const source = getRecoloredSpriteSource(sheet, 'hunter', hunterColor);
 
   ctx.save();
   ctx.imageSmoothingEnabled = false;
   ctx.drawImage(
-    sheet,
+    source,
     col * spec.frameWidth,
     row * spec.frameHeight,
     spec.frameWidth,
@@ -152,6 +167,7 @@ function drawSheetFrame(
     drawW,
     drawH
   );
+  drawHatOnHunterFrame(ctx, hunterHat, animKey, frameIndex, drawX, drawY, drawW, spec.frameWidth);
   ctx.restore();
 }
 
@@ -201,6 +217,27 @@ function initDioramaCanvas(viewMain: HTMLElement): void {
   let rafId: number | null = null;
   let width = window.innerWidth;
   let height = window.innerHeight;
+  let hunterColor: CharacterColorId = loadGuestCharacterColors().hunterColor;
+  let hunterHat: CharacterHatId = loadGuestCharacterColors().hunterHat;
+
+  const syncDioramaHunterSkin = (): void => {
+    if (!isAuthenticated()) {
+      const guest = loadGuestCharacterColors();
+      hunterColor = guest.hunterColor;
+      hunterHat = guest.hunterHat;
+      return;
+    }
+
+    void fetchLockerOverview()
+      .then((overview) => {
+        if (!overview?.success) return;
+        hunterColor = normalizeCharacterColorId(overview.hunterColor);
+        hunterHat = normalizeCharacterHatId(overview.hunterHat);
+      })
+      .catch(() => {
+        // Repli silencieux sur l'apparence courante
+      });
+  };
 
   function resize(): void {
     if (!canvas || !ctx) return;
@@ -481,7 +518,10 @@ function initDioramaCanvas(viewMain: HTMLElement): void {
         patrol.phaseElapsedMs,
         patrol.x,
         seekerFootY,
-        seekerDrawH
+        seekerDrawH,
+        danceEmoteDef.id,
+        hunterColor,
+        hunterHat
       );
 
       // Particules cyan discrètes autour du grand Seeker pendant sa danse
@@ -510,7 +550,10 @@ function initDioramaCanvas(viewMain: HTMLElement): void {
           patrol.phaseElapsedMs,
           patrol.x,
           seekerFootY,
-          seekerDrawH
+          seekerDrawH,
+          patrol.animKey,
+          hunterColor,
+          hunterHat
         );
       }
     }
@@ -610,6 +653,7 @@ function initDioramaCanvas(viewMain: HTMLElement): void {
 
   const observer = new MutationObserver(() => {
     if (isMainMenuVisible()) {
+      syncDioramaHunterSkin();
       startLoop();
     } else {
       stopLoop();
@@ -617,6 +661,11 @@ function initDioramaCanvas(viewMain: HTMLElement): void {
   });
   observer.observe(viewMain, { attributes: true, attributeFilter: ['class'] });
 
+  onAuthChange(() => {
+    syncDioramaHunterSkin();
+  });
+
+  syncDioramaHunterSkin();
   startLoop();
 }
 
@@ -645,9 +694,11 @@ export function initMainMenu(): void {
   if (!viewMain) return;
 
   const viewLocal = document.getElementById('view-local');
-  const viewGame = document.getElementById('view-game');
+  const viewTour = document.getElementById('view-tour');
   const viewSettings = document.getElementById('view-settings');
   const viewProfile = document.getElementById('view-profile');
+  const viewLocker = document.getElementById('view-locker');
+  const viewShop = document.getElementById('view-shop');
   const viewHowToPlay = document.getElementById('view-how-to-play');
   const viewFriends = document.getElementById('view-friends');
   const viewStats = document.getElementById('view-stats');
@@ -666,8 +717,7 @@ export function initMainMenu(): void {
         switchView(viewMain, viewLocal);
         break;
       case 'freeplay':
-        networkManager.send(MessageType.CREATE_ROOM, { isFreeplay: true });
-        if (viewGame) switchView(viewMain, viewGame);
+        if (viewTour) switchView(viewMain, viewTour);
         break;
       case 'how-to-play':
         switchView(viewMain, viewHowToPlay);
@@ -680,6 +730,12 @@ export function initMainMenu(): void {
         break;
       case 'profile':
         switchView(viewMain, viewProfile);
+        break;
+      case 'locker':
+        switchView(viewMain, viewLocker);
+        break;
+      case 'shop':
+        switchView(viewMain, viewShop);
         break;
       case 'friends':
         switchView(viewMain, viewFriends);

@@ -1,14 +1,17 @@
 import { WebSocketServer, WebSocket } from 'ws';
-import type { IncomingMessage } from 'http';
+import http from 'node:http';
 import { randomBytes, randomInt, randomUUID } from 'node:crypto';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'node:url';
 import dotenv from 'dotenv';
-import jwt from 'jsonwebtoken';
 import {
     MessageType,
     PlayerRole,
+    normalizeCharacterColorId,
+    normalizeCharacterHatId,
+    type CharacterColorId,
+    type CharacterHatId,
     type Player,
     type NetworkMessage,
     type PlayerMovePayload,
@@ -22,6 +25,9 @@ import {
     type HunterZapAimPayload,
     type CreateRoomPayload,
     type JoinRoomPayload,
+    type RoomSettingsPayload,
+    type RoomSettingsUpdatedPayload,
+    type RoomVisibility,
     type PublicRoomInfo,
     type RoomsListPayload,
     type ShotFiredPayload,
@@ -71,7 +77,7 @@ import { handleChatMessage } from './systems/chat.js';
 import { updatePlayerPosition } from './systems/movement.js';
 import { findFittingVariant } from './systems/propFit.js';
 import { parseTiledCollisions } from './utils/mapLoader.js';
-import { resolvePlayerName } from './utils/playerIdentity.js';
+import { makeGuestNameUnique, resolvePlayerName, sanitizeGuestName } from './utils/playerIdentity.js';
 import { fetchAuthenticatedPlayerIdentity } from './services/playerIdentityService.js';
 import { GAME_CONFIG } from './config/game.js';
 import { DEFAULT_MAP_CONFIG, getMapConfig } from './config/maps.js';
@@ -96,24 +102,27 @@ import {
 import {
     sendServerHeartbeat,
     sendServerLog,
-    sendMatchReport
+    sendMatchReport,
+    flushPendingReports,
+    isRegisteredUsername
 } from './services/internalApiClient.js';
+import { isOriginAllowed, parseAllowedOrigins } from './utils/wsSecurity.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 dotenv.config({ path: path.resolve(__dirname, '../.env') });
 dotenv.config();
 
-// Chargement de secours des variables d'environnement depuis apps/api-master/.env si absent
-if (!process.env.JWT_SECRET?.trim() || !process.env.INTERNAL_API_SECRET?.trim()) {
+// Chargement de secours des variables d'environnement depuis apps/api-master/.env si absent (développement local)
+if (!process.env.INTERNAL_API_SECRET?.trim()) {
     dotenv.config({ path: path.resolve(__dirname, '../../api-master/.env') });
 }
 
-if (!process.env.JWT_SECRET?.trim()) {
-    console.warn('[GameServer] ATTENTION : JWT_SECRET manquant — utilisation de la clé de développement.');
-}
-if (!process.env.INTERNAL_API_SECRET?.trim()) {
-    console.warn('[GameServer] ATTENTION : INTERNAL_API_SECRET manquant — utilisation du secret de développement.');
+// Le serveur de jeu n'a plus besoin de JWT_SECRET : il ne vérifie plus les jetons lui-même,
+// il demande à l'API qui lit la session en base. Seul le secret interne reste obligatoire.
+if ((process.env.INTERNAL_API_SECRET?.trim().length ?? 0) < 32) {
+    console.error('[GameServer] INTERNAL_API_SECRET manquant ou trop court (32 caractères minimum). Arrêt.');
+    process.exit(1);
 }
 
 const SERVER_PORT = Number(process.env.PORT) || 8080;
@@ -123,58 +132,104 @@ const SERVER_HOST = process.env.SERVER_HOST?.trim() || 'localhost';
 /** Carte par défaut (salons qui n'ont pas encore voté, Freeplay, heartbeat) */
 const CURRENT_MAP = DEFAULT_MAP_ID;
 const MAX_PLAYERS = 32;
+const MAX_ROOM_PLAYERS = 12;
 
-const wss = new WebSocketServer({ port: SERVER_PORT });
-console.log(`[GameServer] Serveur WebSocket (${SERVER_ID}) démarré sur le port ${SERVER_PORT}`);
+/** Taille maximale d'un message WebSocket (le plus gros message client fait quelques centaines d'octets) */
+const WS_MAX_PAYLOAD_BYTES = 64 * 1024;
+/** Origines web autorisées à ouvrir une connexion (ex. https://propjv.exemple.fr). Vide = toutes, avec un avertissement. */
+const WS_ALLOWED_ORIGINS = parseAllowedOrigins(process.env.WS_ALLOWED_ORIGINS);
+if (WS_ALLOWED_ORIGINS.length === 0) {
+    console.warn('[GameServer] WS_ALLOWED_ORIGINS non défini : toutes les origines sont acceptées (à définir en production).');
+}
+
+// Serveur HTTP partagé : /health pour la supervision, et le WebSocket du jeu sur le même port
+const httpServer = http.createServer((req, res) => {
+    if (req.method === 'GET' && req.url?.split('?')[0] === '/health') {
+        let activeMatches = 0;
+        rooms.forEach((room) => {
+            const phase = room.roundManager.getPhase();
+            if (phase === GamePhase.HIDING || phase === GamePhase.HUNTING) activeMatches += 1;
+        });
+        res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+        res.end(JSON.stringify({
+            status: 'ok',
+            service: 'game-server',
+            serverId: SERVER_ID,
+            players: clients.size,
+            rooms: rooms.size,
+            activeMatches,
+            uptimeSec: Math.round(process.uptime())
+        }));
+        return;
+    }
+    res.writeHead(426, { 'Content-Type': 'text/plain' });
+    res.end('Connexion WebSocket attendue.');
+});
+
+const wss = new WebSocketServer({
+    server: httpServer,
+    maxPayload: WS_MAX_PAYLOAD_BYTES,
+    verifyClient: (info: { origin?: string }) => isOriginAllowed(info.origin, WS_ALLOWED_ORIGINS)
+});
+httpServer.listen(SERVER_PORT, () => {
+    console.log(`[GameServer] Serveur WebSocket (${SERVER_ID}) démarré sur le port ${SERVER_PORT} (supervision : /health)`);
+});
 
 // Suivi des clients connectés (ID attribué dès la connexion, mais sans salon par défaut)
 const clients = new Map<WebSocket, string>();            // ws -> playerId
 const clientRooms = new Map<WebSocket, string>();        // ws -> roomKey (uniquement si dans un salon)
 const clientNames = new Map<string, string>();           // playerId -> name
-const clientUserIds = new Map<string, number | null>();  // playerId -> userId SQL (null si invité)
-const lastSpeedAnomalyLog = new Map<string, number>();   // playerId -> timestamp dernier log WARN
+const clientUserIds = new Map<string, number | null>();         // playerId -> userId SQL (null si invité)
+const clientSkinIds = new Map<string, number>();                // playerId -> skinId / activeSeekerClassId
+const clientHunterColors = new Map<string, CharacterColorId>(); // playerId -> couleur Hunter active
+const clientPropColors = new Map<string, CharacterColorId>();   // playerId -> couleur Prop (Canard) active
+const clientDroneColors = new Map<string, CharacterColorId>();  // playerId -> couleur Drone Hunter active
+const clientHunterHats = new Map<string, CharacterHatId>();     // playerId -> chapeau Hunter actif
+const clientPropHats = new Map<string, CharacterHatId>();       // playerId -> chapeau Prop actif
+const lastSpeedAnomalyLog = new Map<string, number>();          // playerId -> timestamp dernier log WARN
 
-function verifyJwtToken(token?: string | null): { userId: number | null; username?: string } {
-    const cleanToken = token?.trim();
-    if (!cleanToken) {
-        return { userId: null };
-    }
-    const secret = process.env.JWT_SECRET?.trim() || 'eb87932377e0db151189a28bdf5284890d49de40afe8bbd87f1a2337e0390c320cbe92f272552ad41892181b7ded78f59ccda4b00c6ffb7edc3b11a421d6dd02';
-    try {
-        const decoded = jwt.verify(cleanToken, secret) as { userId?: unknown; username?: unknown };
-        const parsedId = Number(decoded?.userId);
-        const userId = Number.isInteger(parsedId) && parsedId > 0 ? parsedId : null;
-        const username = typeof decoded?.username === 'string' && decoded.username.trim()
-            ? decoded.username.trim()
-            : undefined;
-        return { userId, username };
-    } catch (error) {
-        console.warn(
-            '[GameServer] Échec vérification JWT :',
-            error instanceof Error ? error.message : String(error)
-        );
-        return { userId: null };
-    }
-}
-
-async function resolvePlayerAuth(token?: string | null): Promise<{ userId: number | null; username?: string }> {
-    const signedIdentity = verifyJwtToken(token);
-    if (!token?.trim()) return signedIdentity;
+/**
+ * Identité d'un joueur : demandée à l'API, qui retrouve la session en base.
+ * Le serveur de jeu ne lit jamais le contenu du jeton lui-même. Si l'API ne
+ * répond pas, le joueur est traité en invité (pas de stats, pas de pièces) :
+ * on ne fait jamais confiance à un jeton non vérifié par la base.
+ */
+async function resolvePlayerAuth(
+    token?: string | null
+): Promise<{
+    userId: number | null;
+    username?: string;
+    skinId?: number;
+    hunterColor?: CharacterColorId;
+    propColor?: CharacterColorId;
+    droneColor?: CharacterColorId;
+    hunterHat?: CharacterHatId;
+    propHat?: CharacterHatId;
+}> {
+    if (typeof token !== 'string' || !token.trim()) return { userId: null };
 
     const apiOrigin = process.env.API_ORIGIN?.trim()
         || process.env.API_MASTER_URL?.trim()
         || 'http://localhost:3000';
     const databaseIdentity = await fetchAuthenticatedPlayerIdentity(token, apiOrigin);
-    if (databaseIdentity) return databaseIdentity;
-
-    // Keep valid local JWT support when api-master is temporarily unavailable.
-    return signedIdentity;
+    return databaseIdentity ?? { userId: null };
 }
 
-async function refreshClientIdentity(playerId: string, token?: string | null): Promise<void> {
+async function refreshClientIdentity(
+    playerId: string,
+    token?: string | null
+): Promise<void> {
     const auth = await resolvePlayerAuth(token);
     clientUserIds.set(playerId, auth.userId);
     clientNames.set(playerId, auth.username || `Player_${playerId.substring(0, 4)}`);
+    clientSkinIds.set(playerId, auth.skinId ?? 1);
+    const useAccountPrefs = auth.userId !== null;
+    // Les invités n'ont accès qu'aux couleurs de base et sans équipement.
+    clientHunterColors.set(playerId, useAccountPrefs ? (auth.hunterColor ?? 'base') : 'base');
+    clientPropColors.set(playerId, useAccountPrefs ? (auth.propColor ?? 'base') : 'base');
+    clientDroneColors.set(playerId, useAccountPrefs ? (auth.droneColor ?? 'base') : 'base');
+    clientHunterHats.set(playerId, useAccountPrefs ? (auth.hunterHat ?? 'none') : 'none');
+    clientPropHats.set(playerId, useAccountPrefs ? (auth.propHat ?? 'none') : 'none');
 }
 
 function getNearestSeekerDistance(room: GameRoom, origin: { x: number; y: number }): number | null {
@@ -193,6 +248,9 @@ function getNearestSeekerDistance(room: GameRoom, origin: { x: number; y: number
 interface GameRoom {
     key: string;
     isFreeplay: boolean;
+    roomName: string;
+    maxPlayers: number;
+    visibility: RoomVisibility;
     roundManager: RoundManager;
     telemetryTracker: MatchTelemetryTracker;
     players: Map<string, Player>;
@@ -200,6 +258,10 @@ interface GameRoom {
     playerRegenTimers: Map<string, number>;
     /** Joueurs en mode God (0 dégât, traverse les obstacles) */
     godPlayers: Set<string>;
+    /** Moment de la journée figé par l'hôte (/daytime), null = cycle normal */
+    frozenDayTime: number | null;
+    /** Vitesse du cycle jour/nuit choisie par l'hôte (/timespeed), 1 = normale */
+    dayTimeSpeed: number;
     /** Multiplicateurs de vitesse personnalisés (/speed) */
     playerSpeeds: Map<string, number>;
     /** Armes de chaque chasseur (munitions, délais), recréées à chaque manche */
@@ -321,7 +383,13 @@ function buildRoundPlayer(
         name: previous.name,
         x: spawn.x,
         y: spawn.y,
-        lastHitTimestamp: 0
+        lastHitTimestamp: 0,
+        skinId: previous.skinId ?? clientSkinIds.get(previous.id) ?? 1,
+        hunterColor: previous.hunterColor ?? clientHunterColors.get(previous.id) ?? 'base',
+        propColor: previous.propColor ?? clientPropColors.get(previous.id) ?? 'base',
+        droneColor: previous.droneColor ?? clientDroneColors.get(previous.id) ?? 'base',
+        hunterHat: previous.hunterHat ?? clientHunterHats.get(previous.id) ?? 'none',
+        propHat: previous.propHat ?? clientPropHats.get(previous.id) ?? 'none'
     };
     if (role === PlayerRole.HUNTER) {
         return {
@@ -915,7 +983,7 @@ function generateRoomKey(prefix: string = 'LOCAL'): string {
     return key;
 }
 
-function buildPublicRoomsList(): PublicRoomInfo[] {
+function buildRoomsList(): PublicRoomInfo[] {
     const list: PublicRoomInfo[] = [];
     rooms.forEach((room) => {
         if (room.isFreeplay || room.key.startsWith('FREEPLAY')) return;
@@ -940,31 +1008,33 @@ function buildPublicRoomsList(): PublicRoomInfo[] {
             phase === GamePhase.LOBBY ? 'WAITING' : 'IN_GAME';
 
         list.push({
-            roomKey: room.key,
+            ...(room.visibility === 'PUBLIC' ? { roomKey: room.key } : {}),
+            roomName: room.roomName.trim() || `Salon de ${hostName}`,
             hostName,
             map: room.mapId,
             status,
             playersCount: room.players.size,
-            maxPlayers: MAX_PLAYERS,
+            maxPlayers: room.maxPlayers,
+            visibility: room.visibility,
         });
     });
     return list;
 }
 
-function sendPublicRoomsList(ws: WebSocket): void {
+function sendRoomsList(ws: WebSocket): void {
     if (ws.readyState !== WebSocket.OPEN) return;
     ws.send(
         JSON.stringify({
             type: MessageType.ROOMS_LIST,
-            payload: { rooms: buildPublicRoomsList() } satisfies RoomsListPayload,
+            payload: { rooms: buildRoomsList() } satisfies RoomsListPayload,
         } satisfies NetworkMessage)
     );
 }
 
-function broadcastPublicRoomsList(): void {
+function broadcastRoomsList(): void {
     const messageString = JSON.stringify({
         type: MessageType.ROOMS_LIST,
-        payload: { rooms: buildPublicRoomsList() } satisfies RoomsListPayload,
+        payload: { rooms: buildRoomsList() } satisfies RoomsListPayload,
     } satisfies NetworkMessage);
 
     clients.forEach((_, clientWs) => {
@@ -986,10 +1056,16 @@ function createRoom(isFreeplay: boolean = false): GameRoom {
         onLobbyStateChanged: (lobbyState) => {
             broadcastToRoom(roomKey, {
                 type: MessageType.LOBBY_STATE,
-                payload: { ...lobbyState, roomKey }
+                payload: {
+                    ...lobbyState,
+                    roomKey,
+                    roomName: room.roomName.trim() || `Salon de ${lobbyState.players.find(player => player.isHost)?.name ?? 'PropJV'}`,
+                    maxPlayers: room.maxPlayers,
+                    visibility: room.visibility
+                }
             });
             if (!isFreeplay) {
-                broadcastPublicRoomsList();
+                broadcastRoomsList();
             }
         },
         onCountdownStarted: (seconds) => {
@@ -1000,7 +1076,7 @@ function createRoom(isFreeplay: boolean = false): GameRoom {
             // Tous les joueurs sont prêts : vote de la carte pendant le compte à rebours
             if (!isFreeplay) startMapVote(room);
             if (!isFreeplay) {
-                broadcastPublicRoomsList();
+                broadcastRoomsList();
             }
         },
         onCountdownCancelled: () => {
@@ -1010,7 +1086,7 @@ function createRoom(isFreeplay: boolean = false): GameRoom {
                 payload: { ...roundManager.getLobbyState(), roomKey }
             });
             if (!isFreeplay) {
-                broadcastPublicRoomsList();
+                broadcastRoomsList();
             }
         },
         onRoundStarted: (assignments) => {
@@ -1092,7 +1168,7 @@ function createRoom(isFreeplay: boolean = false): GameRoom {
                 payload: { phase, timeRemaining }
             });
             if (!isFreeplay) {
-                broadcastPublicRoomsList();
+                broadcastRoomsList();
             }
         },
         onPhaseChanged: (phase, timeRemaining) => {
@@ -1116,7 +1192,7 @@ function createRoom(isFreeplay: boolean = false): GameRoom {
                 payload: { phase, timeRemaining }
             });
             if (!isFreeplay) {
-                broadcastPublicRoomsList();
+                broadcastRoomsList();
             }
         },
         onRoundEnded: (results) => {
@@ -1154,12 +1230,17 @@ function createRoom(isFreeplay: boolean = false): GameRoom {
     const room: GameRoom = {
         key: roomKey,
         isFreeplay,
+        roomName: '',
+        maxPlayers: MAX_ROOM_PLAYERS,
+        visibility: 'PUBLIC',
         roundManager,
         telemetryTracker,
         players: roomPlayers,
         playerInputs: roomInputs,
         playerRegenTimers: roomRegenTimers,
         godPlayers: new Set<string>(),
+        frozenDayTime: null,
+        dayTimeSpeed: 1,
         playerSpeeds: new Map<string, number>(),
         arsenals: roomArsenals,
         pendingGrenades: [],
@@ -1223,7 +1304,7 @@ function leaveCurrentRoom(ws: WebSocket, playerId: string): void {
         console.log(`[GameServer] Salon vide supprimé : ${roomKey}`);
     }
     if (!room.isFreeplay && !roomKey.startsWith('FREEPLAY')) {
-        broadcastPublicRoomsList();
+        broadcastRoomsList();
     }
 }
 
@@ -1286,6 +1367,21 @@ function endRoomMatch(room: GameRoom): boolean {
     return false;
 }
 
+/**
+ * Nom d'un invité : caractères autorisés uniquement, et jamais le nom d'un compte
+ * inscrit ni celui d'un autre joueur du salon (usurpation).
+ * Renvoie undefined pour un joueur connecté (son nom vient de la base).
+ */
+async function resolveGuestName(playerId: string, room: GameRoom, requested: unknown): Promise<string | undefined> {
+    if (clientUserIds.get(playerId) != null) return undefined;
+    const clean = sanitizeGuestName(requested);
+    if (!clean) return undefined;
+    const namesInRoom = Array.from(room.players.values())
+        .filter(p => p.id !== playerId)
+        .map(p => p.name);
+    return makeGuestNameUnique(clean, namesInRoom, await isRegisteredUsername(clean));
+}
+
 function joinRoom(ws: WebSocket, playerId: string, room: GameRoom, customName?: string): void {
     leaveCurrentRoom(ws, playerId);
 
@@ -1311,7 +1407,13 @@ function joinRoom(ws: WebSocket, playerId: string, room: GameRoom, customName?: 
         isLocked: false,
         currentProp: defaultProp,
         variantIndex: 0,
-        currentSpriteKey: defaultProp.internalName
+        currentSpriteKey: defaultProp.internalName,
+        skinId: clientSkinIds.get(playerId) ?? 1,
+        hunterColor: clientHunterColors.get(playerId) ?? 'base',
+        propColor: clientPropColors.get(playerId) ?? 'base',
+        droneColor: clientDroneColors.get(playerId) ?? 'base',
+        hunterHat: clientHunterHats.get(playerId) ?? 'none',
+        propHat: clientPropHats.get(playerId) ?? 'none'
     };
 
     clientRooms.set(ws, room.key);
@@ -1321,6 +1423,12 @@ function joinRoom(ws: WebSocket, playerId: string, room: GameRoom, customName?: 
     // Le nouveau joueur reçoit la disposition actuelle des objets de décor
     if (ws.readyState === WebSocket.OPEN) {
         ws.send(JSON.stringify({ type: MessageType.MAP_LAYOUT, payload: room.decor } satisfies NetworkMessage));
+        // Moment de la journée du salon (figé par l'hôte ou cycle normal) : toujours envoyé,
+        // pour qu'un joueur venant d'un autre salon ne garde pas l'ancien réglage
+        ws.send(JSON.stringify({
+            type: MessageType.DAY_TIME_SET,
+            payload: { frozenAt: room.frozenDayTime, speed: room.dayTimeSpeed }
+        } satisfies NetworkMessage));
     }
 
     // Notifie les autres joueurs du salon
@@ -1330,7 +1438,16 @@ function joinRoom(ws: WebSocket, playerId: string, room: GameRoom, customName?: 
     }, ws);
 
     // Ajoute au RoundManager (ce qui déclenche onLobbyStateChanged vers tout le salon)
-    room.roundManager.addPlayer(playerId, playerName);
+    room.roundManager.addPlayer(
+        playerId,
+        playerName,
+        clientSkinIds.get(playerId) ?? 1,
+        clientHunterColors.get(playerId) ?? 'base',
+        clientPropColors.get(playerId) ?? 'base',
+        clientHunterHats.get(playerId) ?? 'none',
+        clientPropHats.get(playerId) ?? 'none',
+        clientDroneColors.get(playerId) ?? 'base'
+    );
     console.log(`[GameServer][${room.key}] ${playerName} a rejoint le salon (${room.players.size} joueur(s))`);
 
     // En mode Freeplay, on initialise immédiatement le suivi télémétrique pour comptabiliser les actions du joueur
@@ -1409,27 +1526,30 @@ for (const { id, name } of PLAYABLE_MAPS) {
     }
 }
 
-wss.on('connection', (ws, req: IncomingMessage) => {
+wss.on('connection', (ws) => {
     const playerId = randomUUID();
-    let initialToken: string | null = null;
-    if (req.url) {
-        try {
-            const parsedUrl = new URL(req.url, 'http://localhost');
-            initialToken = parsedUrl.searchParams.get('token');
-        } catch {
-            initialToken = null;
-        }
-    }
-
-    const authInfo = verifyJwtToken(initialToken);
-    const defaultName = authInfo.username || `Player_${playerId.substring(0, 4)}`;
+    // Le jeton n'est plus passé dans l'URL (il finissait dans les journaux nginx) :
+    // il arrive dans CREATE_ROOM / JOIN_ROOM et l'API le vérifie en base.
+    const defaultName = `Player_${playerId.substring(0, 4)}`;
     console.log(
-        `[GameServer] Nouveau client connecté (ID: ${playerId}, userId: ${authInfo.userId ?? 'invité'}, en attente de salon)`
+        `[GameServer] Nouveau client connecté (ID: ${playerId}, en attente de salon)`
     );
 
     clients.set(ws, playerId);
     clientNames.set(playerId, defaultName);
-    clientUserIds.set(playerId, authInfo.userId);
+    clientUserIds.set(playerId, null);
+    clientSkinIds.set(playerId, 1);
+    clientHunterColors.set(playerId, 'base');
+    clientPropColors.set(playerId, 'base');
+    clientDroneColors.set(playerId, 'base');
+    clientHunterHats.set(playerId, 'none');
+    clientPropHats.set(playerId, 'none');
+
+    // Sans ce gestionnaire, une trame invalide ou trop grosse (maxPayload) ferait planter
+    // tout le serveur : la bibliothèque ws émet alors un événement 'error' non intercepté.
+    ws.on('error', (error) => {
+        console.warn(`[GameServer] Connexion ${playerId} fermée sur erreur : ${error.message}`);
+    });
 
     const defaultProp = DEFAULT_PROPS[0];
     const welcomePlayer: Player = {
@@ -1458,15 +1578,19 @@ wss.on('connection', (ws, req: IncomingMessage) => {
 
             // --- GESTION DES SALONS (Hors partie) ---
             if (message.type === MessageType.CREATE_ROOM) {
-                const payload = (message.payload || {}) as CreateRoomPayload & { token?: string | null };
+                const payload = (message.payload || {}) as CreateRoomPayload & {
+                    token?: string | null;
+                };
                 await refreshClientIdentity(playerId, payload.token);
                 const room = createRoom(Boolean(payload.isFreeplay));
-                joinRoom(ws, playerId, room, payload.playerName);
+                joinRoom(ws, playerId, room, await resolveGuestName(playerId, room, payload.playerName));
                 return;
             }
 
             if (message.type === MessageType.JOIN_ROOM) {
-                const payload = (message.payload || {}) as JoinRoomPayload & { token?: string | null };
+                const payload = (message.payload || {}) as JoinRoomPayload & {
+                    token?: string | null;
+                };
                 await refreshClientIdentity(playerId, payload.token);
                 const requestedKey = (payload.roomKey || '').trim().toUpperCase();
                 const targetRoom = rooms.get(requestedKey);
@@ -1477,7 +1601,7 @@ wss.on('connection', (ws, req: IncomingMessage) => {
                     } satisfies NetworkMessage));
                     return;
                 }
-                if (targetRoom.players.size >= MAX_PLAYERS) {
+                if (targetRoom.players.size >= targetRoom.maxPlayers) {
                     ws.send(JSON.stringify({
                         type: MessageType.ROOM_ERROR,
                         payload: { message: `Le salon "${requestedKey}" est complet.` }
@@ -1491,7 +1615,7 @@ wss.on('connection', (ws, req: IncomingMessage) => {
                     } satisfies NetworkMessage));
                     return;
                 }
-                joinRoom(ws, playerId, targetRoom, payload.playerName);
+                joinRoom(ws, playerId, targetRoom, await resolveGuestName(playerId, targetRoom, payload.playerName));
                 return;
             }
 
@@ -1501,7 +1625,7 @@ wss.on('connection', (ws, req: IncomingMessage) => {
             }
 
             if (message.type === MessageType.LIST_ROOMS) {
-                sendPublicRoomsList(ws);
+                sendRoomsList(ws);
                 return;
             }
 
@@ -1511,6 +1635,53 @@ wss.on('connection', (ws, req: IncomingMessage) => {
             if (!room) return;
 
             switch (message.type) {
+                case MessageType.UPDATE_ROOM_SETTINGS: {
+                    const payload = (message.payload || {}) as Partial<RoomSettingsPayload>;
+                    const senderSession = room.roundManager.players.get(playerId);
+                    const respond = (response: RoomSettingsUpdatedPayload) => {
+                        if (ws.readyState === WebSocket.OPEN) {
+                            ws.send(JSON.stringify({ type: MessageType.ROOM_SETTINGS_UPDATED, payload: response } satisfies NetworkMessage));
+                        }
+                    };
+
+                    if (!senderSession?.isHost) {
+                        respond({ success: false, message: "Seul l'hôte peut modifier les paramètres du salon." });
+                        break;
+                    }
+                    if (room.roundManager.getPhase() !== GamePhase.LOBBY) {
+                        respond({ success: false, message: 'Les paramètres ne peuvent être modifiés que dans le salon, avant le lancement.' });
+                        break;
+                    }
+
+                    const roomName = typeof payload.roomName === 'string' ? payload.roomName.trim() : '';
+                    const maxPlayers = Number(payload.maxPlayers);
+                    const visibility = payload.visibility;
+                    if (!roomName || roomName.length > 32) {
+                        respond({ success: false, message: 'Le nom du salon doit contenir entre 1 et 32 caractères.' });
+                        break;
+                    }
+                    if (!Number.isInteger(maxPlayers) || maxPlayers < 2 || maxPlayers > MAX_ROOM_PLAYERS) {
+                        respond({ success: false, message: `La capacité doit être comprise entre 2 et ${MAX_ROOM_PLAYERS} joueurs.` });
+                        break;
+                    }
+                    if (maxPlayers < room.players.size) {
+                        respond({ success: false, message: `Il y a déjà ${room.players.size} joueurs dans ce salon.` });
+                        break;
+                    }
+                    if (visibility !== 'PUBLIC' && visibility !== 'PRIVATE') {
+                        respond({ success: false, message: 'Choisis une visibilité valide pour le salon.' });
+                        break;
+                    }
+
+                    room.roomName = roomName;
+                    room.maxPlayers = maxPlayers;
+                    room.visibility = visibility;
+                    room.roundManager.events.onLobbyStateChanged?.(room.roundManager.getLobbyState());
+                    if (!room.isFreeplay) broadcastRoomsList();
+                    respond({ success: true });
+                    break;
+                }
+
                 case MessageType.PLAYER_TOGGLE_READY: {
                     room.roundManager.toggleReady(playerId);
                     break;
@@ -1752,6 +1923,7 @@ wss.on('connection', (ws, req: IncomingMessage) => {
                         playerId,
                         roomKey: room.key,
                         isHost: senderSession?.isHost ?? false,
+                        commandsEnabled: room.roundManager.getPhase() === GamePhase.HIDING || room.roundManager.getPhase() === GamePhase.HUNTING,
                         players: room.players,
                         broadcastToRoom,
                         killTarget: (targetId) => killPlayer(room, targetId),
@@ -1772,7 +1944,38 @@ wss.on('connection', (ws, req: IncomingMessage) => {
                         kickTarget: (targetId, kickerName) =>
                             kickPlayerFromRoom(room, targetId, `Vous avez été expulsé par ${kickerName}.`),
                         adjustTime: (deltaSeconds) => room.roundManager.adjustTime(deltaSeconds),
-                        endMatch: () => endRoomMatch(room)
+                        endMatch: () => endRoomMatch(room),
+                        getDayTime: () => room.frozenDayTime,
+                        setDayTime: (frozenAt) => {
+                            room.frozenDayTime = frozenAt;
+                            broadcastToRoom(room.key, {
+                                type: MessageType.DAY_TIME_SET,
+                                payload: { frozenAt, speed: room.dayTimeSpeed }
+                            });
+                        },
+                        getDayTimeSpeed: () => room.dayTimeSpeed,
+                        setDayTimeSpeed: (speed) => {
+                            room.dayTimeSpeed = speed;
+                            broadcastToRoom(room.key, {
+                                type: MessageType.DAY_TIME_SET,
+                                payload: { frozenAt: room.frozenDayTime, speed }
+                            });
+                        },
+                        onCheatCommand: (commandName) => {
+                            if (room.isFreeplay || !room.telemetryTracker.isActive() || room.telemetryTracker.isUnranked()) return;
+                            room.telemetryTracker.markUnranked();
+                            broadcastToRoom(room.key, {
+                                type: MessageType.CHAT_MESSAGE,
+                                payload: {
+                                    id: `${Date.now()}-unranked`,
+                                    senderId: 'system',
+                                    senderName: 'Système',
+                                    text: `Commande /${commandName} utilisée par l'hôte : cette partie ne compte pas pour les statistiques ni les pièces.`,
+                                    timestamp: Date.now(),
+                                    isSystem: true
+                                }
+                            });
+                        }
                     });
                     break;
                 }
@@ -1788,6 +1991,7 @@ wss.on('connection', (ws, req: IncomingMessage) => {
         clients.delete(ws);
         clientNames.delete(playerId);
         clientUserIds.delete(playerId);
+        clientSkinIds.delete(playerId);
         lastSpeedAnomalyLog.delete(playerId);
     });
 });
@@ -1919,3 +2123,13 @@ void sendServerLog({
 });
 emitHeartbeat();
 setInterval(emitHeartbeat, 8000);
+
+// Renvoi des rapports de partie restés en attente (API indisponible au moment de la fin de partie)
+async function retryPendingReports(): Promise<void> {
+    const remaining = await flushPendingReports();
+    if (remaining > 0) {
+        console.warn(`[GameServer] ${remaining} rapport(s) de partie toujours en attente de l'API.`);
+    }
+}
+void retryPendingReports();
+setInterval(() => void retryPendingReports(), 60_000);

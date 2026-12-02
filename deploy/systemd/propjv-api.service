@@ -1,0 +1,36 @@
+# Service systemd de l'API (VM1).
+# Installation :
+#   sudo cp deploy/systemd/propjv-api.service /etc/systemd/system/
+#   (remplacer propjv et /home/propjv/propJV par votre utilisateur et le chemin du dépôt)
+#   Arrêter d'abord l'ancien lancement (pnpm dev, screen, tmux, pm2…) pour libérer le port.
+#   sudo systemctl daemon-reload && sudo systemctl enable --now propjv-api
+#   journalctl -u propjv-api -f        # voir les journaux
+
+[Unit]
+Description=PropJV - API (api-master)
+After=network-online.target
+Wants=network-online.target
+# Au-delà de 10 redémarrages en 5 minutes, systemd abandonne (évite une boucle infinie)
+StartLimitIntervalSec=300
+StartLimitBurst=10
+
+[Service]
+Type=simple
+User=propjv
+WorkingDirectory=/home/propjv/propJV/apps/api-master
+# Le code partagé (@prop-hunt/shared) est en TypeScript : on lance avec tsx, comme en développement (sans "watch")
+ExecStart=/home/propjv/propJV/apps/api-master/node_modules/.bin/tsx src/index.ts
+Environment=NODE_ENV=production
+# Redémarre automatiquement après un plantage (haute disponibilité de base)
+Restart=always
+RestartSec=3
+
+# Durcissement : le service ne peut ni modifier le système ni lire /home des autres
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/home/propjv/propJV/apps/api-master
+
+[Install]
+WantedBy=multi-user.target

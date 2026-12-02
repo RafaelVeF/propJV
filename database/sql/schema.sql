@@ -205,7 +205,7 @@ CREATE TABLE users_taunts (
     CONSTRAINT pk_users_taunts PRIMARY KEY (user_taunt_id),
     CONSTRAINT uq_users_taunts_entry UNIQUE (user_id, taunt_id),
     CONSTRAINT uq_users_taunts_wheel UNIQUE (user_id, wheel_slot),
-    CONSTRAINT chk_wheel_slot CHECK (wheel_slot IS NULL OR (wheel_slot >= 1 AND wheel_slot <= 5)),
+    CONSTRAINT chk_wheel_slot CHECK (wheel_slot IS NULL OR (wheel_slot >= 1 AND wheel_slot <= 6)),
     CONSTRAINT fk_users_taunts_user FOREIGN KEY (user_id) REFERENCES users (user_id) ON DELETE CASCADE,
     CONSTRAINT fk_users_taunts_taunt FOREIGN KEY (taunt_id) REFERENCES taunts (taunt_id) ON DELETE CASCADE,
     CONSTRAINT fk_users_taunts_created_by FOREIGN KEY (created_by) REFERENCES users (user_id) ON DELETE SET NULL,
@@ -405,11 +405,13 @@ CREATE TABLE matches (
     duration_seconds INT NULL,
     winning_team ENUM('HIDER', 'SEEKER', 'DRAW') NULL,
     map_id INT NOT NULL,
+    report_id VARCHAR(64) NULL,
     created_by INT NULL,
     creation_date DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     modified_by INT NULL,
     modification_date DATETIME NULL DEFAULT NULL ON UPDATE CURRENT_TIMESTAMP,
     CONSTRAINT pk_matches PRIMARY KEY (match_id),
+    CONSTRAINT uq_matches_report_id UNIQUE (report_id),
     CONSTRAINT fk_matches_map FOREIGN KEY (map_id) REFERENCES maps (map_id) ON DELETE RESTRICT,
     CONSTRAINT fk_matches_created_by FOREIGN KEY (created_by) REFERENCES users (user_id) ON DELETE SET NULL,
     CONSTRAINT fk_matches_modified_by FOREIGN KEY (modified_by) REFERENCES users (user_id) ON DELETE SET NULL
@@ -449,3 +451,28 @@ CREATE TABLE matches_users (
     CONSTRAINT fk_matches_users_modified_by FOREIGN KEY (modified_by) REFERENCES users (user_id) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+
+-- Sessions de connexion (voir migrations/001_securite.sql)
+CREATE TABLE user_sessions (
+    session_id INT AUTO_INCREMENT NOT NULL,
+    session_hash CHAR(64) NOT NULL,
+    user_id INT NOT NULL,
+    creation_date DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    expires_at DATETIME NOT NULL,
+    revoked_at DATETIME NULL DEFAULT NULL,
+    user_agent VARCHAR(255) NULL,
+    CONSTRAINT pk_user_sessions PRIMARY KEY (session_id),
+    CONSTRAINT uq_user_sessions_hash UNIQUE (session_hash),
+    CONSTRAINT fk_user_sessions_user FOREIGN KEY (user_id) REFERENCES users (user_id) ON DELETE CASCADE,
+    INDEX idx_user_sessions_user (user_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 24. Progression de la visite libre (JPO) : flags de quêtes et lieux découverts, un enregistrement par joueur
+CREATE TABLE users_visit_progress (
+    user_id INT NOT NULL,
+    progress JSON NOT NULL,
+    creation_date DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    modification_date DATETIME NULL DEFAULT NULL ON UPDATE CURRENT_TIMESTAMP,
+    CONSTRAINT pk_users_visit_progress PRIMARY KEY (user_id),
+    CONSTRAINT fk_users_visit_progress_user FOREIGN KEY (user_id) REFERENCES users (user_id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

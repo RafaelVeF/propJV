@@ -1,4 +1,4 @@
-import { AchievementCategory } from '@prop-hunt/shared';
+import { AchievementCategory, VISIT_ACHIEVEMENT_PREFIX } from '@prop-hunt/shared';
 
 export interface AchievementMeta {
   category: AchievementCategory;
@@ -21,8 +21,39 @@ export const ACHIEVEMENTS_METADATA: Record<string, AchievementMeta> = {
   ach_streak_3: { category: 'general', icon: '🔥' },
   ach_make_friend: { category: 'fun', icon: '🤝' },
   ach_damage_dealer: { category: 'hunter', icon: '🧨' },
-  ach_veteran: { category: 'general', icon: '⭐' }
+  ach_veteran: { category: 'general', icon: '⭐' },
+  // Succès de la visite libre (JPO), débloqués côté client
+  visit_explorateur: { category: 'visit', icon: '🧭' },
+  visit_futur_bde: { category: 'visit', icon: '🎉' },
+  visit_premiere_quete: { category: 'visit', icon: '🤝' },
+  visit_diplome: { category: 'visit', icon: '🎓' },
+  visit_debogueur: { category: 'visit', icon: '🐛' },
+  visit_camp: { category: 'visit', icon: '⚔️' },
+  visit_collectionneur: { category: 'visit', icon: '🦆' },
+  visit_serviable: { category: 'visit', icon: '💙' }
 };
+
+/** Nombre maximal de succès de visite acceptés par envoi */
+export const MAX_VISIT_IDS_PER_REPORT = 20;
+
+/**
+ * Valide la liste envoyée par le client : identifiants courts en minuscules, sans doublon,
+ * transformés en noms internes ("visit_<id>"). Les identifiants invalides sont ignorés.
+ */
+export function parseVisitAchievementIds(body: unknown): string[] {
+  const raw = (body as { ids?: unknown } | null)?.ids;
+  if (!Array.isArray(raw)) return [];
+  const names = new Set<string>();
+  for (const value of raw.slice(0, MAX_VISIT_IDS_PER_REPORT)) {
+    if (typeof value !== 'string' || !/^[a-z0-9_]{1,40}$/.test(value)) continue;
+    names.add(`${VISIT_ACHIEVEMENT_PREFIX}${value}`);
+  }
+  return [...names];
+}
+
+export function isVisitAchievement(internalName: string): boolean {
+  return internalName.startsWith(VISIT_ACHIEVEMENT_PREFIX);
+}
 
 export interface PlayerStatsContext {
   currencyBalance: number;

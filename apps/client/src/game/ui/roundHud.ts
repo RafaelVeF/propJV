@@ -4,6 +4,7 @@ import {
   type RoundEndPayload,
   type RoundStartPayload
 } from '@prop-hunt/shared';
+import { escapeHtml } from '../../utils/html';
 
 /**
  * Interface de la manche : badge de phase, chronomètre, badge de rôle,
@@ -116,8 +117,8 @@ export class RoundHud {
       <div style="display: flex; flex-direction: column; gap: 8px;">
         ${payload.scores.map((s, idx) => `
           <div style="display: flex; justify-content: space-between; align-items: center; padding: 8px 12px; background: rgba(255, 255, 255, 0.04); border-radius: 6px;">
-            <span>#${idx + 1} <strong>${s.name}</strong> ${s.survived ? '🟢 (Survivant)' : ''}</span>
-            <span style="color: #fbbf24; font-family: monospace; font-weight: bold;">${s.score} pts</span>
+            <span>#${idx + 1} <strong>${escapeHtml(s.name)}</strong> ${s.survived ? '🟢 (Survivant)' : ''}</span>
+            <span style="color: #fbbf24; font-family: monospace; font-weight: bold;">${escapeHtml(s.score)} pts</span>
           </div>
         `).join('')}
       </div>

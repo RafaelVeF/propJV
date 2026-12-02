@@ -1,5 +1,6 @@
 export interface RadialMenuConfig<T> {
   title: string;
+  toggleKey?: string;
   sliceCount?: number; // 8 pour les Props, 4 pour les Armes du Hunter
   hasPagination?: boolean;
   items: T[];
@@ -8,6 +9,7 @@ export interface RadialMenuConfig<T> {
     id: string | number;
     name: string;
     iconPath?: string;
+    iconSource?: CanvasImageSource;
     sourceRect?: { sx: number; sy: number; sw: number; sh: number };
     statText?: string;
     actionHint?: string;
@@ -134,7 +136,7 @@ export class RadialMenu<T> {
   public handleKeyDown(e: KeyboardEvent): boolean {
     if (!this.isOpen) return false;
 
-    const key = e.key.toLowerCase();
+    const key = (e.key ?? '').toLowerCase();
 
     if (this.config.hasPagination) {
       if (key === 'q' || key === 'arrowleft') {
@@ -147,7 +149,8 @@ export class RadialMenu<T> {
       }
     }
 
-    if (key === 'e' || key === 'escape') {
+    const toggleKey = (this.config.toggleKey || 'e').toLowerCase();
+    if (key === toggleKey || key === 'escape') {
       this.close();
       return true;
     }
@@ -400,6 +403,7 @@ export class RadialMenu<T> {
       id: string | number;
       name: string;
       iconPath?: string;
+      iconSource?: CanvasImageSource;
       sourceRect?: { sx: number; sy: number; sw: number; sh: number };
     } | null,
     isSelected: boolean,
@@ -432,23 +436,30 @@ export class RadialMenu<T> {
         ctx.stroke();
       }
 
-      // Icône / texture (sprite complet ou case découpée d'un spritesheet)
+      // Icône / texture (sprite complet ou source recolorée ou case découpée d'un spritesheet)
       const img = display.iconPath && this.config.imagesMap ? this.config.imagesMap.get(display.iconPath) : null;
-      if (img && img.complete && img.naturalWidth > 0) {
+      const iconSource = display.iconSource ?? (img && img.complete && img.naturalWidth > 0 ? img : null);
+      if (iconSource) {
         const padding = isSelected ? 8 : 6;
         const maxDraw = size - padding * 2;
         const sr = display.sourceRect;
-        const srcW = sr ? sr.sw : img.naturalWidth;
-        const srcH = sr ? sr.sh : img.naturalHeight;
+        const rawW = (iconSource as { naturalWidth?: number; width?: number }).naturalWidth
+          ?? (iconSource as { width?: number }).width
+          ?? 32;
+        const rawH = (iconSource as { naturalHeight?: number; height?: number }).naturalHeight
+          ?? (iconSource as { height?: number }).height
+          ?? 32;
+        const srcW = sr ? sr.sw : rawW;
+        const srcH = sr ? sr.sh : rawH;
         const scale = Math.min(maxDraw / srcW, maxDraw / srcH, 1.8);
         const drawW = srcW * scale;
         const drawH = srcH * scale;
 
         ctx.imageSmoothingEnabled = false;
         if (sr) {
-          ctx.drawImage(img, sr.sx, sr.sy, sr.sw, sr.sh, x - drawW / 2, y - drawH / 2, drawW, drawH);
+          ctx.drawImage(iconSource, sr.sx, sr.sy, sr.sw, sr.sh, x - drawW / 2, y - drawH / 2, drawW, drawH);
         } else {
-          ctx.drawImage(img, x - drawW / 2, y - drawH / 2, drawW, drawH);
+          ctx.drawImage(iconSource, x - drawW / 2, y - drawH / 2, drawW, drawH);
         }
       } else {
         // Fallback textuel élégant

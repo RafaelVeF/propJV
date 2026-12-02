@@ -1,0 +1,196 @@
+{
+  "meta": {
+    "mapId": "map_01_32p",
+    "departmentTitle": "BUT Informatique — Visite Guidée",
+    "welcomeHint": "Déplacez-vous avec ZQSD, appuyez sur E devant un point d'intérêt et M pour le plan",
+    "startSpawn": { "x": 2160, "y": 2100 },
+    "completionTitle": "Visite terminée",
+    "completionSummary": "Vous avez parcouru l'ensemble des étapes principales du département Informatique. Vous pouvez poursuivre votre exploration librement ou consulter la fiche de la formation.",
+    "programHighlights": [
+      {
+        "label": "Diplôme national Bac +3",
+        "detail": "Formation en 3 ans conférant le grade de licence, mêlant enseignements théoriques, travaux pratiques et projets (SAÉ)."
+      },
+      {
+        "label": "Parcours de spécialisation",
+        "detail": "Spécialisation progressive à partir de la 2e année selon les parcours proposés par le département."
+      },
+      {
+        "label": "Stages et alternance",
+        "detail": "Périodes de stage en entreprise intégrées au cursus, avec possibilité d'alternance selon les années."
+      }
+    ],
+    "departmentLinkLabel": "Site du département Informatique — IUT d'Amiens",
+    "departmentUrl": "https://iut-amiens.u-picardie.fr/"
+  },
+  "points": [
+    {
+      "id": "secretariat",
+      "order": 1,
+      "title": "Secrétariat",
+      "markerLabel": "Secrétariat",
+      "category": "Administration",
+      "categoryAccent": "administration",
+      "description": "Accueil administratif du département pour les démarches étudiantes (absences, justificatifs, documents administratifs).",
+      "hours": null,
+      "imageUrl": null,
+      "optional": false,
+      "tiledObjectName": "poi_secretariat",
+      "fallbackPosition": { "x": 2320, "y": 2320 },
+      "interactionRadius": 92
+    },
+    {
+      "id": "head_office",
+      "order": 2,
+      "title": "Bureau de la cheffe de département",
+      "markerLabel": "Direction",
+      "category": "Administration",
+      "categoryAccent": "administration",
+      "description": "Bureau de la direction du département informatique, en charge de l'organisation et du suivi de la formation.",
+      "hours": null,
+      "imageUrl": null,
+      "optional": false,
+      "tiledObjectName": "poi_head_office",
+      "fallbackPosition": { "x": 2016, "y": 2320 },
+      "interactionRadius": 92
+    },
+    {
+      "id": "tp_rooms",
+      "order": 3,
+      "title": "Salles de TP",
+      "markerLabel": "TP 1",
+      "category": "Pédagogie",
+      "categoryAccent": "pedagogie",
+      "description": "Salles équipées d'ordinateurs où se déroulent les cours et les travaux pratiques du département informatique.",
+      "hours": null,
+      "imageUrl": null,
+      "optional": false,
+      "tiledObjectName": "poi_tp_rooms",
+      "fallbackPosition": { "x": 2704, "y": 2320 },
+      "interactionRadius": 96,
+      "extraMarkers": [
+        { "x": 3232, "y": 2438, "label": "TP 2" },
+        { "x": 3344, "y": 1619, "label": "TP 3" },
+        { "x": 3295, "y": 1235, "label": "TP 4" },
+        { "x": 3340, "y": 659, "label": "TP 5" },
+        { "x": 3153, "y": 128, "label": "TP 6" },
+        { "x": 2721, "y": 1360, "label": "TP 7" },
+        { "x": 2720, "y": 1762, "label": "TP 8" },
+        { "x": 1345, "y": 1999, "label": "TP 9" },
+        { "x": 430, "y": 2483, "label": "TP 10" }
+      ]
+    },
+    {
+      "id": "workspace",
+      "order": 4,
+      "title": "Espace de travail",
+      "markerLabel": "Espace de travail",
+      "category": "Vie étudiante",
+      "categoryAccent": "vie-etudiante",
+      "description": "Espace dédié aux étudiants pour se poser et travailler entre les cours, seul ou en groupe.",
+      "hours": null,
+      "imageUrl": "/assets/iut/coin_travail.jpg",
+      "optional": false,
+      "tiledObjectName": "poi_workspace",
+      "fallbackPosition": { "x": 2640, "y": 2064 },
+      "interactionRadius": 96
+    },
+    {
+      "id": "teachers_offices",
+      "order": 5,
+      "title": "Bureaux des professeurs",
+      "markerLabel": "Bureaux des professeurs",
+      "category": "Pédagogie",
+      "categoryAccent": "pedagogie",
+      "description": "Bureaux de l'équipe enseignante du département.",
+      "hours": null,
+      "imageUrl": "/assets/iut/couloir_prof.jpg",
+      "optional": false,
+      "tiledObjectName": "poi_teachers_offices",
+      "fallbackPosition": { "x": 400, "y": 1296 },
+      "interactionRadius": 92,
+      "extraMarkers": [
+        {
+          "x": 2703,
+          "y": 1058,
+          "label": "Bureaux des professeurs",
+          "imageUrl": null
+        },
+        {
+          "x": 3345,
+          "y": 1939,
+          "label": "Bureaux des professeurs — Resp. BUT2 / BUT3",
+          "title": "Bureau des professeurs (Responsables BUT2 & BUT3)",
+          "description": "Bureau de M. Loge, responsable des BUT3, et de M. Brassart, responsable des BUT2.",
+          "imageUrl": null
+        }
+      ]
+    },
+    {
+      "id": "exam_room",
+      "order": 6,
+      "title": "Salle d'examen",
+      "markerLabel": "Salle d'examen",
+      "category": "Pédagogie",
+      "categoryAccent": "pedagogie",
+      "description": "Grande salle dédiée uniquement aux examens et contrôles sur papier.",
+      "hours": null,
+      "imageUrl": "/assets/iut/salle_examen.jpg",
+      "optional": false,
+      "tiledObjectName": "poi_exam_room",
+      "fallbackPosition": { "x": 1760, "y": 680 },
+      "interactionRadius": 96
+    },
+    {
+      "id": "server_room",
+      "order": 7,
+      "title": "Salle des serveurs",
+      "markerLabel": "Salle des serveurs",
+      "category": "Infrastructure",
+      "categoryAccent": "infrastructure",
+      "description": "Local technique qui héberge les serveurs et l'équipement réseau du département. L'accès est réservé au personnel et interdit aux étudiants.",
+      "hours": null,
+      "imageUrl": null,
+      "optional": false,
+      "tiledObjectName": "poi_server_room",
+      "fallbackPosition": { "x": 2704, "y": 432 },
+      "interactionRadius": 96
+    },
+    {
+      "id": "restrooms",
+      "order": 8,
+      "title": "Sanitaires",
+      "markerLabel": "Sanitaires",
+      "category": "Commodités",
+      "categoryAccent": "commodites",
+      "description": "Sanitaires du département accessibles aux étudiants et au personnel.",
+      "hours": null,
+      "imageUrl": null,
+      "optional": true,
+      "tiledObjectName": "poi_restrooms",
+      "fallbackPosition": { "x": 2704, "y": 752 },
+      "interactionRadius": 88,
+      "extraMarkers": [
+        { "x": 654, "y": 1859, "label": "Sanitaires", "imageUrl": "/assets/iut/toilette.jpg" }
+      ]
+    }
+  ],
+  "photoSpots": [
+    {
+      "id": "photo_couloir_tp",
+      "title": "Couloir des salles de TP",
+      "caption": "Couloir desservant les salles de TP.",
+      "imageUrl": "/assets/iut/couloir_tp.jpg",
+      "position": { "x": 3056, "y": 1440 },
+      "interactionRadius": 92
+    },
+    {
+      "id": "photo_escalier_bc",
+      "title": "Escalier B/C",
+      "caption": "Escalier d'accès du bâtiment.",
+      "imageUrl": "/assets/iut/escalier_bc.jpg",
+      "position": { "x": 2368, "y": 1120 },
+      "interactionRadius": 92
+    }
+  ]
+}

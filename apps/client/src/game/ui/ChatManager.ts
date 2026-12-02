@@ -9,6 +9,7 @@ export interface ChatManagerOptions {
   onSendMessage: (text: string) => void;
   getLocalPlayerId: () => string | null;
   getPlayerNames?: () => string[];
+  commandsEnabled?: boolean;
 }
 
 type SuggestionEntry =
@@ -32,6 +33,14 @@ export class ChatManager {
   private unreadBadge: HTMLElement | null = null;
 
   private cleanupInterval: number | null = null;
+
+  /** Messages envoyés (du plus ancien au plus récent), rappelés avec les flèches haut / bas */
+  private sentHistory: string[] = [];
+  /** Position dans l'historique : -1 = pas en train de naviguer, 0 = dernier message envoyé */
+  private historyIndex = -1;
+  /** Texte en cours de saisie avant de remonter l'historique (restauré en redescendant) */
+  private historyDraft = '';
+  private static readonly MAX_HISTORY = 50;
   private outsideClickHandler: ((e: MouseEvent) => void) | null = null;
 
   constructor(options: ChatManagerOptions) {
@@ -40,6 +49,9 @@ export class ChatManager {
 
   public mount(parentEl: HTMLElement): void {
     this.destroy();
+    const inputPlaceholder = this.options.commandsEnabled === false
+      ? 'Message...'
+      : 'Message... (/ pour les commandes)';
 
     this.toggleBtn = document.createElement('button');
     this.toggleBtn.id = 'chat-toggle-btn';
@@ -75,7 +87,7 @@ export class ChatManager {
         <div class="chat-messages-list" id="chat-messages-list"></div>
         <div class="chat-suggestions-box" id="chat-suggestions-box" style="display: none;"></div>
         <div class="chat-input-wrapper" id="chat-input-wrapper">
-          <input type="text" id="chat-input" class="chat-input" placeholder="Message... (/ pour les commandes)" maxlength="200" autocomplete="off" />
+          <input type="text" id="chat-input" class="chat-input" placeholder="${inputPlaceholder}" maxlength="200" autocomplete="off" />
           <button id="chat-send-btn" class="chat-send-btn" title="Envoyer">ENVOYER</button>
         </div>
       </div>
@@ -101,6 +113,8 @@ export class ChatManager {
 
     if (this.inputEl) {
       this.inputEl.addEventListener('input', () => {
+        // L'utilisateur tape : on quitte la navigation dans l'historique
+        this.historyIndex = -1;
         this.handleInputChange(this.inputEl!.value);
       });
 
@@ -127,6 +141,13 @@ export class ChatManager {
             this.applySuggestion(this.currentSuggestions[this.selectedSuggestionIndex]);
             return;
           }
+        }
+
+        // Historique des messages envoyés (quand les suggestions ne sont pas affichées)
+        if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+          e.preventDefault();
+          this.navigateHistory(e.key === 'ArrowUp' ? 1 : -1);
+          return;
         }
 
         if (e.key === 'Enter') {
@@ -254,12 +275,44 @@ export class ChatManager {
     this.renderMessages();
   }
 
+  /**
+   * Remonte (direction = 1) ou redescend (direction = -1) dans les messages déjà envoyés.
+   * Redescendre au-delà du plus récent rend le texte qui était en cours de saisie.
+   */
+  private navigateHistory(direction: 1 | -1): void {
+    if (!this.inputEl || this.sentHistory.length === 0) return;
+    if (direction === 1 && this.historyIndex === -1) {
+      this.historyDraft = this.inputEl.value;
+    }
+    const next = Math.min(this.sentHistory.length - 1, Math.max(-1, this.historyIndex + direction));
+    if (next === this.historyIndex) return;
+    this.historyIndex = next;
+    this.inputEl.value = next === -1
+      ? this.historyDraft
+      : this.sentHistory[this.sentHistory.length - 1 - next];
+    // Curseur en fin de ligne, prêt à modifier le message rappelé
+    const end = this.inputEl.value.length;
+    this.inputEl.setSelectionRange(end, end);
+    this.hideSuggestions();
+  }
+
+  private rememberSentMessage(text: string): void {
+    if (this.sentHistory[this.sentHistory.length - 1] !== text) {
+      this.sentHistory.push(text);
+      if (this.sentHistory.length > ChatManager.MAX_HISTORY) this.sentHistory.shift();
+    }
+    this.historyIndex = -1;
+    this.historyDraft = '';
+  }
+
   private submitMessage(): void {
     if (!this.inputEl) return;
     const text = this.inputEl.value.trim();
     if (!text) return;
+    this.rememberSentMessage(text);
 
-    if (text.toLowerCase() === '/clear' || text.toLowerCase() === '/cls' || text.toLowerCase() === '/clean') {
+    if (this.options.commandsEnabled !== false &&
+      (text.toLowerCase() === '/clear' || text.toLowerCase() === '/cls' || text.toLowerCase() === '/clean')) {
       this.clearMessages();
       this.inputEl.value = '';
       this.hideSuggestions();
@@ -283,6 +336,11 @@ export class ChatManager {
         this.renderSuggestions();
         return;
       }
+      this.hideSuggestions();
+      return;
+    }
+
+    if (this.options.commandsEnabled === false) {
       this.hideSuggestions();
       return;
     }
@@ -383,6 +441,7 @@ export class ChatManager {
   private updateUnreadBadge(): void {
     if (!this.unreadBadge) return;
     this.unreadBadge.style.display = this.unreadCount > 0 ? 'block' : 'none';
+    this.unreadBadge.textContent = this.unreadCount > 9 ? '9+' : String(this.unreadCount);
   }
 
   private renderMessages(): void {
