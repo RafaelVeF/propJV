@@ -36,6 +36,8 @@ export class WeaponController {
   private readonly weaponView = new Map<WeaponType, WeaponView>();
   private readonly weaponSlots = new Map<WeaponType, { root: HTMLElement; info: HTMLElement; progress: HTMLElement }>();
   private lastZapAimSentAt = 0;
+  private lastAimAngle = 0;
+  private lastDronePos: { x: number; y: number } | null = null;
 
   constructor(
     private readonly state: GameState,
@@ -131,6 +133,39 @@ export class WeaponController {
     return 1 - (pistol.reloadEndsAt - now) / (WEAPONS[WeaponType.PISTOL].reloadMs ?? 1);
   }
 
+  /**
+   * Calcule la cible et l'angle de tir.
+   * Pour les armes à rayon (Pistolet, Zap), si le curseur est trop proche du drone
+   * ou du joueur, on conserve le dernier angle valide et on projette la cible loin
+   * devant pour éviter les tirs inversés ou les grands écarts d'angle.
+   */
+  private resolveAim(weapon: WeaponType): { target: { x: number; y: number }; angle: number; distDrone: number } {
+    const cursor = screenToWorld(this.state, this.canvas, this.state.mouse.x, this.state.mouse.y);
+    const ox = this.state.player.x;
+    const oy = this.state.player.y - HOLD_OFFSET_Y;
+    const drone = this.lastDronePos ?? { x: this.state.player.x - 28, y: this.state.player.y - 34 };
+
+    const distDrone = Math.hypot(cursor.x - drone.x, cursor.y - drone.y);
+    if (distDrone > 4) {
+      this.lastAimAngle = Math.atan2(cursor.y - drone.y, cursor.x - drone.x);
+    }
+
+    const isRayWeapon = weapon === WeaponType.PISTOL || weapon === WeaponType.ZAP;
+    if (isRayWeapon) {
+      const range = WEAPONS[weapon].range;
+      return {
+        target: {
+          x: ox + Math.cos(this.lastAimAngle) * range,
+          y: oy + Math.sin(this.lastAimAngle) * range
+        },
+        angle: this.lastAimAngle,
+        distDrone
+      };
+    }
+
+    return { target: cursor, angle: this.lastAimAngle, distDrone };
+  }
+
   /** Attaque avec l'arme sélectionnée vers la position de la souris */
   public tryAttack(): void {
     if (!isLocalHunterArmed(this.state) || this.state.currentPhase !== GamePhase.HUNTING) return;
@@ -138,8 +173,7 @@ export class WeaponController {
     const now = Date.now();
     if (!this.isReady(this.selectedWeapon, now)) return;
 
-    const target = screenToWorld(this.state, this.canvas, this.state.mouse.x, this.state.mouse.y);
-    networkManager.send<HunterShootPayload>(MessageType.HUNTER_SHOOT, {
+    const { target } = this.resolveAim(this.selectedWeapon); networkManager.send<HunterShootPayload>(MessageType.HUNTER_SHOOT, {
       weapon: this.selectedWeapon,
       targetX: target.x,
       targetY: target.y
@@ -172,7 +206,7 @@ export class WeaponController {
     if (now - this.lastZapAimSentAt < 45) return;
     this.lastZapAimSentAt = now;
 
-    const target = screenToWorld(this.state, this.canvas, this.state.mouse.x, this.state.mouse.y);
+    const { target } = this.resolveAim(WeaponType.ZAP);
     networkManager.send<HunterZapAimPayload>(MessageType.HUNTER_ZAP_AIM, {
       targetX: target.x,
       targetY: target.y
@@ -255,14 +289,13 @@ export class WeaponController {
       const baseY = localDrone ? localDrone.y : dy;
       const recoil = localDrone ? localDrone.recoil : 0;
 
-      const aim = screenToWorld(this.state, this.canvas, mouse.x, mouse.y);
-      const aimDist = Math.hypot(aim.x - dx, aim.y - dy);
-      const angle = aimDist > 0.5 ? Math.atan2(aim.y - dy, aim.x - dx) : 0;
+      this.lastDronePos = { x: dx, y: dy };
+      const { target: aim, angle, distDrone } = this.resolveAim(this.selectedWeapon);
       const ready = this.isReady(this.selectedWeapon, now);
 
       if (mouse.inside && currentPhase === GamePhase.HUNTING) {
         const muzzle = drones.getMuzzle(dx, dy, angle, this.selectedWeapon);
-        this.drawAimAssist(ctx, dx, dy, muzzle.x, muzzle.y, aim, angle, ready);
+        this.drawAimAssist(ctx, dx, dy, muzzle.x, muzzle.y, aim, angle, distDrone, ready);
       }
 
       drawHunterDrone(
@@ -314,6 +347,7 @@ export class WeaponController {
     muzzleY: number,
     aim: { x: number; y: number },
     angle: number,
+    distDrone: number,
     ready: boolean
   ): void {
     const serverOx = this.state.player.x;
@@ -326,9 +360,9 @@ export class WeaponController {
     if (this.selectedWeapon === WeaponType.PISTOL || this.selectedWeapon === WeaponType.ZAP) {
       const isZap = this.selectedWeapon === WeaponType.ZAP;
       const def = WEAPONS[this.selectedWeapon];
-      const clampedDist = Math.min(def.range, cursorDistFromOrigin);
-      const endX = serverOx + dirX * clampedDist;
-      const endY = serverOy + dirY * clampedDist;
+      const clampedDist = Math.min(def.range, distDrone);
+      const endX = dx + Math.cos(angle) * clampedDist;
+      const endY = dy + Math.sin(angle) * clampedDist;
 
       ctx.setLineDash([4, 4]);
       ctx.strokeStyle = isZap
