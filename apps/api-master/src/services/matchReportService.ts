@@ -1,5 +1,5 @@
 import {
-    findOfficialMap,
+    getMapInternalName,
     isHumanPropName,
     type MatchReportPayload,
     type MatchReportPlayerPayload,
@@ -128,23 +128,7 @@ export function normalizeIncomingMapInternalName(
     raw?: string | null,
     warn?: (...args: unknown[]) => void
 ): string {
-    const trimmed = typeof raw === 'string' ? raw.trim() : '';
-    if (!trimmed) {
-        warn?.(`[Internal] Identifiant de carte absent ou vide reçu ("${String(raw ?? '')}").`);
-        return '';
-    }
-
-    const official = findOfficialMap(trimmed);
-    if (official) {
-        return official.internalName;
-    }
-
-    const cleaned = trimmed.replace(/\.(tmj|json)$/i, '').trim();
-    if (!cleaned || /^\d+$/.test(cleaned)) {
-        warn?.(`[Internal] Identifiant de carte invalide reçu ("${trimmed}") : internal_name attendu.`);
-        return '';
-    }
-    return cleaned;
+    return getMapInternalName(raw, null, { warn, logPrefix: '[Internal]', warnUnlisted: false });
 }
 
 export function sanitizeIncomingPropInternalName(

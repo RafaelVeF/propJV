@@ -27,43 +27,32 @@ export interface OfficialMapDefinition {
   };
 }
 
+const MAP_SIZE_LABELS_FR: Record<OfficialMapSize, string> = {
+  small: 'Petite carte',
+  medium: 'Carte moyenne',
+  large: 'Grande carte'
+};
+
+function createOfficialMap(
+  internalName: string,
+  subMap: string | null,
+  size: OfficialMapSize,
+  fr: string,
+  en: string,
+  mapId = 'map_01_32p'
+): OfficialMapDefinition {
+  return { internalName, mapId, subMap, size, sizeLabelFr: MAP_SIZE_LABELS_FR[size], labels: { fr, en } };
+}
+
 /**
  * Source de vérité unique des 4 cartes jouables officielles.
  * « Aléatoire » reste uniquement une option de vote et n'est jamais enregistrée en base.
  */
 export const OFFICIAL_MAPS: readonly OfficialMapDefinition[] = [
-  {
-    internalName: 'map_01_32p_bureaux',
-    mapId: 'map_01_32p',
-    subMap: 'Bureaux',
-    size: 'medium',
-    sizeLabelFr: 'Carte moyenne',
-    labels: { fr: 'Bureaux', en: 'Offices' }
-  },
-  {
-    internalName: 'map_01_32p_salle_de_tp',
-    mapId: 'map_01_32p',
-    subMap: 'Salle de TP',
-    size: 'medium',
-    sizeLabelFr: 'Carte moyenne',
-    labels: { fr: 'Salle de TP', en: 'Computer Lab' }
-  },
-  {
-    internalName: 'map_01_32p_salle_examen',
-    mapId: 'map_01_32p',
-    subMap: 'Salle Examen',
-    size: 'small',
-    sizeLabelFr: 'Petite carte',
-    labels: { fr: "Salle d'examen", en: 'Exam Room' }
-  },
-  {
-    internalName: 'map_01_32p',
-    mapId: 'map_01_32p',
-    subMap: 'Carte Entière',
-    size: 'large',
-    sizeLabelFr: 'Grande carte',
-    labels: { fr: 'Carte entière', en: 'Full Map' }
-  }
+  createOfficialMap('map_01_32p_bureaux', 'Bureaux', 'medium', 'Bureaux', 'Offices'),
+  createOfficialMap('map_01_32p_salle_de_tp', 'Salle de TP', 'medium', 'Salle de TP', 'Computer Lab'),
+  createOfficialMap('map_01_32p_salle_examen', 'Salle Examen', 'small', "Salle d'examen", 'Exam Room'),
+  createOfficialMap('map_01_32p', 'Carte Entière', 'large', 'Carte entière', 'Full Map')
 ];
 
 /**
@@ -76,6 +65,15 @@ export const PLAYABLE_MAPS: { id: string; name: string }[] = [
 
 export const DEFAULT_MAP_ID = PLAYABLE_MAPS[0].id;
 
+const LEGACY_MAP_LABELS: Record<string, { fr: string; en: string }> = {
+  map_01_16p: { fr: 'Carte entière', en: 'Full Map' },
+  map_test: { fr: 'Carte de test', en: 'Test Map' }
+};
+
+function stripMapExtension(raw: string): string {
+  return raw.trim().replace(/\.(tmj|json)$/i, '').trim();
+}
+
 function normalizeLookupKey(raw: string): string {
   return raw
     .normalize('NFD')
@@ -87,39 +85,44 @@ function normalizeLookupKey(raw: string): string {
 /** Résout une carte officielle depuis son `internalName`, `<mapId>#<subMap>`, ou nom de sous-carte Tiled. */
 export function findOfficialMap(raw: string | null | undefined): OfficialMapDefinition | undefined {
   if (!raw) return undefined;
-  const cleaned = raw.trim().replace(/\.(tmj|json)$/i, '').trim();
+  const cleaned = stripMapExtension(raw);
   if (!cleaned) return undefined;
 
   const hashIdx = cleaned.indexOf('#');
-  const mapPart = hashIdx >= 0 ? cleaned.slice(0, hashIdx).trim() : cleaned;
-  const subPart = hashIdx >= 0 ? cleaned.slice(hashIdx + 1).trim() : null;
-
-  if (subPart) {
-    const subKey = normalizeLookupKey(subPart);
+  if (hashIdx >= 0) {
+    const mapPart = cleaned.slice(0, hashIdx).trim();
+    const subKey = normalizeLookupKey(cleaned.slice(hashIdx + 1));
     const byMapAndSub = OFFICIAL_MAPS.find(
-      (m) => m.mapId === mapPart && m.subMap && normalizeLookupKey(m.subMap) === subKey
+      (m) => m.mapId === mapPart && m.subMap !== null && normalizeLookupKey(m.subMap) === subKey
     );
     if (byMapAndSub) return byMapAndSub;
   }
 
   const key = normalizeLookupKey(cleaned);
-  return OFFICIAL_MAPS.find(
-    (m) =>
-      normalizeLookupKey(m.internalName) === key ||
-      (m.subMap !== null && normalizeLookupKey(m.subMap) === key) ||
-      normalizeLookupKey(m.labels.fr) === key ||
-      normalizeLookupKey(m.labels.en) === key
+  return OFFICIAL_MAPS.find((m) =>
+    [m.internalName, m.subMap, m.labels.fr, m.labels.en].some(
+      (candidate) => candidate !== null && normalizeLookupKey(candidate) === key
+    )
   );
+}
+
+export interface NormalizeMapOptions {
+  warn?: (...args: unknown[]) => void;
+  logPrefix?: string;
+  warnUnlisted?: boolean;
 }
 
 /** Retourne l'identifiant interne SQL/MongoDB canonique pour une carte (ou couple mapId + subMap). */
 export function getMapInternalName(
   mapIdOrCombined: string | null | undefined,
-  subMap?: string | null
+  subMap?: string | null,
+  options?: NormalizeMapOptions
 ): string {
+  const warn = options?.warn ?? console.warn;
+  const prefix = options?.logPrefix ?? '[Maps]';
   const raw = typeof mapIdOrCombined === 'string' ? mapIdOrCombined.trim() : '';
   if (!raw) {
-    console.warn(`[Maps] Identifiant de carte manquant ou vide reçu ("${String(mapIdOrCombined ?? '')}").`);
+    warn(`${prefix} Identifiant de carte manquant ou vide reçu ("${String(mapIdOrCombined ?? '')}").`);
     return '';
   }
 
@@ -127,13 +130,15 @@ export function getMapInternalName(
   const official = findOfficialMap(candidate);
   if (official) return official.internalName;
 
-  const cleaned = candidate.replace(/\.(tmj|json)$/i, '').trim();
+  const cleaned = stripMapExtension(candidate);
   if (!cleaned || /^\d+$/.test(cleaned)) {
-    console.warn(`[Maps] Identifiant de carte invalide reçu ("${candidate}").`);
+    warn(`${prefix} Identifiant de carte invalide reçu ("${candidate}") : internal_name attendu.`);
     return '';
   }
 
-  console.warn(`[Maps] Carte non référencée dans OFFICIAL_MAPS : "${cleaned}".`);
+  if (options?.warnUnlisted !== false) {
+    warn(`${prefix} Carte non référencée dans OFFICIAL_MAPS : "${cleaned}".`);
+  }
   return cleaned;
 }
 
@@ -146,16 +151,10 @@ export function getMapDisplayName(
     return lang === 'en' ? 'Unknown map' : 'Carte inconnue';
   }
   const official = findOfficialMap(raw);
-  if (official) {
-    return official.labels[lang];
-  }
-  const cleaned = raw.trim().replace(/\.(tmj|json)$/i, '');
-  if (cleaned === 'map_01_16p') {
-    return lang === 'en' ? 'Full Map' : 'Carte entière';
-  }
-  if (cleaned === 'map_test') {
-    return lang === 'en' ? 'Test Map' : 'Carte de test';
-  }
+  if (official) return official.labels[lang];
+
+  const cleaned = stripMapExtension(raw);
+  if (LEGACY_MAP_LABELS[cleaned]) return LEGACY_MAP_LABELS[cleaned][lang];
   return cleaned.replace(/^map_/, 'Map ').replace(/_/g, ' ');
 }
 
@@ -224,27 +223,17 @@ export function mapVoteOptionId(mapId: string, subMap: string | null): string {
 export function buildMapVoteOptions(maps: { id: string; name: string; subMaps: string[] }[]): MapVoteOption[] {
   const options: MapVoteOption[] = [{ id: RANDOM_VOTE_OPTION_ID, mapId: null, subMap: null, label: 'Aléatoire' }];
   for (const map of maps) {
-    if (map.subMaps.length === 0) {
-      const official = findOfficialMap(map.id);
+    const targets: (string | null)[] = map.subMaps.length > 0 ? map.subMaps : [null];
+    for (const subMap of targets) {
+      const id = mapVoteOptionId(map.id, subMap);
+      const official = findOfficialMap(id) ?? (subMap ? findOfficialMap(subMap) : undefined);
       options.push({
-        id: mapVoteOptionId(map.id, null),
+        id,
         mapId: map.id,
-        subMap: null,
-        label: official?.labels.fr ?? map.name,
+        subMap,
+        label: official?.labels.fr ?? subMap ?? map.name,
         subtitle: official?.sizeLabelFr
       });
-    } else {
-      for (const subMap of map.subMaps) {
-        const optionId = mapVoteOptionId(map.id, subMap);
-        const official = findOfficialMap(optionId) ?? findOfficialMap(subMap);
-        options.push({
-          id: optionId,
-          mapId: map.id,
-          subMap,
-          label: official?.labels.fr ?? subMap,
-          subtitle: official?.sizeLabelFr
-        });
-      }
     }
   }
   return options;
