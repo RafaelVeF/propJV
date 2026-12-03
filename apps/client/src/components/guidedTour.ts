@@ -1,6 +1,11 @@
 import {
   DEFAULT_PROPS,
   HUNTER_HITBOX_RADIUS,
+  getCharacterColorOption,
+  normalizeCharacterColorId,
+  normalizeCharacterHatId,
+  type CharacterColorId,
+  type CharacterHatId,
   getDecorColliders,
   getDecorObjects,
   pickTourRoomVariants,
@@ -62,6 +67,40 @@ import {
   saveVisitProgress
 } from '../services/visitProgressService';
 import type { VisitProgress } from '@prop-hunt/shared';
+import { fetchLockerOverview, loadGuestCharacterColors } from '../services/lockerService';
+
+/**
+ * Apparence du visiteur : celle choisie dans le casier (tenue, couleurs et chapeaux du Hunter
+ * et du Canard), comme en partie. Lue au lancement de la visite.
+ */
+interface VisitorAppearance {
+  skinId?: number;
+  hunterColor: CharacterColorId;
+  hunterHat: CharacterHatId;
+  propColor: CharacterColorId;
+  propHat: CharacterHatId;
+}
+
+let visitorAppearance: VisitorAppearance = { ...loadGuestCharacterColors() };
+
+function syncVisitorAppearance(): void {
+  visitorAppearance = { ...loadGuestCharacterColors() };
+  if (!isVisitProgressSaved()) return;
+  void fetchLockerOverview()
+    .then((overview) => {
+      if (!overview?.success) return;
+      visitorAppearance = {
+        skinId: overview.activeClassId ?? undefined,
+        hunterColor: normalizeCharacterColorId(overview.hunterColor),
+        hunterHat: normalizeCharacterHatId(overview.hunterHat),
+        propColor: normalizeCharacterColorId(overview.propColor),
+        propHat: normalizeCharacterHatId(overview.propHat)
+      };
+    })
+    .catch(() => {
+      // Apparence de base si le casier n'est pas joignable
+    });
+}
 
 /** Flag posé par le PNJ du bureau 7 : la progression est remise à zéro à la fin du dialogue */
 const RESET_PROGRESS_FLAG = 'reset_requested';
@@ -395,9 +434,15 @@ function mountTourSession(
     saveTimer = window.setTimeout(() => {
       saveTimer = null;
       // Message fixe : le texte de l'erreur peut venir du serveur (pas de données externes dans les logs)
-      saveVisitProgress(collectProgress()).catch(() =>
-        console.warn('[TOUR] Sauvegarde de la progression impossible')
-      );
+      saveVisitProgress(collectProgress())
+        .then((colors) => {
+          // Canards trouvés : skins de même matière débloqués dans le casier
+          for (const color of colors) {
+            const label = getCharacterColorOption(color)?.label ?? color;
+            hud.showToast(`Skin « ${label} » débloqué dans le casier !`, 'achievement');
+          }
+        })
+        .catch(() => console.warn('[TOUR] Sauvegarde de la progression impossible'));
     }, SAVE_DELAY_MS);
   };
 
@@ -506,6 +551,7 @@ function mountTourSession(
   dialogueBox.bind();
   refreshTracker();
   void syncVisitAchievements();
+  syncVisitorAppearance();
 
   // Reprise de la progression enregistrée sur le compte. Ce qui a été fait pendant le chargement
   // (quelques secondes au plus) est fusionné avec la sauvegarde plutôt qu'écrasé.
@@ -522,6 +568,8 @@ function mountTourSession(
           hud.showToast('Progression de la visite reprise', 'quest');
         }
         progressReady = true;
+        // Une sauvegarde tout de suite : débloque les skins des canards déjà trouvés auparavant
+        scheduleSave();
       })
       .catch(() => {
         console.warn('[TOUR] Progression du compte non chargée');
@@ -1304,7 +1352,10 @@ function renderTourWorld(
     bodyColor: '#38bdf8',
     glowColor: '#0284c7',
     label: 'Visiteur',
-    hunterAnim: hunterAnimator.get(LOCAL_VISITOR_ID)
+    hunterAnim: hunterAnimator.get(LOCAL_VISITOR_ID),
+    skinId: visitorAppearance.skinId,
+    hunterColor: visitorAppearance.hunterColor,
+    hunterHat: visitorAppearance.hunterHat
   });
 
   applyProximityFade(renderables, playerPos.x, playerPos.y - 16);
@@ -1317,7 +1368,7 @@ function renderTourWorld(
   const drawables: Array<{ y: number; draw: () => void }> = renderables.map((r) => ({
     y: r.y + r.prop.hitboxRadius,
     draw: () => {
-      if (visitorIsDuck && r.label === 'Visiteur' && drawDuckAvatar(ctx, r.x, r.y, r.prop.hitboxRadius, nowMs)) {
+      if (visitorIsDuck && r.label === 'Visiteur' && drawDuckAvatar(ctx, r.x, r.y, r.prop.hitboxRadius, nowMs, visitorAppearance.propColor, visitorAppearance.propHat)) {
         return;
       }
       drawCharacter(ctx, r, propImages, false, hunterSprites);

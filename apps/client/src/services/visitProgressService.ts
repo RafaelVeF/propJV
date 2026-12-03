@@ -1,4 +1,4 @@
-import type { VisitProgress, VisitProgressResponse } from '@prop-hunt/shared';
+import type { CharacterColorId, VisitProgress, VisitProgressResponse, VisitProgressSaveResponse } from '@prop-hunt/shared';
 import { API_ORIGIN, getToken } from './authService';
 
 /**
@@ -32,8 +32,10 @@ export async function loadVisitProgress(): Promise<VisitProgress | null> {
 }
 
 /** keepalive : la requête part même si la page se ferme (sortie de la visite) */
-export async function saveVisitProgress(progress: VisitProgress, keepalive = false): Promise<void> {
-    await visitFetch('PUT', progress, keepalive);
+/** Renvoie les skins débloqués par cette sauvegarde (canards trouvés) */
+export async function saveVisitProgress(progress: VisitProgress, keepalive = false): Promise<CharacterColorId[]> {
+    const data = await visitFetch<VisitProgressSaveResponse>('PUT', progress, keepalive);
+    return Array.isArray(data?.newlyUnlockedColors) ? data.newlyUnlockedColors : [];
 }
 
 export async function resetVisitProgress(): Promise<void> {

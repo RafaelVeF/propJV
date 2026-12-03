@@ -1,4 +1,10 @@
-import type { VisitProgress } from '@prop-hunt/shared';
+import {
+  colorsFromVisitFlags,
+  isAchievementColorId,
+  isValidCharacterColorId,
+  type CharacterColorId,
+  type VisitProgress
+} from '@prop-hunt/shared';
 
 /** Limites de la progression envoyée par le client (évite de stocker n'importe quoi) */
 export const MAX_VISIT_FLAGS = 400;
@@ -45,4 +51,30 @@ export function parseStoredVisitProgress(stored: unknown): VisitProgress | null 
   } catch {
     return null;
   }
+}
+
+/**
+ * Ajoute aux skins « succès » du joueur ceux des canards trouvés pendant la visite.
+ * `storedSettings` : colonne users.settings (objet ou chaîne JSON). Renvoie la liste complète à
+ * enregistrer et les skins réellement nouveaux (vide si rien ne change).
+ */
+export function mergeVisitColorUnlocks(
+  storedSettings: unknown,
+  flags: VisitProgress['flags']
+): { list: CharacterColorId[]; added: CharacterColorId[] } {
+  let settings: Record<string, unknown> = {};
+  try {
+    const value = typeof storedSettings === 'string' ? JSON.parse(storedSettings) : storedSettings;
+    if (value && typeof value === 'object' && !Array.isArray(value)) settings = value as Record<string, unknown>;
+  } catch {
+    settings = {};
+  }
+  const current = Array.isArray(settings.unlockedAchievementColors)
+    ? settings.unlockedAchievementColors.filter(
+        (c): c is CharacterColorId => isValidCharacterColorId(c) && isAchievementColorId(c)
+      )
+    : [];
+  const owned = new Set(current);
+  const added = colorsFromVisitFlags(flags).filter((c) => !owned.has(c));
+  return { list: [...current, ...added], added };
 }
