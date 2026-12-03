@@ -4,8 +4,9 @@ import { fileURLToPath } from 'node:url';
 import {
   DEFAULT_PROPS,
   MAP_ASSETS_DIR,
-  PLAYABLE_MAPS,
+  OFFICIAL_MAPS,
   parseDecorLayout,
+  type OfficialMapSize,
   type PropDefinition,
   type TiledMapLike
 } from '../packages/shared/src/index.js';
@@ -29,9 +30,10 @@ const BASE_PROP_ENGLISH_LABELS: Record<string, string> = {
   prop_vending_machine: 'Vending Machine'
 };
 
-const KNOWN_MAP_LABELS: Record<string, { en: string; fr: string }> = {
-  map_01_16p: { en: 'Complex (16P)', fr: 'Complexe 16J' },
-  map_01_32p: { en: 'Complex', fr: 'Complexe' }
+const ROUND_DURATION_BY_SIZE: Record<OfficialMapSize, number> = {
+  small: 180,
+  medium: 240,
+  large: 360
 };
 
 interface MapSyncEntry {
@@ -58,14 +60,6 @@ interface PropSyncEntry {
 
 function sqlString(value: string): string {
   return `'${value.replace(/\\/g, '\\\\').replace(/'/g, "''")}'`;
-}
-
-function humanizeMapId(mapId: string): string {
-  return mapId
-    .replace(/^map_/, 'Map ')
-    .replace(/_/g, ' ')
-    .replace(/\b\w/g, (c) => c.toUpperCase())
-    .trim();
 }
 
 function readNumericTiledProp(
@@ -141,7 +135,6 @@ export function buildCatalogSync(): { sql: string; errors: string[]; mapsCount: 
     errors.push(`Aucune carte .tmj trouvée dans ${MAPS_DIR}`);
   }
 
-  const playableById = new Map(PLAYABLE_MAPS.map((m) => [m.id, m.name]));
   const maps: MapSyncEntry[] = [];
   const propsByName = new Map<string, PropSyncEntry>();
 
@@ -188,52 +181,60 @@ export function buildCatalogSync(): { sql: string; errors: string[]; mapsCount: 
     registerProp(baseProp);
   }
 
-  for (const fileName of tmjFiles) {
-    const internalName = fileName.replace(/\.tmj$/i, '');
-    if (!INTERNAL_NAME_PATTERN.test(internalName)) {
+  // Chargement unique par fichier Tiled référencé par les 4 cartes officielles
+  const parsedTmjCache = new Map<
+    string,
+    { hidingTime: number; propInternalNames: string[] }
+  >();
+
+  for (const officialMap of OFFICIAL_MAPS) {
+    if (!INTERNAL_NAME_PATTERN.test(officialMap.internalName)) {
       errors.push(
-        `[maps] Nom de carte invalide "${internalName}" (attendu: [a-z0-9_], <= 100 caractères)`
+        `[maps] Nom de carte invalide "${officialMap.internalName}" (attendu: [a-z0-9_], <= 100 caractères)`
       );
     }
 
+    const fileName = `${officialMap.mapId}.tmj`;
     const assetPath = `${MAP_ASSETS_DIR}${fileName}`;
     if (!assetExistsOnDisk(assetPath)) {
       errors.push(`[maps] Fichier carte introuvable : ${assetPath}`);
       continue;
     }
 
-    const diskPath = path.join(MAPS_DIR, fileName);
-    const rawJson = JSON.parse(fs.readFileSync(diskPath, 'utf8')) as TiledMapLike & {
-      properties?: Array<{ name?: string; value?: unknown }>;
-    };
-    const layout = parseDecorLayout(rawJson, MAP_ASSETS_DIR);
+    let parsed = parsedTmjCache.get(officialMap.mapId);
+    if (!parsed) {
+      const diskPath = path.join(MAPS_DIR, fileName);
+      const rawJson = JSON.parse(fs.readFileSync(diskPath, 'utf8')) as TiledMapLike & {
+        properties?: Array<{ name?: string; value?: unknown }>;
+      };
+      const layout = parseDecorLayout(rawJson, MAP_ASSETS_DIR);
 
-    for (const prop of layout.catalog.props) {
-      registerProp(prop);
+      for (const prop of layout.catalog.props) {
+        registerProp(prop);
+      }
+
+      const hidingTime = readNumericTiledProp(rawJson.properties, 'hiding_time', 30);
+      const mapPropNames = Array.from(
+        new Set(
+          layout.catalog.transformable
+            .filter((p) => p.internalName !== 'prop_human')
+            .map((p) => p.internalName)
+            .sort((a, b) => a.localeCompare(b))
+        )
+      );
+
+      parsed = { hidingTime, propInternalNames: mapPropNames };
+      parsedTmjCache.set(officialMap.mapId, parsed);
     }
 
-    const playableLabel = playableById.get(internalName);
-    const knownLabels = KNOWN_MAP_LABELS[internalName];
-    const fallbackHuman = humanizeMapId(internalName);
-    const labelFr = playableLabel ?? knownLabels?.fr ?? fallbackHuman;
-    const labelEn = knownLabels?.en ?? playableLabel ?? fallbackHuman;
-
-    const hidingTime = readNumericTiledProp(rawJson.properties, 'hiding_time', 30);
-    const roundDuration = readNumericTiledProp(rawJson.properties, 'round_duration', 240);
-
-    const mapPropNames = layout.catalog.transformable
-      .filter((p) => p.internalName !== 'prop_human')
-      .map((p) => p.internalName)
-      .sort((a, b) => a.localeCompare(b));
-
     maps.push({
-      internalName,
+      internalName: officialMap.internalName,
       assetPath,
-      hidingTime,
-      roundDuration,
-      labelEn,
-      labelFr,
-      propInternalNames: Array.from(new Set(mapPropNames))
+      hidingTime: parsed.hidingTime,
+      roundDuration: ROUND_DURATION_BY_SIZE[officialMap.size],
+      labelEn: officialMap.labels.en,
+      labelFr: officialMap.labels.fr,
+      propInternalNames: parsed.propInternalNames
     });
   }
 
@@ -262,6 +263,8 @@ export function buildCatalogSync(): { sql: string; errors: string[]; mapsCount: 
     '-- Idempotent (ON DUPLICATE KEY UPDATE / INSERT IGNORE) — aucun DELETE ni TRUNCATE.',
     '-- Compatible MySQL 8+ et TiDB Cloud. Prérequis : exécuter schema.sql puis seed.sql avant.',
     '-- ============================================================================',
+    '',
+    'SET NAMES utf8mb4 COLLATE utf8mb4_unicode_ci;',
     ''
   ];
 
@@ -277,12 +280,14 @@ export function buildCatalogSync(): { sql: string; errors: string[]; mapsCount: 
       .join(',\n')
   );
   lines.push('ON DUPLICATE KEY UPDATE');
+  lines.push('    hiding_time = VALUES(hiding_time),');
+  lines.push('    round_duration = VALUES(round_duration),');
   lines.push('    asset_path = VALUES(asset_path);');
   lines.push('');
 
   // 2. Maps translations
-  lines.push('-- 2. Libellés par défaut des cartes (maps_translations)');
-  lines.push('INSERT IGNORE INTO maps_translations (map_id, language_id, display_name)');
+  lines.push('-- 2. Libellés officiels des 4 cartes (maps_translations)');
+  lines.push('INSERT INTO maps_translations (map_id, language_id, display_name)');
   lines.push('SELECT m.map_id, l.language_id, v.display_name');
   lines.push('FROM (');
   const mapTransUnions: string[] = [];
@@ -298,7 +303,9 @@ export function buildCatalogSync(): { sql: string; errors: string[]; mapsCount: 
   lines.push(mapTransUnions.join('\n'));
   lines.push(') AS v');
   lines.push('INNER JOIN maps m ON m.internal_name = v.internal_name');
-  lines.push('INNER JOIN languages l ON l.language_code = v.lang_code;');
+  lines.push('INNER JOIN languages l ON l.language_code = v.lang_code');
+  lines.push('ON DUPLICATE KEY UPDATE');
+  lines.push('    display_name = VALUES(display_name);');
   lines.push('');
 
   // 3. Props

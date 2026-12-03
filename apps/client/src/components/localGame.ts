@@ -2,18 +2,13 @@ import { switchView } from './viewManager';
 import { networkManager } from '../network/networkManager';
 import { getCurrentUser, onAuthChange } from '../services/authService';
 import {
+  getMapDisplayName,
   MessageType,
   type LobbyStatePayload,
   type PublicRoomInfo,
   type RoomErrorPayload,
   type RoomsListPayload,
 } from '@prop-hunt/shared';
-
-const MAP_DISPLAY_NAMES: Record<string, string> = {
-  map_01_32p: 'Complexe 32J',
-  map_01_16p: 'Complexe 16J',
-  map_test: 'Carte de test',
-};
 
 let externalNoticeMessage: string | null = null;
 
@@ -223,7 +218,7 @@ export function initLocalGame(): void {
         const isFull = room.playersCount >= room.maxPlayers;
         const isPrivate = room.visibility === 'PRIVATE';
         const isJoinable = room.status === 'WAITING' && !isFull;
-        const mapLabel = MAP_DISPLAY_NAMES[room.map] ?? room.map;
+        const mapLabel = getMapDisplayName(room.map, 'fr');
         const statusLabel = isFull
           ? 'COMPLET'
           : room.status === 'IN_GAME'

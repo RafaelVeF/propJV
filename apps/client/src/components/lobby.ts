@@ -592,7 +592,7 @@ export function initLobby(): void {
     voteGrid.innerHTML = voteOptions.map(o => `
       <div class="map-vote-card" data-option-id="${escapeAttr(o.id)}">
         <div class="map-vote-thumb ${o.mapId ? 'loading' : ''}">${o.mapId ? '' : '?'}</div>
-        <div class="map-vote-label">${escapeHtml(o.label)}${o.mapName && o.mapName !== o.label ? `<small>${escapeHtml(o.mapName)}</small>` : ''}</div>
+        <div class="map-vote-label">${escapeHtml(o.label)}${o.subtitle ? `<small>${escapeHtml(o.subtitle)}</small>` : ''}</div>
         <span class="map-vote-count zero">0</span>
       </div>
     `).join('');

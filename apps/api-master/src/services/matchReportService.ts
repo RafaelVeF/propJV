@@ -1,5 +1,5 @@
 import {
-    DEFAULT_MAP_ID,
+    findOfficialMap,
     isHumanPropName,
     type MatchReportPayload,
     type MatchReportPlayerPayload,
@@ -124,13 +124,27 @@ export function toMysqlDateTime(isoOrDate: string | Date | undefined, fallback: 
     return `${get('year')}-${get('month')}-${get('day')} ${get('hour')}:${get('minute')}:${get('second')}`;
 }
 
-export function normalizeIncomingMapInternalName(raw?: string | null): string {
-    const cleaned = (typeof raw === 'string' ? raw : '')
-        .trim()
-        .split('#')[0]
-        .replace(/\.(tmj|json)$/i, '')
-        .trim();
-    return cleaned && !/^\d+$/.test(cleaned) ? cleaned : DEFAULT_MAP_ID;
+export function normalizeIncomingMapInternalName(
+    raw?: string | null,
+    warn?: (...args: unknown[]) => void
+): string {
+    const trimmed = typeof raw === 'string' ? raw.trim() : '';
+    if (!trimmed) {
+        warn?.(`[Internal] Identifiant de carte absent ou vide reçu ("${String(raw ?? '')}").`);
+        return '';
+    }
+
+    const official = findOfficialMap(trimmed);
+    if (official) {
+        return official.internalName;
+    }
+
+    const cleaned = trimmed.replace(/\.(tmj|json)$/i, '').trim();
+    if (!cleaned || /^\d+$/.test(cleaned)) {
+        warn?.(`[Internal] Identifiant de carte invalide reçu ("${trimmed}") : internal_name attendu.`);
+        return '';
+    }
+    return cleaned;
 }
 
 export function sanitizeIncomingPropInternalName(
@@ -159,7 +173,7 @@ export async function persistMatchReport(
         ? body.serverId.trim()
         : 'srv-local-01';
     const rawMapName = body.mapInternalName ?? body.mapName;
-    const mapInternalName = normalizeIncomingMapInternalName(rawMapName);
+    const mapInternalName = normalizeIncomingMapInternalName(rawMapName, warn);
     const winningTeam: WinningTeam =
         body.winningTeam === 'HIDER' || body.winningTeam === 'SEEKER' || body.winningTeam === 'DRAW'
             ? body.winningTeam
@@ -209,39 +223,24 @@ export async function persistMatchReport(
 
         await connection.beginTransaction();
 
-        // 1. Résolution de map_id via internal_name (avec repli propre si la carte n'est pas encore synchronisée)
-        const [mapRows] = await connection.query<IdNameRow[]>(
-            `SELECT map_id AS id, internal_name FROM maps WHERE internal_name = ? LIMIT 1`,
-            [mapInternalName]
-        );
-        let matchedMap = mapRows[0];
-
-        if (!matchedMap && mapInternalName !== DEFAULT_MAP_ID) {
-            const [defaultMapRows] = await connection.query<IdNameRow[]>(
+        // 1. Résolution stricte de map_id via internal_name (aucun fallback silencieux vers map_01_32p)
+        const [mapRows] = mapInternalName
+            ? await connection.query<IdNameRow[]>(
                 `SELECT map_id AS id, internal_name FROM maps WHERE internal_name = ? LIMIT 1`,
-                [DEFAULT_MAP_ID]
-            );
-            matchedMap = defaultMapRows[0];
-        }
-
-        if (!matchedMap) {
-            const [fallbackMaps] = await connection.query<IdNameRow[]>(
-                `SELECT map_id AS id, internal_name FROM maps ORDER BY map_id ASC LIMIT 1`
-            );
-            matchedMap = fallbackMaps[0];
-        }
+                [mapInternalName]
+            )
+            : [[] as IdNameRow[]];
+        const matchedMap = mapRows[0];
 
         if (!matchedMap?.id) {
+            warn(
+                `[Internal] Carte introuvable en base pour l'identifiant reçu "${String(rawMapName ?? '')}" (normalisé : "${mapInternalName}"). Aucun repli silencieux vers map_01_32p.`
+            );
             throw new Error(
-                'Aucune carte configurée dans la table SQL maps (exécutez catalog_sync.sql).'
+                `Carte inconnue "${mapInternalName || String(rawMapName ?? '')}" introuvable dans la table SQL maps.`
             );
         }
 
-        if (matchedMap.internal_name !== mapInternalName) {
-            warn(
-                `[Internal] Carte inconnue "${mapInternalName}" reçue : repli sur "${matchedMap.internal_name}" (map_id=${matchedMap.id}).`
-            );
-        }
         const mapId = Number(matchedMap.id);
         resolvedMapInternalName = matchedMap.internal_name;
 

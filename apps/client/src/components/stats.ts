@@ -2,6 +2,7 @@ import {
   buildPropCatalog,
   DEFAULT_MAP_ID,
   findDefaultPropByName,
+  getMapDisplayName,
   isHumanPropName,
   parseDecorTiles,
   type PropDefinition,
@@ -76,12 +77,6 @@ const TAUNT_LABELS: Record<string, string> = {
 const CLASS_LABELS: Record<string, string> = {
   seeker_recruit: 'Recrue',
   seeker_juggernaut: 'Colosse',
-};
-
-const MAP_LABELS: Record<string, string> = {
-  map_test: 'La map de test',
-  map_01_16p: 'Complexe 16J',
-  map_01_32p: 'Complexe 32J',
 };
 
 // Animation fluide des compteurs numériques (0 -> cible)
@@ -273,11 +268,7 @@ function formatClassName(classInternalName: string | null | undefined): string {
 }
 
 function formatMapName(mapInternalName: string | null | undefined): string {
-  if (!mapInternalName) return 'Carte inconnue';
-  if (MAP_LABELS[mapInternalName]) {
-    return MAP_LABELS[mapInternalName];
-  }
-  return mapInternalName.replace(/^map_/, 'Map ').replace(/_/g, ' ');
+  return getMapDisplayName(mapInternalName, 'fr');
 }
 
 function isMatchVictory(match: RecentMatchItem): boolean {
@@ -727,7 +718,7 @@ function renderAdminMapRow(map: AdminMapBalanceItem): string {
   return `
     <div class="stats-admin-map-row">
       <div class="stats-admin-map-name-wrap">
-        <strong class="stats-lb-username">${escapeHtml(map.name)}</strong>
+        <strong class="stats-lb-username">${escapeHtml(formatMapName(map.internalName))}</strong>
         <span class="stats-tp-loadout">${escapeHtml(map.internalName)}</span>
       </div>
       <span class="stats-lb-stat">${map.totalMatches}</span>

@@ -1,5 +1,6 @@
 import {
     DEFAULT_MAP_ID,
+    findOfficialMap,
     isHumanPropName,
     type MatchReportPayload,
     type MatchReportPlayerPayload,
@@ -61,14 +62,27 @@ export function normalizePropInternalName(raw?: string | null): string | null {
     return trimmed;
 }
 
-/** Normalise le nom interne de la carte (retire sous-carte `#...` ou extension `.tmj`). */
+/** Normalise le nom interne de la carte (résout les 4 cartes officielles ; avertit en cas d'identifiant non reconnu). */
 export function normalizeMapInternalName(raw?: string | null): string {
-    const cleaned = (typeof raw === 'string' ? raw : '')
-        .trim()
-        .split('#')[0]
-        .replace(/\.(tmj|json)$/i, '')
-        .trim();
-    return cleaned && !/^\d+$/.test(cleaned) ? cleaned : DEFAULT_MAP_ID;
+    const trimmed = typeof raw === 'string' ? raw.trim() : '';
+    if (!trimmed) {
+        console.warn(`[Telemetry] Identifiant de carte vide ou absent reçu ("${String(raw ?? '')}").`);
+        return '';
+    }
+
+    const official = findOfficialMap(trimmed);
+    if (official) {
+        return official.internalName;
+    }
+
+    const cleaned = trimmed.replace(/\.(tmj|json)$/i, '').trim();
+    if (!cleaned || /^\d+$/.test(cleaned)) {
+        console.warn(`[Telemetry] Identifiant de carte invalide reçu ("${trimmed}") : internal_name attendu.`);
+        return '';
+    }
+
+    console.warn(`[Telemetry] Identifiant de carte non référencé dans OFFICIAL_MAPS : "${cleaned}".`);
+    return cleaned;
 }
 
 export class MatchTelemetryTracker {

@@ -48,7 +48,7 @@ test('MatchTelemetryTracker : suivi des événements, internal_name et barème e
 
     const report = tracker.finalizeMatch('HIDER', 'srv-test-01');
     assert.ok(report, 'Le rapport final doit être généré');
-    assert.equal(report.mapInternalName, 'map_01_32p');
+    assert.equal(report.mapInternalName, 'map_01_32p_bureaux');
     assert.equal(report.winningTeam, 'HIDER');
     assert.equal(report.events.length, 6); // 1 transform + 4 taunts + 1 hit
 
@@ -80,7 +80,11 @@ test('MatchTelemetryTracker : prop_human, Human (casse indifférente) et IDs num
     assert.equal(normalizePropInternalName('1026'), null);
     assert.equal(normalizePropInternalName('decor_locker'), 'decor_locker');
     assert.equal(normalizeMapInternalName('map_01_32p.tmj'), 'map_01_32p');
-    assert.equal(normalizeMapInternalName('1000'), 'map_01_32p');
+    assert.equal(normalizeMapInternalName('map_01_32p#Bureaux'), 'map_01_32p_bureaux');
+    assert.equal(normalizeMapInternalName('map_01_32p#Salle de TP'), 'map_01_32p_salle_de_tp');
+    assert.equal(normalizeMapInternalName('map_01_32p#Salle Examen'), 'map_01_32p_salle_examen');
+    assert.equal(normalizeMapInternalName('map_01_32p#Carte Entière'), 'map_01_32p');
+    assert.equal(normalizeMapInternalName('1000'), '');
 
     const tracker = new MatchTelemetryTracker();
     tracker.startMatch('map_01_32p', [

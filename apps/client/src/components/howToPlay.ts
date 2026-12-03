@@ -54,7 +54,7 @@ export function renderHowToPlay(): string {
                 <div class="howto-point-body">
                   <h3 class="howto-point-title">VERROUILLAGE INITIAL (30 SEC)</h3>
                   <p class="howto-point-desc">
-                    Au coup d'envoi, votre vision est masquée pendant <strong>30 secondes</strong> le temps que les Props prennent position dans le complexe.
+                    Au coup d'envoi, votre vision est masquée pendant <strong>30 secondes</strong> le temps que les Props prennent position sur la carte.
                   </p>
                 </div>
               </div>
