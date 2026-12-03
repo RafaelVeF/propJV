@@ -29,6 +29,8 @@ import {
   type RenderableCharacter
 } from '../game/render/characterRenderer';
 import { HunterAnimator } from '../game/render/hunterAnimation';
+import { LightingSystem } from '../game/render/lightingSystem';
+import { drawProjectedShadows } from '../game/render/spriteShadows';
 import { VISION_RADIUS } from '../game/state';
 import { buildMapSnapshot } from '../game/ui/Minimap';
 import { InfoPoint, PhotoSpotMarker, drawCameraGlyph } from '../game/tour/InfoPoint';
@@ -288,6 +290,9 @@ function mountTourSession(
 
   const map = new MapRenderer();
   map.loadMap(TOUR_DATA.meta.mapId || 'map_01_32p');
+  // Même éclairage qu'en partie : cycle jour / nuit, lampes, fenêtres et ombres.
+  // Pas de manche ici, le cycle tourne librement à partir du plein jour.
+  const lighting = new LightingSystem();
 
   let debugCoordsEnabled =
     import.meta.env.DEV &&
@@ -624,6 +629,7 @@ function mountTourSession(
     if (layout && layout !== appliedLayoutRef) {
       appliedLayoutRef = layout;
       preloadPropImages(propImages, layout.catalog.props);
+      lighting.setMapLighting(map.getLightSources(), map.getLightWallGrid(), map.getLightBlockers());
 
       // Pas de hasard pendant la visite : plus petite variante de chaque salle, sauf "variante_visite"
       const fixedRoomVariants = pickTourRoomVariants(layout);
@@ -1194,7 +1200,9 @@ function mountTourSession(
         playerPos,
         viewTransform,
         elapsedSec,
-        duckMuseum
+        duckMuseum,
+        lighting,
+        dtSec
       );
     }
 
@@ -1280,7 +1288,9 @@ function renderTourWorld(
   playerPos: { x: number; y: number },
   viewTransform: { camX: number; camY: number; zoom: number },
   elapsedSec: number,
-  duckMuseum: DuckMuseum
+  duckMuseum: DuckMuseum,
+  lighting: LightingSystem,
+  dtSec: number
 ): void {
   ctx.clearRect(0, 0, canvas.width, canvas.height);
   ctx.save();
@@ -1295,7 +1305,9 @@ function renderTourWorld(
   ctx.translate(-playerPos.x, -playerPos.y);
 
   map.drawGround(ctx, null);
+  map.drawNightLayer(ctx, lighting.getNightFactor());
   drawGroundDecor(ctx, decorObjects, propImages);
+  lighting.drawBeamDust(ctx, viewTransform, canvas.width, canvas.height);
 
   for (const ip of infoPoints) {
     ip.drawGroundZone(ctx, elapsedSec);
@@ -1360,6 +1372,14 @@ function renderTourWorld(
 
   applyProximityFade(renderables, playerPos.x, playerPos.y - 16);
 
+  // Ombres portées (soleil, fenêtres, lampes) du décor et du visiteur, sous les sprites
+  drawProjectedShadows(ctx, renderables, propImages, lighting, hunterSprites, undefined, {
+    x: minX,
+    y: minY,
+    width: halfW * 2,
+    height: halfH * 2
+  });
+
   // Tri en profondeur commun : décor, visiteur, PNJ, objets à ramasser et statues du musée.
   // (Avant, PNJ et objets étaient dessinés après tout le reste et passaient devant le mobilier.)
   const nowMs = Date.now();
@@ -1387,6 +1407,17 @@ function renderTourWorld(
   for (const d of drawables) d.draw();
 
   map.drawAbove(ctx, playerPos.x, playerPos.y - 16);
+  ctx.restore();
+
+  // Lumière par-dessus le monde. Les repères (points d'intérêt, PNJ, étiquettes) viennent
+  // après pour rester lisibles la nuit.
+  lighting.update(dtSec);
+  lighting.render(ctx, canvas.width, canvas.height, viewTransform);
+
+  ctx.save();
+  ctx.translate(canvas.width / 2, canvas.height / 2);
+  ctx.scale(zoom, zoom);
+  ctx.translate(-playerPos.x, -playerPos.y);
 
   duckMuseum.drawLabels(ctx, flags, playerPos.x, playerPos.y);
   for (const ip of infoPoints) {
