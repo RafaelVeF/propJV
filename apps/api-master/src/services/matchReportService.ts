@@ -1,5 +1,6 @@
 import {
     DEFAULT_MAP_ID,
+    isHumanPropName,
     type MatchReportPayload,
     type MatchReportPlayerPayload,
     type TelemetryEvent,
@@ -139,7 +140,7 @@ export function sanitizeIncomingPropInternalName(
 ): string | null {
     if (raw === null || raw === undefined) return null;
     const trimmed = String(raw).trim();
-    if (!trimmed || trimmed === 'prop_human') return null;
+    if (!trimmed || isHumanPropName(trimmed)) return null;
     if (/^\d+$/.test(trimmed)) {
         warn(`[Internal] Identifiant numérique volatile "${trimmed}" ignoré (${context}) : internal_name attendu.`);
         return null;

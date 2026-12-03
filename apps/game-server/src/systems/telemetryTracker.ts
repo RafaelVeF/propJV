@@ -1,5 +1,6 @@
 import {
     DEFAULT_MAP_ID,
+    isHumanPropName,
     type MatchReportPayload,
     type MatchReportPlayerPayload,
     type TelemetryEvent,
@@ -50,11 +51,11 @@ export interface TrackedPlayerStats {
 
 /**
  * Filtre les identifiants de props pour ne conserver qu'un `internal_name` stable
- * (exclut `prop_human` et rejette tout ID numérique volatile du type `1000`).
+ * (exclut la forme humaine par défaut et rejette tout ID numérique volatile du type `1000`).
  */
 export function normalizePropInternalName(raw?: string | null): string | null {
     const trimmed = typeof raw === 'string' ? raw.trim() : '';
-    if (!trimmed || trimmed === 'prop_human' || /^\d+$/.test(trimmed)) {
+    if (!trimmed || isHumanPropName(trimmed) || /^\d+$/.test(trimmed)) {
         return null;
     }
     return trimmed;

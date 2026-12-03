@@ -72,8 +72,11 @@ test('MatchTelemetryTracker : suivi des événements, internal_name et barème e
     assert.equal(seeker.currencyEarned, 12);
 });
 
-test('MatchTelemetryTracker : prop_human et IDs numériques volatiles sont exclus de finalPropInternalName et propsUsed', () => {
+test('MatchTelemetryTracker : prop_human, Human (casse indifférente) et IDs numériques volatiles sont exclus de finalPropInternalName et propsUsed', () => {
     assert.equal(normalizePropInternalName('prop_human'), null);
+    assert.equal(normalizePropInternalName('PROP_HUMAN'), null);
+    assert.equal(normalizePropInternalName('Human'), null);
+    assert.equal(normalizePropInternalName('human'), null);
     assert.equal(normalizePropInternalName('1026'), null);
     assert.equal(normalizePropInternalName('decor_locker'), 'decor_locker');
     assert.equal(normalizeMapInternalName('map_01_32p.tmj'), 'map_01_32p');

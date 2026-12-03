@@ -1,10 +1,19 @@
 import { Router, Response } from 'express';
 import { RowDataPacket } from 'mysql2';
+import { HUMAN_PROP_INTERNAL_NAME_PATTERN } from '@prop-hunt/shared';
 import { pool } from '../db.js';
 import { getMongoDb } from '../mongo.js';
 import { requireAuth, AuthRequest } from '../middlewares/requireAuth.js';
 
 const router: Router = Router();
+
+/** Filtre MongoDB excluant les valeurs vides et la forme humaine par défaut (insensible à la casse). */
+const VALID_PROP_USED_MATCH = {
+    'players.propsUsed': {
+        $nin: [null, ''],
+        $not: HUMAN_PROP_INTERNAL_NAME_PATTERN,
+    },
+};
 
 interface UserStatsRow extends RowDataPacket {
     total_score: number;
@@ -357,7 +366,7 @@ router.get('/me', requireAuth, async (req: AuthRequest, res: Response): Promise<
                                         preserveNullAndEmptyArrays: false,
                                     },
                                 },
-                                { $match: { 'players.propsUsed': { $nin: [null, '', 'prop_human'] } } },
+                                { $match: VALID_PROP_USED_MATCH },
                                 { $group: { _id: '$players.propsUsed', count: { $sum: 1 } } },
                                 { $sort: { count: -1, _id: 1 } },
                                 { $limit: 1 },
@@ -460,7 +469,7 @@ async function fetchMongoGlobalTelemetry(logContext: string): Promise<GlobalTele
                                     preserveNullAndEmptyArrays: false,
                                 },
                             },
-                            { $match: { 'players.propsUsed': { $nin: [null, ''] } } },
+                            { $match: VALID_PROP_USED_MATCH },
                             { $group: { _id: '$players.propsUsed', count: { $sum: 1 } } },
                             { $sort: { count: -1, _id: 1 } },
                             { $limit: 5 },
@@ -472,7 +481,7 @@ async function fetchMongoGlobalTelemetry(logContext: string): Promise<GlobalTele
                                     preserveNullAndEmptyArrays: false,
                                 },
                             },
-                            { $match: { 'players.propsUsed': { $nin: [null, ''] } } },
+                            { $match: VALID_PROP_USED_MATCH },
                             { $count: 'total' },
                         ],
                     },

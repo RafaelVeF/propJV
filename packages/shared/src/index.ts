@@ -480,6 +480,31 @@ export const DEFAULT_PROPS: PropDefinition[] = [
   }
 ];
 
+/** Motif insensible à la casse identifiant la forme humaine par défaut (non transformée). */
+export const HUMAN_PROP_INTERNAL_NAME_PATTERN = /^(prop_)?human$/i;
+
+/** Retourne vrai si l'identifiant correspond à la forme humaine par défaut (Human / prop_human). */
+export function isHumanPropName(propName: string | null | undefined): boolean {
+  if (!propName) return false;
+  return HUMAN_PROP_INTERNAL_NAME_PATTERN.test(propName.trim());
+}
+
+/** Résout un prop par défaut depuis son internalName (ou nom court), en excluant la forme humaine. */
+export function findDefaultPropByName(propName: string | null | undefined): PropDefinition | undefined {
+  if (!propName) return undefined;
+  const normalized = propName.trim().toLowerCase();
+  if (!normalized || HUMAN_PROP_INTERNAL_NAME_PATTERN.test(normalized)) return undefined;
+
+  return DEFAULT_PROPS.find((prop) => {
+    const internal = prop.internalName.toLowerCase();
+    return (
+      internal === normalized ||
+      internal === `prop_${normalized}` ||
+      prop.displayName.toLowerCase() === normalized
+    );
+  });
+}
+
 // Joueur Prop
 export interface PropPlayer extends BasePlayer {
   role: PlayerRole.PROP;

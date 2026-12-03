@@ -5494,7 +5494,7 @@ body {
   text-align: right;
 }
 
-/* Chronologie des actions (Journal de combat MongoDB) */
+/* Chronologie des actions */
 .stats-timeline-scroll {
   flex: 1;
   overflow-y: auto;
