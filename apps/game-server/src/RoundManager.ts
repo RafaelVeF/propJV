@@ -1,9 +1,11 @@
 import {
+  DEFAULT_SEEKER_MAX_HP,
   GamePhase,
   PlayerRole,
   LobbyPlayerInfo,
   LobbyStatePayload,
   RoundEndPayload,
+  RoundEndReason,
   RoundScoreItem,
   type CharacterColorId,
   type CharacterHatId
@@ -43,6 +45,7 @@ export interface RoundManagerConfig {
   hidingDuration?: number;    // secondes (défaut: 30)
   huntingDuration?: number;   // secondes (défaut: 210 -> 3min30, total = 4min)
   roundEndDuration?: number;  // secondes (défaut: 10)
+  seekerMaxHp?: number;       // PV max par défaut d'un Seeker (défaut: 100, extensible par map)
   autoStartTimer?: boolean;   // true en prod (setInterval), false en test unitaire
 }
 
@@ -66,19 +69,26 @@ export class RoundManager {
       hidingDuration: config.hidingDuration ?? 30,
       huntingDuration: config.huntingDuration ?? 210,
       roundEndDuration: config.roundEndDuration ?? 10,
+      seekerMaxHp: config.seekerMaxHp ?? DEFAULT_SEEKER_MAX_HP,
       autoStartTimer: config.autoStartTimer ?? true
     };
-
-    if (this.config.autoStartTimer) {
-      this.timerInterval = setInterval(() => this.tick(), 1000);
-    }
   }
 
-  public destroy(): void {
+  private startTimer(): void {
+    if (!this.config.autoStartTimer) return;
+    this.stopTimer();
+    this.timerInterval = setInterval(() => this.tick(), 1000);
+  }
+
+  private stopTimer(): void {
     if (this.timerInterval) {
       clearInterval(this.timerInterval);
       this.timerInterval = null;
     }
+  }
+
+  public destroy(): void {
+    this.stopTimer();
   }
 
   // --- GETTERS D'ÉTAT ---
@@ -170,26 +180,47 @@ export class RoundManager {
       }
     }
 
-    // Si on était en jeu, vérifier si l'une des équipes n'a plus aucun joueur
+    // Si on était en jeu, vérifier immédiatement si un camp est vide (victoire par forfait)
     if (this.phase === GamePhase.HIDING || this.phase === GamePhase.HUNTING) {
-      const aliveProps = Array.from(this.players.values()).filter(
-        p => p.role === PlayerRole.PROP && p.health > 0
-      );
-      const hunters = Array.from(this.players.values()).filter(
-        p => p.role === PlayerRole.HUNTER
-      );
-
-      if (this.players.size < 2) {
-        // Moins de 2 joueurs au total, retour direct au salon
-        this.resetToLobby();
-      } else if (aliveProps.length === 0) {
-        this.endRound(PlayerRole.HUNTER, 'ALL_PROPS_ELIMINATED');
-      } else if (hunters.length === 0) {
-        this.endRound(PlayerRole.PROP, 'TIME_EXPIRED');
-      }
+      this.checkWinConditionsAfterDeparture();
+    } else if (this.phase === GamePhase.ROUND_END && this.players.size === 0) {
+      this.resetToLobby();
     }
 
     this.events.onLobbyStateChanged?.(this.getLobbyState());
+  }
+
+  /**
+   * Vérifie les conditions de victoire lorsqu'un joueur quitte en cours de manche.
+   * Si un camp tombe à 0 joueur actif, déclare immédiatement la victoire par forfait
+   * du camp adverse (même s'il ne reste qu'un seul survivant dans le salon).
+   */
+  public checkWinConditionsAfterDeparture(): RoundEndPayload | null {
+    if (this.phase !== GamePhase.HIDING && this.phase !== GamePhase.HUNTING) {
+      return null;
+    }
+
+    if (this.players.size === 0) {
+      this.resetToLobby();
+      return null;
+    }
+
+    const aliveProps = Array.from(this.players.values()).filter(
+      p => p.role === PlayerRole.PROP && p.health > 0
+    );
+    const activeHunters = Array.from(this.players.values()).filter(
+      p => p.role === PlayerRole.HUNTER && p.health > 0
+    );
+
+    if (activeHunters.length === 0) {
+      return this.endRound(PlayerRole.PROP, 'ALL_HUNTERS_LEFT');
+    }
+
+    if (aliveProps.length === 0) {
+      return this.endRound(PlayerRole.HUNTER, 'ALL_PROPS_LEFT');
+    }
+
+    return null;
   }
 
   public toggleReady(id: string): boolean {
@@ -231,6 +262,7 @@ export class RoundManager {
     this.countdownPaused = false;
     this.phase = GamePhase.COUNTDOWN;
     this.timeRemaining = this.config.countdownDuration;
+    this.startTimer();
     this.events.onCountdownStarted?.(this.timeRemaining);
     this.events.onPhaseChanged?.(GamePhase.COUNTDOWN, this.timeRemaining);
   }
@@ -245,32 +277,50 @@ export class RoundManager {
 
   private cancelCountdown(): void {
     this.countdownPaused = false;
+    this.stopTimer();
     this.phase = GamePhase.LOBBY;
     this.timeRemaining = 0;
     this.events.onCountdownCancelled?.();
     this.events.onPhaseChanged?.(GamePhase.LOBBY, 0);
   }
 
-  public startRound(): void {
+  /** Met à jour dynamiquement les paramètres d'équilibrage de la manche (ex : selon la carte choisie). */
+  public configureRoundSettings(settings: { seekerMaxHp?: number; huntingDuration?: number }): void {
+    if (settings.seekerMaxHp !== undefined && settings.seekerMaxHp > 0) {
+      this.config.seekerMaxHp = Math.round(settings.seekerMaxHp);
+    }
+    if (settings.huntingDuration !== undefined && settings.huntingDuration > 0) {
+      this.config.huntingDuration = Math.round(settings.huntingDuration);
+    }
+  }
+
+  public startRound(overrides?: { seekerMaxHp?: number; huntingDuration?: number }): void {
+    if (overrides) {
+      this.configureRoundSettings(overrides);
+    }
     this.countdownPaused = false;
     this.roundNumber += 1;
     this.phase = GamePhase.HIDING;
     this.timeRemaining = this.config.hidingDuration;
+    this.startTimer();
 
     // 1. Affectation des rôles : 50% Hunters, 50% Props
     const assignments = this.assignRoles();
 
     // 2. Réinitialisation de la vie des joueurs
     this.players.forEach(p => {
-      p.health = 100;
-      p.maxHealth = 100;
+      const maxHp = p.role === PlayerRole.HUNTER ? this.config.seekerMaxHp : 100;
+      p.health = maxHp;
+      p.maxHealth = maxHp;
     });
 
     this.events.onRoundStarted?.(assignments);
     this.events.onPhaseChanged?.(GamePhase.HIDING, this.timeRemaining);
   }
 
-  public endRound(winner: PlayerRole.HUNTER | PlayerRole.PROP, reason: 'ALL_PROPS_ELIMINATED' | 'TIME_EXPIRED'): RoundEndPayload {
+  public endRound(winner: PlayerRole.HUNTER | PlayerRole.PROP, reason: RoundEndReason): RoundEndPayload {
+    // Arrêt immédiat du chronomètre de la manche en cours pour éviter tout blocage à 0s
+    this.stopTimer();
     this.phase = GamePhase.ROUND_END;
     this.timeRemaining = this.config.roundEndDuration;
 
@@ -297,10 +347,17 @@ export class RoundManager {
 
     this.events.onRoundEnded?.(payload);
     this.events.onPhaseChanged?.(GamePhase.ROUND_END, this.timeRemaining);
+
+    // Relance un décompte propre dédié à l'écran de fin de manche avant retour au salon
+    if (this.players.size > 0) {
+      this.startTimer();
+    }
+
     return payload;
   }
 
   public resetToLobby(): void {
+    this.stopTimer();
     this.phase = GamePhase.LOBBY;
     this.timeRemaining = 0;
 
@@ -350,7 +407,7 @@ export class RoundManager {
    */
   public canPlayerMove(playerId: string): boolean {
     const player = this.players.get(playerId);
-    if (!player) return false;
+    if (!player || player.health <= 0) return false;
 
     // Pendant la phase de cachette, les chasseurs sont strictement bloqués
     if (this.phase === GamePhase.HIDING && player.role === PlayerRole.HUNTER) {
@@ -367,17 +424,17 @@ export class RoundManager {
 
   /**
    * Vérifie si un joueur a le droit de tirer.
-   * Règle stricte : Seuls les Hunters peuvent tirer, et uniquement en phase HUNTING.
+   * Règle stricte : Seuls les Hunters vivants peuvent tirer, et uniquement en phase HUNTING.
    */
   public canPlayerShoot(playerId: string): boolean {
     const player = this.players.get(playerId);
-    if (!player) return false;
+    if (!player || player.health <= 0) return false;
 
     return this.phase === GamePhase.HUNTING && player.role === PlayerRole.HUNTER;
   }
 
   /**
-   * Gère la mort d'un joueur et vérifie instantanément si la partie est terminée.
+   * Gère la mort d'un joueur (Prop ou Hunter) et vérifie instantanément si la partie est terminée.
    */
   public handlePlayerDeath(victimId: string, attackerId?: string): RoundEndPayload | null {
     const victim = this.players.get(victimId);
@@ -385,20 +442,29 @@ export class RoundManager {
 
     victim.health = 0;
 
-    if (attackerId && this.players.has(attackerId)) {
+    if (attackerId && attackerId !== victimId && this.players.has(attackerId)) {
       const attacker = this.players.get(attackerId)!;
       attacker.kills += 1;
       attacker.score += 100;
     }
 
-    // Si un Prop meurt en phase HUNTING, on vérifie s'il reste des Props vivants
-    if (this.phase === GamePhase.HUNTING && victim.role === PlayerRole.PROP) {
+    if (this.phase !== GamePhase.HUNTING && this.phase !== GamePhase.HIDING) {
+      return null;
+    }
+
+    if (victim.role === PlayerRole.PROP) {
       const aliveProps = Array.from(this.players.values()).filter(
         p => p.role === PlayerRole.PROP && p.health > 0
       );
-
       if (aliveProps.length === 0) {
         return this.endRound(PlayerRole.HUNTER, 'ALL_PROPS_ELIMINATED');
+      }
+    } else if (victim.role === PlayerRole.HUNTER) {
+      const aliveHunters = Array.from(this.players.values()).filter(
+        p => p.role === PlayerRole.HUNTER && p.health > 0
+      );
+      if (aliveHunters.length === 0) {
+        return this.endRound(PlayerRole.PROP, 'ALL_HUNTERS_ELIMINATED');
       }
     }
 

@@ -1,4 +1,8 @@
-import { HUNTER_HITBOX_RADIUS } from '@prop-hunt/shared';
+import {
+    DEFAULT_SEEKER_MAX_HP,
+    HUNTER_HITBOX_RADIUS,
+    SEEKER_MISS_PENALTY
+} from '@prop-hunt/shared';
 
 export const GAME_CONFIG = {
 
@@ -11,6 +15,11 @@ export const GAME_CONFIG = {
     PLAYER_SPEED: 200, // Vitesse de déplacement maximale du joueur en pixels par tick
     PLAYER_RADIUS: HUNTER_HITBOX_RADIUS, // Hitbox du chasseur (et des joueurs sans objet) : rayon 10 = diamètre 20
     VISION_RADIUS: 50, // Rayon de vision du joueur en pixels à adapter selon les tests
+
+    // Points de vie des Seekers (valeur par défaut temporaire, future surcharge dynamique par carte)
+    SEEKER_DEFAULT_MAX_HP: DEFAULT_SEEKER_MAX_HP,
+    // Pénalité de PV infligée à un Seeker lorsqu'un tir ne touche aucun Hider
+    MISS_PENALTY: SEEKER_MISS_PENALTY,
 
     // Paramètres physiques des projectiles
     PROJECTILE_SPEED: 400, // Vitesse de déplacement maximale du projectile en pixels par tick

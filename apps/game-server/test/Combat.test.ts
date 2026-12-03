@@ -20,6 +20,7 @@ import {
   computeMineLanding,
   shouldMineDetonate,
   resolveExplosion,
+  explosionHitsDecorProp,
   HunterArsenal,
   WEAPON_HOLD_OFFSET_Y
 } from '../src/systems/combat.js';
@@ -232,5 +233,49 @@ describe('Système de combat autoritaire', () => {
     assert.strictEqual(arsenal.checkUse(WeaponType.MINE, now), 'MAX_DEPLOYED');
     arsenal.setDeployedMines(mineDef.maxDeployed! - 1);
     assert.strictEqual(arsenal.checkUse(WeaponType.MINE, now), null);
+  });
+
+  it('14. Distinction Hider / objet du décor / mur / vide pour la pénalité Seeker', () => {
+    const seeker = hunter(0, 100, 'h1');
+    const hider = prop(120, 100, 'p1');
+    const wall: Rectangle = { x: 180, y: 60, width: 32, height: 80 };
+    const decorProp: Rectangle = { x: 80, y: 70, width: 28, height: 36 };
+
+    // Pistolet : touche un Hider (avant le mur) -> impactKind = 'hider'
+    const hitHider = resolvePistolShot(seeker, { x: 120, y: 86 }, [seeker, hider], [wall], []);
+    assert.strictEqual(hitHider.impactKind, 'hider');
+    assert.strictEqual(hitHider.hits.length, 1);
+
+    // Pistolet : touche un faux prop du décor -> impactKind = 'decor_prop' (pénalité)
+    const hitDecor = resolvePistolShot(seeker, { x: 120, y: 86 }, [seeker], [wall], [decorProp]);
+    assert.strictEqual(hitDecor.impactKind, 'decor_prop');
+    assert.strictEqual(hitDecor.hits.length, 0);
+
+    // Pistolet : touche un mur (pas de décor devant) -> impactKind = 'wall' (pas de pénalité)
+    const hitWall = resolvePistolShot(seeker, { x: 200, y: 86 }, [seeker], [wall], []);
+    assert.strictEqual(hitWall.impactKind, 'wall');
+    assert.strictEqual(hitWall.hits.length, 0);
+
+    // Pistolet : tir dans le vide -> impactKind = 'none' (pas de pénalité)
+    const hitEmpty = resolvePistolShot(seeker, { x: 0, y: -100 }, [seeker], [wall], [decorProp]);
+    assert.strictEqual(hitEmpty.impactKind, 'none');
+    assert.strictEqual(hitEmpty.hits.length, 0);
+
+    // Pied de biche : touche un objet du décor à portée -> 'decor_prop', dans le vide -> 'none'
+    const closeDecor: Rectangle = { x: 28, y: 75, width: 24, height: 24 };
+    const meleeDecor = resolveMeleeHit(seeker, { x: 40, y: 86 }, [seeker], [wall], [closeDecor]);
+    assert.strictEqual(meleeDecor.impactKind, 'decor_prop');
+    const meleeEmpty = resolveMeleeHit(seeker, { x: -40, y: 86 }, [seeker], [wall], [closeDecor]);
+    assert.strictEqual(meleeEmpty.impactKind, 'none');
+
+    // Zap : distingue 'decor_prop' vs 'wall'
+    const zapDecor = resolveZapBeam(seeker, { x: 100, y: 86 }, [seeker], [wall], [decorProp]);
+    assert.strictEqual(zapDecor.impactKind, 'decor_prop');
+    const zapWall = resolveZapBeam(seeker, { x: 200, y: 86 }, [seeker], [wall], []);
+    assert.strictEqual(zapWall.impactKind, 'wall');
+
+    // Grenade : explosion proche d'un décor -> true, dans le vide ou derrière un mur -> false
+    assert.strictEqual(explosionHitsDecorProp({ x: 90, y: 86 }, [wall], [decorProp]), true);
+    assert.strictEqual(explosionHitsDecorProp({ x: 260, y: 86 }, [wall], [decorProp]), false);
   });
 });

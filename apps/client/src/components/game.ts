@@ -255,6 +255,7 @@ export function initGame(): void {
     spectator,
     roundHud,
     updateStatus,
+    onLocalDamage: (damage) => hud.triggerHealthDamageFlash(damage),
     returnToLobby: (onlyIfInGame) => {
       if (!viewLobby) return;
       if (onlyIfInGame && !viewGame.classList.contains('active')) return;

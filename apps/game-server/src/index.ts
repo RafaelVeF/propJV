@@ -36,6 +36,7 @@ import {
     type ZapStatePayload,
     type PlayerDiedPayload,
     type PlayerHitPayload,
+    type RoundStartPayload,
     type SpectatorPlayer,
     type KickPlayerPayload,
     Rectangle,
@@ -79,6 +80,7 @@ import { parseTiledCollisions } from './utils/mapLoader.js';
 import { makeGuestNameUnique, resolvePlayerName, sanitizeGuestName } from './utils/playerIdentity.js';
 import { fetchAuthenticatedPlayerIdentity } from './services/playerIdentityService.js';
 import { GAME_CONFIG } from './config/game.js';
+import { DEFAULT_MAP_CONFIG, getMapConfig } from './config/maps.js';
 import { RoundManager } from './RoundManager.js';
 import {
     HunterArsenal,
@@ -89,6 +91,7 @@ import {
     computeMineLanding,
     shouldMineDetonate,
     resolveExplosion,
+    explosionHitsDecorProp,
     getAttackOrigin
 } from './systems/combat.js';
 import {
@@ -310,6 +313,8 @@ interface ActiveZap {
     endsAt: number;
     damageAcc: number;
     lastHitId: string | null;
+    hitAnyProp: boolean;
+    hitAnyDecorProp: boolean;
 }
 
 interface ActiveMine {
@@ -367,7 +372,12 @@ function sendToPlayer(roomKey: string, playerId: string, message: NetworkMessage
  * Recrée l'état "en jeu" d'un joueur pour une nouvelle manche (ou le retour au salon).
  * Indispensable car un joueur mort a été remplacé par un SpectatorPlayer sans prop.
  */
-function buildRoundPlayer(previous: Player, role: PlayerRole.HUNTER | PlayerRole.PROP, spawn: { x: number; y: number }): Player {
+function buildRoundPlayer(
+    previous: Player,
+    role: PlayerRole.HUNTER | PlayerRole.PROP,
+    spawn: { x: number; y: number },
+    seekerMaxHp: number = GAME_CONFIG.SEEKER_DEFAULT_MAX_HP
+): Player {
     const base = {
         id: previous.id,
         name: previous.name,
@@ -385,8 +395,8 @@ function buildRoundPlayer(previous: Player, role: PlayerRole.HUNTER | PlayerRole
         return {
             ...base,
             role: PlayerRole.HUNTER,
-            health: 100,
-            maxHealth: 100,
+            health: seekerMaxHp,
+            maxHealth: seekerMaxHp,
             ammo: WEAPONS[WeaponType.PISTOL].magazineSize
         };
     }
@@ -519,7 +529,11 @@ function tryStartVotedRound(room: GameRoom) {
         console.warn(`[GameServer][${room.key}] Carte pas encore chargée par tous les joueurs après ${MAP_LOAD_TIMEOUT_MS / 1000} s : lancement quand même`);
     }
     clearMapVote(room);
-    room.roundManager.startRound();
+    const mapCfg = getMapConfig(room.mapId, room.subMapName);
+    room.roundManager.startRound({
+        seekerMaxHp: mapCfg.seekerMaxHp,
+        huntingDuration: mapCfg.searchDuration
+    });
 }
 
 /**
@@ -534,6 +548,11 @@ function closeMapVote(room: GameRoom) {
     const { winner, chosen } = resolveMapVote(room.vote.options, room.vote.votes, secureRandom);
     room.mapId = chosen.mapId ?? CURRENT_MAP;
     room.subMapName = chosen.subMap;
+    const chosenMapCfg = getMapConfig(room.mapId, room.subMapName);
+    room.roundManager.configureRoundSettings({
+        seekerMaxHp: chosenMapCfg.seekerMaxHp,
+        huntingDuration: chosenMapCfg.searchDuration
+    });
     console.log(`[GameServer][${room.key}] Vote de carte : ${winner.label}${winner.id !== chosen.id ? ` -> ${chosen.label}` : ''} (${room.vote.votes.size} vote(s))`);
     broadcastToRoom(room.key, {
         type: MessageType.MAP_VOTE_RESULT,
@@ -558,12 +577,22 @@ function closeMapVote(room: GameRoom) {
  * Un rectangle d'objet qui contient déjà le point de départ du tir est ignoré : l'arme d'un chasseur
  * collé juste sous un objet se trouve au-dessus de son pied, et sinon tous ses tirs s'y arrêteraient.
  */
-function getAttackObstacles(room: GameRoom, hunter: Player): Rectangle[] {
-    if (room.decorColliders.length === 0) return room.movementObstacles;
+/**
+ * Retourne les rectangles des objets/props du décor (hors murs) éligibles à bloquer un tir.
+ * Un rectangle d'objet qui contient déjà le point de départ du tir est ignoré pour ne pas
+ * bloquer le chasseur s'il est collé juste sous un objet.
+ */
+function getAttackDecorProps(room: GameRoom, hunter: Player): Rectangle[] {
+    if (room.decorColliders.length === 0) return [];
     const origin = getAttackOrigin(hunter);
-    const decor = room.decorColliders.filter(r =>
+    return room.decorColliders.filter(r =>
         !(origin.x > r.x && origin.x < r.x + r.width && origin.y > r.y && origin.y < r.y + r.height)
     );
+}
+
+function getAttackObstacles(room: GameRoom, hunter: Player): Rectangle[] {
+    const decor = getAttackDecorProps(room, hunter);
+    if (decor.length === 0) return room.movementObstacles;
     return room.movementObstacles.concat(decor);
 }
 
@@ -571,7 +600,14 @@ function getAttackObstacles(room: GameRoom, hunter: Player): Rectangle[] {
  * Applique des dégâts de façon autoritaire, prévient tout le salon,
  * et gère la mort (passage en spectateur + vérification de fin de manche).
  */
-function applyDamage(room: GameRoom, targetId: string, damage: number, attackerId?: string, weapon?: WeaponType) {
+function applyDamage(
+    room: GameRoom,
+    targetId: string,
+    damage: number,
+    attackerId?: string,
+    weapon?: WeaponType,
+    options?: { isMissPenalty?: boolean }
+) {
     if (room.godPlayers.has(targetId)) return;
     const target = room.players.get(targetId);
     if (!target || !isAlive(target) || damage <= 0) return;
@@ -579,15 +615,24 @@ function applyDamage(room: GameRoom, targetId: string, damage: number, attackerI
     target.health = Math.max(0, target.health - damage);
     target.lastHitTimestamp = Date.now();
     room.playerRegenTimers.delete(targetId);
+    const session = room.roundManager.players.get(targetId);
+    if (session) session.health = target.health;
     const isKilled = target.health <= 0;
 
-    // Télémétrie : enregistrement de l'impact et des dégâts
-    const attacker = attackerId ? room.players.get(attackerId) : undefined;
-    const hitDist = attacker ? Math.round(Math.hypot(attacker.x - target.x, attacker.y - target.y)) : null;
-    const isPropHit = target.role === PlayerRole.PROP && isKilled;
-    room.telemetryTracker.recordHit(attackerId, targetId, damage, isPropHit, hitDist);
+    // Télémétrie : enregistrement de l'impact et des dégâts (hors auto-pénalité de tir manqué)
+    if (!options?.isMissPenalty) {
+        const attacker = attackerId ? room.players.get(attackerId) : undefined;
+        const hitDist = attacker ? Math.round(Math.hypot(attacker.x - target.x, attacker.y - target.y)) : null;
+        const isPropHit = target.role === PlayerRole.PROP && isKilled;
+        room.telemetryTracker.recordHit(attackerId, targetId, damage, isPropHit, hitDist);
+    }
 
-    console.log(`[GameServer][${room.key}] ${target.name} a subi ${damage} dégâts${weapon ? ` (${WEAPONS[weapon].displayName})` : ''} (HP: ${target.health}/${target.maxHealth || 100})`);
+    const causeLabel = options?.isMissPenalty
+        ? 'pénalité de tir manqué'
+        : weapon
+            ? WEAPONS[weapon].displayName
+            : undefined;
+    console.log(`[GameServer][${room.key}] ${target.name} a subi ${damage} dégâts${causeLabel ? ` (${causeLabel})` : ''} (HP: ${target.health}/${target.maxHealth || 100})`);
 
     broadcastToRoom(room.key, {
         type: MessageType.PLAYER_HIT,
@@ -599,7 +644,8 @@ function applyDamage(room: GameRoom, targetId: string, damage: number, attackerI
             weapon,
             health: target.health,
             maxHealth: target.maxHealth,
-            lastHitTimestamp: target.lastHitTimestamp
+            lastHitTimestamp: target.lastHitTimestamp,
+            ...(options?.isMissPenalty ? { isMissPenalty: true } : {})
         } satisfies PlayerHitPayload
     });
 
@@ -613,6 +659,13 @@ function applyDamage(room: GameRoom, targetId: string, damage: number, attackerI
             target.lastHitTimestamp = 0;
         }
     }
+}
+
+/** Applique la pénalité de PV autoritaire lorsqu'un Seeker tire sans toucher de Hider */
+function applySeekerMissPenalty(room: GameRoom, hunterId: string, weapon: WeaponType): void {
+    const hunter = room.players.get(hunterId);
+    if (!hunter || !isAlive(hunter) || hunter.role !== PlayerRole.HUNTER) return;
+    applyDamage(room, hunterId, GAME_CONFIG.MISS_PENALTY, undefined, weapon, { isMissPenalty: true });
 }
 
 /** Passe un joueur mort en mode spectateur jusqu'à la fin de la manche */
@@ -724,14 +777,16 @@ function handleHunterAttack(room: GameRoom, hunterId: string, payload: HunterSho
         });
     } else if (weapon === WeaponType.ZAP) {
         const duration = WEAPONS[WeaponType.ZAP].durationMs ?? 3000;
-        const beam = resolveZapBeam(hunter, aim, players, getAttackObstacles(room, hunter));
+        const beam = resolveZapBeam(hunter, aim, players, room.movementObstacles, getAttackDecorProps(room, hunter));
         room.activeZaps.set(hunterId, {
             hunterId,
             aimX: aim.x,
             aimY: aim.y,
             endsAt: now + duration,
             damageAcc: 0,
-            lastHitId: beam.hitPlayerId
+            lastHitId: beam.hitPlayerId,
+            hitAnyProp: Boolean(beam.hitPlayerId),
+            hitAnyDecorProp: beam.impactKind === 'decor_prop'
         });
 
         broadcastToRoom(room.key, {
@@ -757,9 +812,10 @@ function handleHunterAttack(room: GameRoom, hunterId: string, payload: HunterSho
             } satisfies ZapStatePayload
         });
     } else {
+        const decorProps = getAttackDecorProps(room, hunter);
         const result = weapon === WeaponType.PISTOL
-            ? resolvePistolShot(hunter, aim, players, getAttackObstacles(room, hunter))
-            : resolveMeleeHit(hunter, aim, players, getAttackObstacles(room, hunter));
+            ? resolvePistolShot(hunter, aim, players, room.movementObstacles, decorProps)
+            : resolveMeleeHit(hunter, aim, players, room.movementObstacles, decorProps);
 
         broadcastToRoom(room.key, {
             type: MessageType.HUNTER_SHOOT,
@@ -771,7 +827,12 @@ function handleHunterAttack(room: GameRoom, hunterId: string, payload: HunterSho
             } satisfies ShotFiredPayload
         });
 
-        result.hits.forEach(hit => applyDamage(room, hit.playerId, hit.damage, hunterId, weapon));
+        if (result.hits.length > 0) {
+            result.hits.forEach(hit => applyDamage(room, hit.playerId, hit.damage, hunterId, weapon));
+        } else if (result.impactKind === 'decor_prop') {
+            // Pénalité uniquement lorsqu'un objet/prop du décor (non joueur) est touché (jamais sur mur/sol/vide)
+            applySeekerMissPenalty(room, hunterId, weapon);
+        }
     }
 
     sendWeaponState(room, hunterId, now);
@@ -791,12 +852,22 @@ function updateZaps(room: GameRoom, now: number, deltaTime: number) {
     room.activeZaps.forEach((zap, hunterId) => {
         const hunter = room.players.get(hunterId);
         if (!hunter || !isAlive(hunter) || hunter.role !== PlayerRole.HUNTER || now >= zap.endsAt) {
+            const hitOnlyDecorProp = Boolean(
+                hunter && isAlive(hunter) && hunter.role === PlayerRole.HUNTER &&
+                now >= zap.endsAt && !zap.hitAnyProp && zap.hitAnyDecorProp
+            );
             stopHunterZap(room, hunterId);
+            if (hitOnlyDecorProp) {
+                applySeekerMissPenalty(room, hunterId, WeaponType.ZAP);
+            }
             sendWeaponState(room, hunterId, now);
             return;
         }
 
-        const beam = resolveZapBeam(hunter, { x: zap.aimX, y: zap.aimY }, room.players.values(), getAttackObstacles(room, hunter));
+        const beam = resolveZapBeam(hunter, { x: zap.aimX, y: zap.aimY }, room.players.values(), room.movementObstacles, getAttackDecorProps(room, hunter));
+        if (beam.impactKind === 'decor_prop') {
+            zap.hitAnyDecorProp = true;
+        }
         broadcastToRoom(room.key, {
             type: MessageType.ZAP_STATE,
             payload: {
@@ -811,6 +882,7 @@ function updateZaps(room: GameRoom, now: number, deltaTime: number) {
         });
 
         if (beam.hitPlayerId) {
+            zap.hitAnyProp = true;
             if (zap.lastHitId !== beam.hitPlayerId) {
                 zap.damageAcc = 0;
                 zap.lastHitId = beam.hitPlayerId;
@@ -894,7 +966,11 @@ function updateGrenades(room: GameRoom, now: number) {
                 hitPlayerIds: hits.map(h => h.playerId)
             } satisfies GrenadeExplodedPayload
         });
-        hits.forEach(hit => applyDamage(room, hit.playerId, hit.damage, grenade.hunterId, WeaponType.GRENADE));
+        if (hits.length > 0) {
+            hits.forEach(hit => applyDamage(room, hit.playerId, hit.damage, grenade.hunterId, WeaponType.GRENADE));
+        } else if (explosionHitsDecorProp(grenade, room.movementObstacles, room.decorColliders, WeaponType.GRENADE)) {
+            applySeekerMissPenalty(room, grenade.hunterId, WeaponType.GRENADE);
+        }
     }
 }
 
@@ -1017,6 +1093,12 @@ function createRoom(isFreeplay: boolean = false): GameRoom {
             console.log(`[GameServer][${roomKey}] Démarrage de la manche #${roundManager.getRoundNumber()} !`);
             closeMapVote(room); // Sécurité (ex : /timeadd pendant le vote)
             clearMapVote(room);
+            // Applique l'équilibrage dynamique (PV Seeker + durée de recherche) de la carte active
+            const mapCfg = getMapConfig(room.mapId, room.subMapName);
+            roundManager.configureRoundSettings({
+                seekerMaxHp: mapCfg.seekerMaxHp,
+                huntingDuration: mapCfg.searchDuration
+            });
             // Nouvelle disposition des objets à chaque manche (envoyée avant ROUND_START)
             rollDecor(room);
             roomArsenals.clear();
@@ -1027,10 +1109,15 @@ function createRoom(isFreeplay: boolean = false): GameRoom {
                 const previous = roomPlayers.get(assignedPlayerId);
                 if (previous && (role === PlayerRole.HUNTER || role === PlayerRole.PROP)) {
                     // On reconstruit le joueur : il a pu mourir (spectateur) à la manche précédente
-                    const p = buildRoundPlayer(previous, role, getSpawnPoint(room, role));
+                    const p = buildRoundPlayer(previous, role, getSpawnPoint(room, role), mapCfg.seekerMaxHp);
                     roomPlayers.set(assignedPlayerId, p);
                     roomInputs.set(assignedPlayerId, { vx: 0, vy: 0 });
                     roomRegenTimers.delete(assignedPlayerId);
+                    const session = roundManager.players.get(assignedPlayerId);
+                    if (session && role === PlayerRole.HUNTER) {
+                        session.health = mapCfg.seekerMaxHp;
+                        session.maxHealth = mapCfg.seekerMaxHp;
+                    }
                     if (role === PlayerRole.HUNTER) {
                         roomArsenals.set(assignedPlayerId, new HunterArsenal());
                     }
@@ -1042,7 +1129,7 @@ function createRoom(isFreeplay: boolean = false): GameRoom {
                         initialProp: role === PlayerRole.PROP && 'currentProp' in p ? p.currentProp?.internalName ?? null : null,
                         seekerClass: role === PlayerRole.HUNTER ? 'seeker_recruit' : null,
                     });
-                    console.log(`  - ${p.name} (userId=${clientUserIds.get(assignedPlayerId) ?? 'guest'}) : ${role} (Spawn: ${p.x}, ${p.y})`);
+                    console.log(`  - ${p.name} (userId=${clientUserIds.get(assignedPlayerId) ?? 'guest'}) : ${role} (HP: ${p.health}/${p.maxHealth}, Spawn: ${p.x}, ${p.y})`);
                 }
 
                 clients.forEach((clientPlayerId, clientWs) => {
@@ -1057,9 +1144,11 @@ function createRoom(isFreeplay: boolean = false): GameRoom {
                                 roundNumber: roundManager.getRoundNumber(),
                                 role: role,
                                 hidingDuration: roundManager.config.hidingDuration,
-                                roundDuration: roundManager.config.huntingDuration + roundManager.config.hidingDuration,
+                                searchDuration: mapCfg.searchDuration,
+                                roundDuration: mapCfg.searchDuration + roundManager.config.hidingDuration,
+                                seekerMaxHp: mapCfg.seekerMaxHp,
                                 mapId: room.mapId
-                            }
+                            } satisfies RoundStartPayload
                         } satisfies NetworkMessage));
                     }
                 });
@@ -1133,7 +1222,8 @@ function createRoom(isFreeplay: boolean = false): GameRoom {
         minPlayers: 2,
         countdownDuration: MAP_VOTE_DURATION_SECONDS + 1,
         hidingDuration: 30,
-        huntingDuration: 210,
+        huntingDuration: DEFAULT_MAP_CONFIG.searchDuration,
+        seekerMaxHp: DEFAULT_MAP_CONFIG.seekerMaxHp,
         roundEndDuration: 10
     });
 
@@ -1190,7 +1280,6 @@ function leaveCurrentRoom(ws: WebSocket, playerId: string): void {
         room.telemetryTracker.reset();
     }
 
-    room.roundManager.removePlayer(playerId);
     room.players.delete(playerId);
     room.playerInputs.delete(playerId);
     room.playerRegenTimers.delete(playerId);
@@ -1199,6 +1288,7 @@ function leaveCurrentRoom(ws: WebSocket, playerId: string): void {
     stopHunterZap(room, playerId);
     removeHunterMines(room, playerId);
     room.arsenals.delete(playerId);
+    room.roundManager.removePlayer(playerId);
     if (room.vote?.votes.delete(playerId)) broadcastMapVote(room);
     if (room.vote) tryStartVotedRound(room);
 
@@ -1242,7 +1332,8 @@ function swapPlayerRole(room: GameRoom, targetId: string): PlayerRole.HUNTER | P
     if (!current) return null;
 
     const newRole = current.role === PlayerRole.HUNTER ? PlayerRole.PROP : PlayerRole.HUNTER;
-    const updated = buildRoundPlayer(current, newRole, { x: current.x, y: current.y });
+    const mapCfg = getMapConfig(room.mapId, room.subMapName);
+    const updated = buildRoundPlayer(current, newRole, { x: current.x, y: current.y }, mapCfg.seekerMaxHp);
     room.players.set(targetId, updated);
 
     const session = room.roundManager.players.get(targetId);
@@ -1968,9 +2059,9 @@ const gameLoop = new GameLoop((deltaTime: number) => {
                 }
             }
 
-            // Régénération passive autoritaire
+            // Régénération passive autoritaire (uniquement pour les Props : les Seekers gardent leurs pénalités de tir)
             const maxHealth = player.maxHealth || 100;
-            if (player.health < maxHealth && player.health > 0) {
+            if (player.role === PlayerRole.PROP && player.health < maxHealth && player.health > 0) {
                 const lastHit = player.lastHitTimestamp || 0;
                 if (now - lastHit >= GAMEPLAY_CONFIG.regeneration_cooldown) {
                     const lastRegen = room.playerRegenTimers.get(id) || 0;

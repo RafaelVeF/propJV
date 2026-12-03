@@ -12,11 +12,14 @@ export function renderGameView(): string {
           </svg>
         </button>
 
-        <div class="hud-panel hud-health-card">
+        <div id="hud-health-card" class="hud-panel hud-health-card">
           <div class="hud-health-info">
             <div class="hud-health-header">
               <span id="game-role-badge" class="hud-role-label">PROP</span>
-              <span id="hud-hp-text" class="hud-hp-text">100 / 100 PV</span>
+              <span class="hud-hp-readout">
+                <span id="hud-hp-delta" class="hud-hp-delta" aria-hidden="true"></span>
+                <span id="hud-hp-text" class="hud-hp-text">100 / 100 PV</span>
+              </span>
             </div>
             <div class="hud-hp-track">
               <div id="hud-hp-fill" class="hud-hp-fill"></div>

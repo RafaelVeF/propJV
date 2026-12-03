@@ -2,6 +2,7 @@ import test, { describe, it } from 'node:test';
 import assert from 'node:assert';
 import { GamePhase, PlayerRole } from '@prop-hunt/shared';
 import { RoundManager } from '../src/RoundManager.js';
+import { DEFAULT_MAP_CONFIG, getMapConfig, MAP_SIZE_PRESETS } from '../src/config/maps.js';
 
 describe('RoundManager - Gestion du Salon et Cycle de Manche Autoritaire', () => {
 
@@ -211,6 +212,152 @@ describe('RoundManager - Gestion du Salon et Cycle de Manche Autoritaire', () =>
     assert.strictEqual(rm.getPhase(), GamePhase.LOBBY, 'Doit être revenu au LOBBY');
     assert.strictEqual(rm.players.get('p1')?.isReady, false, 'Les statuts Prêt sont réinitialisés');
     assert.strictEqual(rm.players.get('p2')?.isReady, false);
+  });
+
+  it('8. Victoire par forfait des Props quand le dernier Chasseur quitte (y compris en 1v1)', () => {
+    let roundResult: any = null;
+    const rm = new RoundManager({
+      onRoundEnded: (res) => { roundResult = res; }
+    }, {
+      autoStartTimer: false,
+      hidingDuration: 1,
+      huntingDuration: 120,
+      roundEndDuration: 2
+    });
+
+    rm.addPlayer('hunter1', 'Seeker');
+    rm.addPlayer('prop1', 'Hider');
+
+    rm.startRound();
+    rm.players.get('hunter1')!.role = PlayerRole.HUNTER;
+    rm.players.get('prop1')!.role = PlayerRole.PROP;
+
+    rm.tick();
+    assert.strictEqual(rm.getPhase(), GamePhase.HUNTING);
+
+    // Le seul Chasseur se déconnecte -> victoire immédiate par forfait pour le Prop restant
+    rm.removePlayer('hunter1');
+
+    assert.strictEqual(rm.getPhase(), GamePhase.ROUND_END);
+    assert.ok(roundResult, 'onRoundEnded doit être déclenché');
+    assert.strictEqual(roundResult.winner, PlayerRole.PROP);
+    assert.strictEqual(roundResult.reason, 'ALL_HUNTERS_LEFT');
+    assert.strictEqual(rm.players.get('prop1')!.score, 250);
+
+    // Après l'écran de fin de manche (2s), retour automatique au salon
+    rm.tick();
+    rm.tick();
+    assert.strictEqual(rm.getPhase(), GamePhase.LOBBY);
+    assert.strictEqual(rm.getTimeRemaining(), 0);
+  });
+
+  it('9. Victoire par forfait des Chasseurs quand le dernier Prop quitte (y compris en 1v1)', () => {
+    let roundResult: any = null;
+    const rm = new RoundManager({
+      onRoundEnded: (res) => { roundResult = res; }
+    }, {
+      autoStartTimer: false,
+      hidingDuration: 5,
+      huntingDuration: 120,
+      roundEndDuration: 2
+    });
+
+    rm.addPlayer('hunter1', 'Seeker');
+    rm.addPlayer('prop1', 'Hider');
+
+    rm.startRound();
+    rm.players.get('hunter1')!.role = PlayerRole.HUNTER;
+    rm.players.get('prop1')!.role = PlayerRole.PROP;
+
+    // Même en phase HIDING, si le seul Prop quitte -> victoire immédiate des Chasseurs par forfait
+    rm.removePlayer('prop1');
+
+    assert.strictEqual(rm.getPhase(), GamePhase.ROUND_END);
+    assert.ok(roundResult, 'onRoundEnded doit être déclenché');
+    assert.strictEqual(roundResult.winner, PlayerRole.HUNTER);
+    assert.strictEqual(roundResult.reason, 'ALL_PROPS_LEFT');
+    assert.strictEqual(rm.players.get('hunter1')!.score, 250);
+
+    // Si le dernier joueur quitte pendant ROUND_END -> retour propre au LOBBY
+    rm.removePlayer('hunter1');
+    assert.strictEqual(rm.getPhase(), GamePhase.LOBBY);
+    assert.strictEqual(rm.getTimeRemaining(), 0);
+  });
+
+  it('10. Élimination de tous les Seekers (PV à 0) -> victoire immédiate des Hiders (ALL_HUNTERS_ELIMINATED)', () => {
+    let roundResult: any = null;
+    const rm = new RoundManager({
+      onRoundEnded: (res) => { roundResult = res; }
+    }, {
+      autoStartTimer: false,
+      hidingDuration: 1,
+      huntingDuration: 120,
+      roundEndDuration: 2,
+      seekerMaxHp: 100
+    });
+
+    rm.addPlayer('h1', 'Seeker1');
+    rm.addPlayer('h2', 'Seeker2');
+    rm.addPlayer('p1', 'Hider1');
+
+    rm.startRound();
+    rm.players.get('h1')!.role = PlayerRole.HUNTER;
+    rm.players.get('h2')!.role = PlayerRole.HUNTER;
+    rm.players.get('p1')!.role = PlayerRole.PROP;
+    rm.players.get('h1')!.health = 100;
+    rm.players.get('h2')!.health = 100;
+
+    rm.tick();
+    assert.strictEqual(rm.getPhase(), GamePhase.HUNTING);
+
+    // Le 1er Seeker meurt (PV à 0) : il reste un 2e Seeker vivant -> la manche continue
+    rm.handlePlayerDeath('h1');
+    assert.strictEqual(rm.getPhase(), GamePhase.HUNTING);
+    assert.strictEqual(rm.canPlayerShoot('h1'), false, 'Un Seeker mort ne peut plus tirer');
+    assert.strictEqual(rm.canPlayerMove('h1'), false, 'Un Seeker mort ne peut plus bouger');
+    assert.strictEqual(roundResult, null);
+
+    // Le dernier Seeker vivant meurt -> victoire immédiate des Props !
+    rm.handlePlayerDeath('h2');
+    assert.strictEqual(rm.getPhase(), GamePhase.ROUND_END);
+    assert.ok(roundResult);
+    assert.strictEqual(roundResult.winner, PlayerRole.PROP);
+    assert.strictEqual(roundResult.reason, 'ALL_HUNTERS_ELIMINATED');
+    assert.strictEqual(rm.players.get('p1')!.score, 250);
+  });
+
+  it('11. Configuration dynamique par taille de carte (MAP_CONFIG -> seekerMaxHp et searchDuration)', () => {
+    assert.deepStrictEqual(getMapConfig('map_01_16p'), MAP_SIZE_PRESETS.small);
+    assert.deepStrictEqual(getMapConfig('map_01_32p', 'Salle Examen'), MAP_SIZE_PRESETS.small);
+    assert.deepStrictEqual(getMapConfig('map_01_32p', 'Salle de TP'), MAP_SIZE_PRESETS.medium);
+    assert.deepStrictEqual(getMapConfig('map_01_32p', null), MAP_SIZE_PRESETS.large);
+    assert.deepStrictEqual(getMapConfig('unknown_map_id'), DEFAULT_MAP_CONFIG);
+
+    const rm = new RoundManager({}, { autoStartTimer: false, hidingDuration: 1 });
+    rm.addPlayer('p1', 'Alice');
+    rm.addPlayer('p2', 'Bob');
+
+    // Manche sur grande carte (200 PV Seeker, 360s recherche)
+    const largeCfg = getMapConfig('map_01_32p', null);
+    rm.startRound({ seekerMaxHp: largeCfg.seekerMaxHp, huntingDuration: largeCfg.searchDuration });
+    const hunter = Array.from(rm.players.values()).find(p => p.role === PlayerRole.HUNTER)!;
+    assert.strictEqual(hunter.health, 200);
+    assert.strictEqual(hunter.maxHealth, 200);
+
+    rm.tick(); // fin HIDING -> début HUNTING
+    assert.strictEqual(rm.getPhase(), GamePhase.HUNTING);
+    assert.strictEqual(rm.getTimeRemaining(), 360);
+
+    // Manche suivante sur petite sous-carte (120 PV Seeker, 180s recherche)
+    const smallCfg = getMapConfig('map_01_32p', 'Salle Examen');
+    rm.startRound({ seekerMaxHp: smallCfg.seekerMaxHp, huntingDuration: smallCfg.searchDuration });
+    const nextHunter = Array.from(rm.players.values()).find(p => p.role === PlayerRole.HUNTER)!;
+    assert.strictEqual(nextHunter.health, 120);
+    assert.strictEqual(nextHunter.maxHealth, 120);
+
+    rm.tick();
+    assert.strictEqual(rm.getPhase(), GamePhase.HUNTING);
+    assert.strictEqual(rm.getTimeRemaining(), 180);
   });
 
 });

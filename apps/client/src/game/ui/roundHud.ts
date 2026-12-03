@@ -22,21 +22,20 @@ export class RoundHud {
   private readonly roundEndScores = document.getElementById('round-end-scores');
   private readonly roundEndCountdown = document.getElementById('round-end-countdown');
 
+  private hidingDuration = 30;
+  private searchDuration = 180;
+
   public showRoundStart(payload: RoundStartPayload): void {
     this.hideRoundEnd();
+    this.hidingDuration = payload.hidingDuration;
+    this.searchDuration = payload.searchDuration ?? Math.max(0, payload.roundDuration - payload.hidingDuration);
 
     if (this.roleBadge) {
       this.roleBadge.textContent = payload.role === PlayerRole.HUNTER ? 'CHASSEUR' : 'PROP';
     }
 
-    if (this.hunterBlindfold && this.hunterCountdown) {
-      if (payload.role === PlayerRole.HUNTER) {
-        this.hunterBlindfold.style.display = 'flex';
-        this.hunterCountdown.textContent = payload.hidingDuration.toString();
-      } else {
-        this.hunterBlindfold.style.display = 'none';
-      }
-    }
+    // Calibre immédiatement le chronomètre et l'écran d'aveuglement avec les durées de la carte
+    this.showTimer(GamePhase.HIDING, this.hidingDuration, payload.role);
   }
 
   /** Synchronise l'écran d'aveuglement lors d'un changement de rôle en cours de phase HIDING (/swap) */
@@ -60,13 +59,17 @@ export class RoundHud {
           this.phaseBadge.style.color = '#fbbf24';
           break;
         case GamePhase.HIDING:
-          this.phaseBadge.textContent = 'CACHE-CACHE (30s)';
+          this.phaseBadge.textContent = `CACHE-CACHE (${this.hidingDuration}s)`;
           this.phaseBadge.style.color = '#38bdf8';
           break;
-        case GamePhase.HUNTING:
-          this.phaseBadge.textContent = 'CHASSE EN COURS';
+        case GamePhase.HUNTING: {
+          const searchMin = Math.floor(this.searchDuration / 60);
+          const searchSec = this.searchDuration % 60;
+          const totalLabel = searchSec > 0 ? `${searchMin}m${searchSec.toString().padStart(2, '0')}` : `${searchMin}min`;
+          this.phaseBadge.textContent = `CHASSE (${totalLabel})`;
           this.phaseBadge.style.color = '#f87171';
           break;
+        }
         case GamePhase.ROUND_END:
           this.phaseBadge.textContent = 'MANCHE TERMINÉE';
           this.phaseBadge.style.color = '#c084fc';
@@ -100,9 +103,14 @@ export class RoundHud {
     roundEndWinner.textContent = isHunterWin ? 'VICTOIRE DES CHASSEURS !' : 'VICTOIRE DES PROPS !';
     roundEndWinner.style.color = isHunterWin ? '#f87171' : '#38bdf8';
 
-    roundEndReason.textContent = payload.reason === 'ALL_PROPS_ELIMINATED'
-      ? 'Tous les Props ont été débusqués et éliminés !'
-      : 'Temps écoulé ! Les Props survivants remportent la manche !';
+    const reasonMessages: Record<RoundEndPayload['reason'], string> = {
+      ALL_PROPS_ELIMINATED: 'Tous les Props ont été débusqués et éliminés !',
+      ALL_HUNTERS_ELIMINATED: 'Tous les Chasseurs ont été éliminés ! Les Props remportent la manche !',
+      TIME_EXPIRED: 'Temps écoulé ! Les Props survivants remportent la manche !',
+      ALL_HUNTERS_LEFT: 'Victoire par forfait : tous les Chasseurs ont quitté la partie !',
+      ALL_PROPS_LEFT: 'Victoire par forfait : tous les Props ont quitté la partie !'
+    };
+    roundEndReason.textContent = reasonMessages[payload.reason];
 
     roundEndScores.innerHTML = `
       <h4 style="margin: 0 0 10px 0; color: #94a3b8; font-size: 0.9rem; text-transform: uppercase;">Scores de la manche</h4>

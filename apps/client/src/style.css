@@ -3635,6 +3635,46 @@ body {
   padding: 8px 14px;
   border-radius: 10px;
   min-width: 210px;
+  transition: border-color 0.16s ease, box-shadow 0.16s ease, background 0.16s ease;
+}
+
+.hud-health-card.is-hunter {
+  border-color: rgba(248, 113, 113, 0.35);
+}
+
+.hud-health-card.is-damaged {
+  border-color: rgba(239, 68, 68, 0.92);
+  background: rgba(127, 29, 29, 0.52);
+  box-shadow: 0 0 18px rgba(239, 68, 68, 0.5);
+  animation: hudHealthShake 0.28s ease;
+}
+
+@keyframes hudHealthShake {
+  0%, 100% { transform: translateX(0); }
+  25% { transform: translateX(-4px); }
+  55% { transform: translateX(4px); }
+  80% { transform: translateX(-2px); }
+}
+
+.hud-hp-readout {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.hud-hp-delta {
+  font-size: 0.75rem;
+  font-weight: 800;
+  color: #fca5a5;
+  opacity: 0;
+  transform: translateY(-2px);
+  transition: opacity 0.2s ease, transform 0.2s ease;
+  pointer-events: none;
+}
+
+.hud-hp-delta.is-visible {
+  opacity: 1;
+  transform: translateY(0);
 }
 
 .hud-health-info {

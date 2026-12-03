@@ -99,19 +99,23 @@ function hurtboxOf(p: Player): Rectangle {
     return getPlayerHurtbox(p.x, p.y, prop, variantIndex);
 }
 
+export type AttackImpactKind = 'hider' | 'decor_prop' | 'wall' | 'none';
+
 export interface AttackResult {
     origin: Point;
     impact: Point;
     hits: { playerId: string; damage: number }[];
+    impactKind: AttackImpactKind;
 }
 
 function resolveRayHit(
     attacker: Player,
     aim: Point,
     players: Iterable<Player>,
-    obstacles: Rectangle[],
+    walls: Rectangle[],
     range: number,
-    damage: number
+    damage: number,
+    decorProps: Rectangle[] = []
 ): AttackResult {
     const origin = getAttackOrigin(attacker);
     const dx = aim.x - origin.x;
@@ -124,71 +128,136 @@ function resolveRayHit(
         y: origin.y + dirY * range
     };
 
-    const wallT = firstWallHit(origin, end, obstacles);
-    let bestT = wallT ?? 1;
-    let hitId: string | null = null;
+    const wallT = firstWallHit(origin, end, walls);
+    const decorT = decorProps.length > 0 ? firstWallHit(origin, end, decorProps) : null;
 
+    let bestT = 1;
+    let impactKind: AttackImpactKind = 'none';
+    if (wallT !== null) {
+        bestT = wallT;
+        impactKind = 'wall';
+    }
+    if (decorT !== null && decorT < bestT) {
+        bestT = decorT;
+        impactKind = 'decor_prop';
+    }
+
+    let hitId: string | null = null;
     for (const target of getDamageableTargets(players, attacker.id)) {
         const t = segmentRectIntersection(origin, end, hurtboxOf(target));
         if (t !== null && t < bestT) {
             bestT = t;
             hitId = target.id;
+            impactKind = 'hider';
         }
     }
 
     return {
         origin,
         impact: { x: origin.x + (end.x - origin.x) * bestT, y: origin.y + (end.y - origin.y) * bestT },
-        hits: hitId ? [{ playerId: hitId, damage }] : []
+        hits: hitId ? [{ playerId: hitId, damage }] : [],
+        impactKind
     };
 }
 
 /**
  * PISTOLET : tir instantané en ligne droite (hitscan).
- * Touche le premier prop sur la trajectoire, sauf si un mur est plus proche.
+ * Touche le premier Hider sur la trajectoire, sauf si un mur ou un objet du décor est plus proche.
+ * Distingue `hider`, `decor_prop`, `wall` et `none` pour n'appliquer la pénalité que sur un faux prop.
  */
-export function resolvePistolShot(attacker: Player, aim: Point, players: Iterable<Player>, obstacles: Rectangle[]): AttackResult {
+export function resolvePistolShot(
+    attacker: Player,
+    aim: Point,
+    players: Iterable<Player>,
+    walls: Rectangle[],
+    decorProps: Rectangle[] = []
+): AttackResult {
     const weapon = WEAPONS[WeaponType.PISTOL];
-    return resolveRayHit(attacker, aim, players, obstacles, weapon.range, weapon.damage);
+    return resolveRayHit(attacker, aim, players, walls, weapon.range, weapon.damage, decorProps);
 }
 
 /**
  * ZAP : rayon laser continu dans la direction visée, bloqué par les murs et les props.
  */
-export function resolveZapBeam(attacker: Player, aim: Point, players: Iterable<Player>, obstacles: Rectangle[]): { origin: Point; impact: Point; hitPlayerId: string | null } {
-    const result = resolveRayHit(attacker, aim, players, obstacles, WEAPONS[WeaponType.ZAP].range, 0);
+export function resolveZapBeam(
+    attacker: Player,
+    aim: Point,
+    players: Iterable<Player>,
+    walls: Rectangle[],
+    decorProps: Rectangle[] = []
+): { origin: Point; impact: Point; hitPlayerId: string | null; impactKind: AttackImpactKind } {
+    const result = resolveRayHit(attacker, aim, players, walls, WEAPONS[WeaponType.ZAP].range, 0, decorProps);
     return {
         origin: result.origin,
         impact: result.impact,
-        hitPlayerId: result.hits[0]?.playerId ?? null
+        hitPlayerId: result.hits[0]?.playerId ?? null,
+        impactKind: result.impactKind
     };
+}
+
+function isRectInMeleeArc(
+    origin: Point,
+    aimAngle: number,
+    halfArc: number,
+    range: number,
+    rect: Rectangle,
+    blockingObstacles: Rectangle[]
+): { dist: number; point: Point } | null {
+    const point = closestPointOnRect(origin, rect);
+    const dist = Math.hypot(point.x - origin.x, point.y - origin.y);
+    if (dist > range) return null;
+
+    if (dist > 4) {
+        const angle = Math.atan2(point.y - origin.y, point.x - origin.x);
+        let diff = Math.abs(angle - aimAngle);
+        if (diff > Math.PI) diff = 2 * Math.PI - diff;
+        if (diff > halfArc) return null;
+    }
+    if (!hasLineOfSight(origin, point, blockingObstacles)) return null;
+    return { dist, point };
 }
 
 /**
  * PIED DE BICHE : coup au corps à corps dans un arc devant le chasseur.
- * Frappe le prop le plus proche dans l'arc et à portée, si aucun mur ne s'interpose.
+ * Frappe le Hider le plus proche dans l'arc et à portée, sinon détecte si un objet du décor est touché.
  */
-export function resolveMeleeHit(attacker: Player, aim: Point, players: Iterable<Player>, obstacles: Rectangle[]): AttackResult {
+export function resolveMeleeHit(
+    attacker: Player,
+    aim: Point,
+    players: Iterable<Player>,
+    walls: Rectangle[],
+    decorProps: Rectangle[] = []
+): AttackResult {
     const weapon = WEAPONS[WeaponType.CROWBAR];
     const origin = getAttackOrigin(attacker);
     const aimAngle = Math.atan2(aim.y - origin.y, aim.x - origin.x);
     const halfArc = ((weapon.arcDegrees ?? 90) * Math.PI) / 360;
+    const allObstacles = decorProps.length > 0 ? walls.concat(decorProps) : walls;
 
     let best: { id: string; dist: number; point: Point } | null = null;
     for (const target of getDamageableTargets(players, attacker.id)) {
-        const point = closestPointOnRect(origin, hurtboxOf(target));
-        const dist = Math.hypot(point.x - origin.x, point.y - origin.y);
-        if (dist > weapon.range) continue;
-
-        // Si on est collé au prop (distance quasi nulle), l'angle n'a plus de sens : on le touche
-        if (dist > 4) {
-            const angle = Math.atan2(point.y - origin.y, point.x - origin.x);
-            let diff = Math.abs(angle - aimAngle);
-            if (diff > Math.PI) diff = 2 * Math.PI - diff;
-            if (diff > halfArc) continue;
+        const hit = isRectInMeleeArc(origin, aimAngle, halfArc, weapon.range, hurtboxOf(target), allObstacles);
+        if (hit && (!best || hit.dist < best.dist)) {
+            best = { id: target.id, dist: hit.dist, point: hit.point };
         }
-        if (!hasLineOfSight(origin, point, obstacles)) continue;
-        if (!best || dist < best.dist) best = { id: target.id, dist, point };
+    }
+
+    if (best) {
+        return {
+            origin,
+            impact: best.point,
+            hits: [{ playerId: best.id, damage: weapon.damage }],
+            impactKind: 'hider'
+        };
+    }
+
+    // Aucun Hider touché : vérifie si le coup atteint un objet/prop du décor (sans mur devant)
+    let bestDecor: { dist: number; point: Point } | null = null;
+    for (const decorRect of decorProps) {
+        const hit = isRectInMeleeArc(origin, aimAngle, halfArc, weapon.range, decorRect, walls);
+        if (hit && (!bestDecor || hit.dist < bestDecor.dist)) {
+            bestDecor = hit;
+        }
     }
 
     const swingPoint = {
@@ -197,8 +266,9 @@ export function resolveMeleeHit(attacker: Player, aim: Point, players: Iterable<
     };
     return {
         origin,
-        impact: best ? best.point : swingPoint,
-        hits: best ? [{ playerId: best.id, damage: weapon.damage }] : []
+        impact: bestDecor ? bestDecor.point : swingPoint,
+        hits: [],
+        impactKind: bestDecor ? 'decor_prop' : 'none'
     };
 }
 
@@ -280,6 +350,26 @@ export function resolveExplosion(
         hits.push({ playerId: target.id, damage: Math.round(weapon.damage * falloff) });
     }
     return hits;
+}
+
+/**
+ * Vérifie si une explosion (grenade) atteint au moins un objet/prop du décor (sans mur entre les deux).
+ */
+export function explosionHitsDecorProp(
+    center: Point,
+    walls: Rectangle[],
+    decorProps: Rectangle[],
+    weaponType: WeaponType.GRENADE | WeaponType.MINE = WeaponType.GRENADE
+): boolean {
+    const radius = WEAPONS[weaponType].blastRadius ?? 80;
+    for (const rect of decorProps) {
+        const point = closestPointOnRect(center, rect);
+        const dist = Math.hypot(point.x - center.x, point.y - center.y);
+        if (dist <= radius && hasLineOfSight(center, point, walls)) {
+            return true;
+        }
+    }
+    return false;
 }
 
 // =========================================================================
