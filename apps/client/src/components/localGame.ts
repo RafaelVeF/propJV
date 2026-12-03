@@ -2,7 +2,6 @@ import { switchView } from './viewManager';
 import { networkManager } from '../network/networkManager';
 import { getCurrentUser, onAuthChange } from '../services/authService';
 import {
-  getMapDisplayName,
   MessageType,
   type LobbyStatePayload,
   type PublicRoomInfo,
@@ -116,7 +115,6 @@ export function renderLocalGame(): string {
             <!-- En-tête de colonnes de la table plate -->
             <div class="local-servers-cols-head" aria-hidden="true">
               <span>HÔTE &amp; CODE</span>
-              <span>CARTE</span>
               <span>STATUT</span>
               <span class="align-right">JOUEURS</span>
               <span class="align-right">ACTION</span>
@@ -218,7 +216,6 @@ export function initLocalGame(): void {
         const isFull = room.playersCount >= room.maxPlayers;
         const isPrivate = room.visibility === 'PRIVATE';
         const isJoinable = room.status === 'WAITING' && !isFull;
-        const mapLabel = getMapDisplayName(room.map, 'fr');
         const statusLabel = isFull
           ? 'COMPLET'
           : room.status === 'IN_GAME'
@@ -261,7 +258,6 @@ export function initLocalGame(): void {
               <span class="local-srv-host">${isPrivate ? 'Code requis' : safeKey}</span>
               <span class="local-status-tag local-srv-visibility ${isPrivate ? 'status-ingame' : 'status-waiting'}">${visibilityLabel}</span>
             </div>
-            <div class="local-srv-map">${escapeHtml(mapLabel)}</div>
             <div class="local-srv-status">
               <span class="local-status-tag ${statusClass}">${statusLabel}</span>
             </div>
