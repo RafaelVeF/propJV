@@ -58,9 +58,10 @@ export class WeaponController {
   public resetView(): void {
     WEAPON_ORDER.forEach(type => {
       const def = WEAPONS[type];
+      const isMine = type === WeaponType.MINE;
       this.weaponView.set(type, {
-        ammo: def.magazineSize,
-        magazineSize: def.magazineSize,
+        ammo: isMine ? (def.maxDeployed ?? 5) : def.magazineSize,
+        magazineSize: isMine ? (def.maxDeployed ?? 5) : def.magazineSize,
         deployedCount: def.maxDeployed !== undefined ? 0 : undefined,
         maxDeployed: def.maxDeployed,
         activeEndsAt: 0,
@@ -114,7 +115,7 @@ export class WeaponController {
     if (now < view.activeEndsAt) return false;
     if (now < view.cooldownEndsAt) return false;
     if (type === WeaponType.PISTOL && (now < view.reloadEndsAt || (view.ammo ?? 0) <= 0)) return false;
-    if (type === WeaponType.MINE && (view.deployedCount ?? 0) >= (view.maxDeployed ?? 5)) return false;
+    if (type === WeaponType.MINE && ((view.deployedCount ?? 0) >= (view.maxDeployed ?? 5) || (view.ammo ?? 0) <= 0)) return false;
     return true;
   }
 
@@ -155,7 +156,9 @@ export class WeaponController {
       if (this.selectedWeapon === WeaponType.PISTOL && view.ammo !== undefined) {
         view.ammo = Math.max(0, view.ammo - 1);
         if (view.ammo === 0) view.reloadEndsAt = now + (WEAPONS[WeaponType.PISTOL].reloadMs ?? 0);
-      } else if (this.selectedWeapon === WeaponType.MINE && view.deployedCount !== undefined) {
+      }
+      else if (this.selectedWeapon === WeaponType.MINE && view.deployedCount !== undefined) {
+        view.ammo = Math.max(0, (view.ammo ?? 0) - 1);
         view.deployedCount = Math.min(view.maxDeployed ?? 5, view.deployedCount + 1);
       }
     }
@@ -220,10 +223,18 @@ export class WeaponController {
         slot.info.style.color = '#f87171';
         slot.progress.style.width = `${100 * (1 - cooldownLeft / def.cooldownMs)}%`;
       } else if (type === WeaponType.MINE && view.maxDeployed !== undefined) {
-        const remaining = Math.max(0, view.maxDeployed - (view.deployedCount ?? 0));
-        slot.info.textContent = `${remaining} / ${view.maxDeployed}`;
-        slot.info.style.color = remaining === 0 ? '#f87171' : '#fbbf24';
-        slot.progress.style.width = '0%';
+        const charges = view.ammo ?? 0;
+        const rechargeMs = (def as { rechargeMs?: number }).rechargeMs ?? 10_000;
+        if (reloadLeft > 0) {
+          const sec = Math.ceil(reloadLeft / 1000);
+          slot.info.textContent = charges === 0 ? `${sec}s` : `${charges}/${view.maxDeployed} (${sec}s)`;
+          slot.info.style.color = charges === 0 ? '#f87171' : '#38bdf8';
+          slot.progress.style.width = `${Math.min(100, Math.max(0, 100 * (1 - reloadLeft / rechargeMs)))}%`;
+        } else {
+          slot.info.textContent = `${charges} / ${view.maxDeployed}`;
+          slot.info.style.color = charges === 0 ? '#f87171' : '#fbbf24';
+          slot.progress.style.width = '0%';
+        }
       } else {
         slot.info.textContent = view.magazineSize !== undefined ? `${view.ammo} / ${view.magazineSize}` : 'PRÊT';
         slot.info.style.color = view.ammo === 0 ? '#f87171' : '#fbbf24';
