@@ -321,11 +321,22 @@ export function initGame(): void {
     }
 
     const lerpFactor = 0.3;
+    // Téléportation (fin de la salle d'attente des chasseurs, /tp) : saut direct, sans glisser
+    // à travers les murs
+    const TELEPORT_SNAP_DISTANCE = 256;
+    if (Math.hypot(player.targetX - player.x, player.targetY - player.y) > TELEPORT_SNAP_DISTANCE) {
+      player.x = player.targetX;
+      player.y = player.targetY;
+    }
     player.x += (player.targetX - player.x) * lerpFactor;
     player.y += (player.targetY - player.y) * lerpFactor;
 
     const remoteVelocities = new Map<string, { dx: number; dy: number }>();
     state.otherPlayers.forEach((op, id) => {
+      if (Math.hypot(op.targetX - op.x, op.targetY - op.y) > TELEPORT_SNAP_DISTANCE) {
+        op.x = op.targetX;
+        op.y = op.targetY;
+      }
       const dx = op.targetX - op.x;
       const dy = op.targetY - op.y;
       op.x += dx * lerpFactor;

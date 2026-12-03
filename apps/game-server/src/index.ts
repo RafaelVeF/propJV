@@ -80,7 +80,7 @@ import { parseTiledCollisions } from './utils/mapLoader.js';
 import { makeGuestNameUnique, resolvePlayerName, sanitizeGuestName } from './utils/playerIdentity.js';
 import { fetchAuthenticatedPlayerIdentity } from './services/playerIdentityService.js';
 import { GAME_CONFIG } from './config/game.js';
-import { DEFAULT_MAP_CONFIG, getMapConfig } from './config/maps.js';
+import { DEFAULT_MAP_CONFIG, getHunterWaitingPoint, getMapConfig } from './config/maps.js';
 import { RoundManager } from './RoundManager.js';
 import {
     HunterArsenal,
@@ -296,6 +296,11 @@ interface GameRoom {
     decorTableColliders: Rectangle[];
     /** Murs de la carte + fermetures de la sous-carte jouée */
     movementObstacles: Rectangle[];
+    /**
+     * Chasseurs en salle d'attente pendant la cachette, avec le point d'apparition
+     * qu'ils rejoignent au début de la chasse
+     */
+    waitingHunters: Map<string, SpawnPoint>;
 }
 
 interface PendingGrenade {
@@ -339,6 +344,22 @@ function getSpawnPoint(room: GameRoom, role: PlayerRole.HUNTER | PlayerRole.PROP
         return candidates[randomInt(candidates.length)];
     }
     return role === PlayerRole.HUNTER ? SPAWN_HUNTER : SPAWN_PROP;
+}
+
+/**
+ * Début de la chasse : les chasseurs quittent la salle d'attente pour leur point d'apparition.
+ * Un joueur passé prop entre-temps (/swap) rejoint un point d'apparition de prop.
+ */
+function releaseWaitingHunters(room: GameRoom): void {
+    room.waitingHunters.forEach((spawn, playerId) => {
+        const p = room.players.get(playerId);
+        if (!p || p.role === PlayerRole.SPECTATOR) return;
+        const target = p.role === PlayerRole.HUNTER ? spawn : getSpawnPoint(room, PlayerRole.PROP);
+        p.x = target.x;
+        p.y = target.y;
+        room.playerInputs.set(playerId, { vx: 0, vy: 0 });
+    });
+    room.waitingHunters.clear();
 }
 
 function broadcastToRoom(roomKey: string, message: NetworkMessage, excludeWs?: WebSocket) {
@@ -1123,12 +1144,25 @@ function createRoom(isFreeplay: boolean = false): GameRoom {
             roomArsenals.clear();
             clearRoomCombatEntities(room);
             const trackedInitPlayers: TelemetryInitPlayer[] = [];
+            room.waitingHunters.clear();
+            let waitingIndex = 0;
 
             assignments.forEach((role, assignedPlayerId) => {
                 const previous = roomPlayers.get(assignedPlayerId);
                 if (previous && (role === PlayerRole.HUNTER || role === PlayerRole.PROP)) {
+                    // Chasseurs : salle d'attente pendant la cachette (ils ne voient pas les props
+                    // se placer), puis téléportés sur leur point d'apparition au début de la chasse
+                    let spawn = getSpawnPoint(room, role);
+                    if (role === PlayerRole.HUNTER) {
+                        const waitingPoint = getHunterWaitingPoint(room.mapId, waitingIndex);
+                        if (waitingPoint) {
+                            waitingIndex += 1;
+                            room.waitingHunters.set(assignedPlayerId, spawn);
+                            spawn = waitingPoint;
+                        }
+                    }
                     // On reconstruit le joueur : il a pu mourir (spectateur) à la manche précédente
-                    const p = buildRoundPlayer(previous, role, getSpawnPoint(room, role), mapCfg.seekerMaxHp);
+                    const p = buildRoundPlayer(previous, role, spawn, mapCfg.seekerMaxHp);
                     roomPlayers.set(assignedPlayerId, p);
                     roomInputs.set(assignedPlayerId, { vx: 0, vy: 0 });
                     roomRegenTimers.delete(assignedPlayerId);
@@ -1191,6 +1225,11 @@ function createRoom(isFreeplay: boolean = false): GameRoom {
             }
         },
         onPhaseChanged: (phase, timeRemaining) => {
+            if (phase === GamePhase.HUNTING) {
+                releaseWaitingHunters(room);
+            } else if (phase === GamePhase.ROUND_END || phase === GamePhase.LOBBY) {
+                room.waitingHunters.clear();
+            }
             if (phase === GamePhase.ROUND_END) {
                 clearRoomCombatEntities(room);
             }
@@ -1272,7 +1311,8 @@ function createRoom(isFreeplay: boolean = false): GameRoom {
         decorColliders: [],
         decorSolidColliders: [],
         decorTableColliders: [],
-        movementObstacles: (loadedMaps.get(CURRENT_MAP) ?? EMPTY_MAP).obstacles
+        movementObstacles: (loadedMaps.get(CURRENT_MAP) ?? EMPTY_MAP).obstacles,
+        waitingHunters: new Map<string, SpawnPoint>()
     };
     rooms.set(roomKey, room);
     rollDecor(room); // Disposition initiale (utile en Freeplay, où il n'y a pas de manche)
