@@ -8,9 +8,11 @@ import { TransformationWheel } from '../game/ui/TransformationWheel';
 import {
   DEFAULT_HUNTER_EMOTES,
   DEFAULT_PROPS,
+  GamePhase,
   MessageType,
   normalizeCharacterColorId,
   normalizeCharacterHatId,
+  PlayerRole,
   type DayTimePayload,
   type EquippedTauntSlot,
   type HunterEmoteDefinition,
@@ -406,6 +408,9 @@ export function initGame(): void {
     // 3. Drones accompagnants + armes orientées, aides à la visée, effets combat et VFX monde
     weapons.drawHeldWeapons(ctx, effects, drones);
     effects.draw(ctx);
+    if (state.localPlayerRole === PlayerRole.HUNTER && state.currentPhase === GamePhase.HUNTING && state.player.health > 0) {
+      effects.drawMinePickupHint(ctx, networkManager.localPlayerId, state.player.x, state.player.y);
+    }
     vfx.updateAndDrawWorld(ctx, dtVfx);
 
     // 4. Calque "above" (haut des murs / piliers), transparent autour du point de vue

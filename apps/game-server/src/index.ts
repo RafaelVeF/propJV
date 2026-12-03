@@ -33,6 +33,7 @@ import {
     type ShotFiredPayload,
     type GrenadeExplodedPayload,
     type MineExplodedPayload,
+    type MineRemovedPayload,
     type ZapStatePayload,
     type PlayerDiedPayload,
     type PlayerHitPayload,
@@ -91,6 +92,7 @@ import {
     computeGrenadeLanding,
     computeMineLanding,
     shouldMineDetonate,
+    findPickableMine,
     resolveExplosion,
     explosionHitsDecorProp,
     getAttackOrigin
@@ -1953,6 +1955,26 @@ wss.on('connection', (ws) => {
                         zap.aimX = payload.targetX;
                         zap.aimY = payload.targetY;
                     }
+                    break;
+                }
+
+                case MessageType.MINE_PICKUP: {
+                    // Le serveur choisit lui-même la mine : une des siennes, posée, tout près du chasseur
+                    const hunter = room.players.get(playerId);
+                    const arsenal = room.arsenals.get(playerId);
+                    if (!hunter || hunter.role !== PlayerRole.HUNTER || !isAlive(hunter) || !arsenal) break;
+                    // Mêmes conditions que pour poser une mine
+                    if (!room.roundManager.canPlayerShoot(playerId)) break;
+                    const now = Date.now();
+                    const mine = findPickableMine(room.activeMines, playerId, hunter, now);
+                    if (!mine) break;
+                    room.activeMines = room.activeMines.filter(m => m.id !== mine.id);
+                    arsenal.pickUpMine(now);
+                    broadcastToRoom(room.key, {
+                        type: MessageType.MINE_REMOVED,
+                        payload: { mineId: mine.id, hunterId: playerId } satisfies MineRemovedPayload
+                    });
+                    sendWeaponState(room, playerId, now);
                     break;
                 }
 

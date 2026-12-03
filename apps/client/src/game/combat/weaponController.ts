@@ -36,6 +36,8 @@ export class WeaponController {
   private readonly weaponView = new Map<WeaponType, WeaponView>();
   private readonly weaponSlots = new Map<WeaponType, { root: HTMLElement; info: HTMLElement; progress: HTMLElement }>();
   private lastZapAimSentAt = 0;
+  private lastAimAngle = 0;
+  private lastDronePos: { x: number; y: number } | null = null;
 
   constructor(
     private readonly state: GameState,
@@ -58,9 +60,10 @@ export class WeaponController {
   public resetView(): void {
     WEAPON_ORDER.forEach(type => {
       const def = WEAPONS[type];
+      const isMine = type === WeaponType.MINE;
       this.weaponView.set(type, {
-        ammo: def.magazineSize,
-        magazineSize: def.magazineSize,
+        ammo: isMine ? (def.maxDeployed ?? 5) : def.magazineSize,
+        magazineSize: isMine ? (def.maxDeployed ?? 5) : def.magazineSize,
         deployedCount: def.maxDeployed !== undefined ? 0 : undefined,
         maxDeployed: def.maxDeployed,
         activeEndsAt: 0,
@@ -114,7 +117,7 @@ export class WeaponController {
     if (now < view.activeEndsAt) return false;
     if (now < view.cooldownEndsAt) return false;
     if (type === WeaponType.PISTOL && (now < view.reloadEndsAt || (view.ammo ?? 0) <= 0)) return false;
-    if (type === WeaponType.MINE && (view.deployedCount ?? 0) >= (view.maxDeployed ?? 5)) return false;
+    if (type === WeaponType.MINE && ((view.deployedCount ?? 0) >= (view.maxDeployed ?? 5) || (view.ammo ?? 0) <= 0)) return false;
     return true;
   }
 
@@ -130,6 +133,37 @@ export class WeaponController {
     return 1 - (pistol.reloadEndsAt - now) / (WEAPONS[WeaponType.PISTOL].reloadMs ?? 1);
   }
 
+  /**
+   * Calcule la cible et l'angle de tir.
+   * Pour les armes à rayon (Pistolet, Zap), si le curseur est trop proche du drone
+   * ou du joueur, on conserve le dernier angle valide et on projette la cible loin
+   * devant pour éviter les tirs inversés ou les grands écarts d'angle.
+   */
+  private resolveAim(weapon: WeaponType): { target: { x: number; y: number }; angle: number; distDrone: number } {
+    const cursor = screenToWorld(this.state, this.canvas, this.state.mouse.x, this.state.mouse.y);
+    const drone = this.lastDronePos ?? { x: this.state.player.x - 28, y: this.state.player.y - 34 };
+
+    const distDrone = Math.hypot(cursor.x - drone.x, cursor.y - drone.y);
+    if (distDrone > 4) {
+      this.lastAimAngle = Math.atan2(cursor.y - drone.y, cursor.x - drone.x);
+    }
+
+    const isRayWeapon = weapon === WeaponType.PISTOL || weapon === WeaponType.ZAP;
+    if (isRayWeapon) {
+      const range = WEAPONS[weapon].range;
+      return {
+        target: {
+          x: drone.x + Math.cos(this.lastAimAngle) * range,
+          y: drone.y + Math.sin(this.lastAimAngle) * range
+        },
+        angle: this.lastAimAngle,
+        distDrone
+      };
+    }
+
+    return { target: cursor, angle: this.lastAimAngle, distDrone };
+  }
+
   /** Attaque avec l'arme sélectionnée vers la position de la souris */
   public tryAttack(): void {
     if (!isLocalHunterArmed(this.state) || this.state.currentPhase !== GamePhase.HUNTING) return;
@@ -137,8 +171,7 @@ export class WeaponController {
     const now = Date.now();
     if (!this.isReady(this.selectedWeapon, now)) return;
 
-    const target = screenToWorld(this.state, this.canvas, this.state.mouse.x, this.state.mouse.y);
-    networkManager.send<HunterShootPayload>(MessageType.HUNTER_SHOOT, {
+    const { target } = this.resolveAim(this.selectedWeapon); networkManager.send<HunterShootPayload>(MessageType.HUNTER_SHOOT, {
       weapon: this.selectedWeapon,
       targetX: target.x,
       targetY: target.y
@@ -155,7 +188,9 @@ export class WeaponController {
       if (this.selectedWeapon === WeaponType.PISTOL && view.ammo !== undefined) {
         view.ammo = Math.max(0, view.ammo - 1);
         if (view.ammo === 0) view.reloadEndsAt = now + (WEAPONS[WeaponType.PISTOL].reloadMs ?? 0);
-      } else if (this.selectedWeapon === WeaponType.MINE && view.deployedCount !== undefined) {
+      }
+      else if (this.selectedWeapon === WeaponType.MINE && view.deployedCount !== undefined) {
+        view.ammo = Math.max(0, (view.ammo ?? 0) - 1);
         view.deployedCount = Math.min(view.maxDeployed ?? 5, view.deployedCount + 1);
       }
     }
@@ -169,11 +204,17 @@ export class WeaponController {
     if (now - this.lastZapAimSentAt < 45) return;
     this.lastZapAimSentAt = now;
 
-    const target = screenToWorld(this.state, this.canvas, this.state.mouse.x, this.state.mouse.y);
+    const { target } = this.resolveAim(WeaponType.ZAP);
     networkManager.send<HunterZapAimPayload>(MessageType.HUNTER_ZAP_AIM, {
       targetX: target.x,
       targetY: target.y
     });
+  }
+
+  /** Touche F : ramasser une de ses mines posées (le serveur vérifie la distance et le propriétaire) */
+  public requestMinePickup(): void {
+    if (!isLocalHunterArmed(this.state) || this.state.currentPhase !== GamePhase.HUNTING) return;
+    networkManager.send(MessageType.MINE_PICKUP, {});
   }
 
   public requestReload(): void {
@@ -220,10 +261,18 @@ export class WeaponController {
         slot.info.style.color = '#f87171';
         slot.progress.style.width = `${100 * (1 - cooldownLeft / def.cooldownMs)}%`;
       } else if (type === WeaponType.MINE && view.maxDeployed !== undefined) {
-        const remaining = Math.max(0, view.maxDeployed - (view.deployedCount ?? 0));
-        slot.info.textContent = `${remaining} / ${view.maxDeployed}`;
-        slot.info.style.color = remaining === 0 ? '#f87171' : '#fbbf24';
-        slot.progress.style.width = '0%';
+        const charges = view.ammo ?? 0;
+        const rechargeMs = (def as { rechargeMs?: number }).rechargeMs ?? 10_000;
+        if (reloadLeft > 0) {
+          const sec = Math.ceil(reloadLeft / 1000);
+          slot.info.textContent = charges === 0 ? `${sec}s` : `${charges}/${view.maxDeployed} (${sec}s)`;
+          slot.info.style.color = charges === 0 ? '#f87171' : '#38bdf8';
+          slot.progress.style.width = `${Math.min(100, Math.max(0, 100 * (1 - reloadLeft / rechargeMs)))}%`;
+        } else {
+          slot.info.textContent = `${charges} / ${view.maxDeployed}`;
+          slot.info.style.color = charges === 0 ? '#f87171' : '#fbbf24';
+          slot.progress.style.width = '0%';
+        }
       } else {
         slot.info.textContent = view.magazineSize !== undefined ? `${view.ammo} / ${view.magazineSize}` : 'PRÊT';
         slot.info.style.color = view.ammo === 0 ? '#f87171' : '#fbbf24';
@@ -244,14 +293,13 @@ export class WeaponController {
       const baseY = localDrone ? localDrone.y : dy;
       const recoil = localDrone ? localDrone.recoil : 0;
 
-      const aim = screenToWorld(this.state, this.canvas, mouse.x, mouse.y);
-      const aimDist = Math.hypot(aim.x - dx, aim.y - dy);
-      const angle = aimDist > 0.5 ? Math.atan2(aim.y - dy, aim.x - dx) : 0;
+      this.lastDronePos = { x: dx, y: dy };
+      const { target: aim, angle, distDrone } = this.resolveAim(this.selectedWeapon);
       const ready = this.isReady(this.selectedWeapon, now);
 
       if (mouse.inside && currentPhase === GamePhase.HUNTING) {
         const muzzle = drones.getMuzzle(dx, dy, angle, this.selectedWeapon);
-        this.drawAimAssist(ctx, dx, dy, muzzle.x, muzzle.y, aim, angle, ready);
+        this.drawAimAssist(ctx, dx, dy, muzzle.x, muzzle.y, aim, angle, distDrone, ready);
       }
 
       drawHunterDrone(
@@ -303,6 +351,7 @@ export class WeaponController {
     muzzleY: number,
     aim: { x: number; y: number },
     angle: number,
+    distDrone: number,
     ready: boolean
   ): void {
     const serverOx = this.state.player.x;
@@ -315,9 +364,9 @@ export class WeaponController {
     if (this.selectedWeapon === WeaponType.PISTOL || this.selectedWeapon === WeaponType.ZAP) {
       const isZap = this.selectedWeapon === WeaponType.ZAP;
       const def = WEAPONS[this.selectedWeapon];
-      const clampedDist = Math.min(def.range, cursorDistFromOrigin);
-      const endX = serverOx + dirX * clampedDist;
-      const endY = serverOy + dirY * clampedDist;
+      const clampedDist = Math.min(def.range, distDrone);
+      const endX = dx + Math.cos(angle) * clampedDist;
+      const endY = dy + Math.sin(angle) * clampedDist;
 
       ctx.setLineDash([4, 4]);
       ctx.strokeStyle = isZap

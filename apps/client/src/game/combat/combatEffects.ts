@@ -11,6 +11,8 @@ export const DEATH_EFFECT_DURATION = 1600;
 interface Tracer { x1: number; y1: number; x2: number; y2: number; hit: boolean; at: number; }
 interface Swing { x: number; y: number; angle: number; hit: boolean; at: number; }
 interface FlyingGrenade { id: string; x1: number; y1: number; x2: number; y2: number; at: number; fuseMs: number; }
+/** Mine posée : on garde son chasseur pour savoir qui peut la ramasser */
+interface PlacedMine extends FlyingGrenade { hunterId: string; }
 interface ActiveZapBeam { originX: number; originY: number; impactX: number; impactY: number; hit: boolean; updatedAt: number; }
 interface Explosion { x: number; y: number; radius: number; at: number; }
 interface DamageNumber { x: number; y: number; text: string; at: number; color: string; }
@@ -20,7 +22,7 @@ export class CombatEffects {
   readonly tracers: Tracer[] = [];
   readonly swings: Swing[] = [];
   readonly grenades: FlyingGrenade[] = [];
-  readonly mines: FlyingGrenade[] = [];
+  readonly mines: PlacedMine[] = [];
   readonly zaps = new Map<string, ActiveZapBeam>();
   readonly explosions: Explosion[] = [];
   readonly damageNumbers: DamageNumber[] = [];
@@ -55,6 +57,7 @@ export class CombatEffects {
     } else if (shot.weapon === WeaponType.MINE) {
       this.mines.push({
         id: shot.mineId ?? `mine-${shot.hunterId}-${now}`,
+        hunterId: shot.hunterId,
         x1: shot.originX, y1: shot.originY, x2: shot.impactX, y2: shot.impactY,
         at: now, fuseMs: shot.fuseMs ?? 350
       });
@@ -97,6 +100,51 @@ export class CombatEffects {
     const idx = this.mines.findIndex(m => m.id === mineId);
     if (idx >= 0) this.mines.splice(idx, 1);
     this.explosions.push({ x, y, radius, at: Date.now() });
+  }
+
+  /** Mine ramassée par son chasseur : elle disparaît, sans explosion */
+  public removeMine(mineId: string): void {
+    const idx = this.mines.findIndex(m => m.id === mineId);
+    if (idx >= 0) this.mines.splice(idx, 1);
+  }
+
+  /** Mine du chasseur local assez proche pour être ramassée (même règle que le serveur) */
+  public findPickableMine(hunterId: string, x: number, y: number): PlacedMine | null {
+    const radius = WEAPONS[WeaponType.MINE].pickupRadius ?? 36;
+    const now = Date.now();
+    let best: PlacedMine | null = null;
+    let bestDist = radius;
+    for (const m of this.mines) {
+      if (m.hunterId !== hunterId || now - m.at < (m.fuseMs || 350)) continue;
+      const dist = Math.hypot(m.x2 - x, m.y2 - y);
+      if (dist <= bestDist) {
+        best = m;
+        bestDist = dist;
+      }
+    }
+    return best;
+  }
+
+  /** Indication « F : ramasser » au-dessus de la mine que le chasseur local peut ramasser */
+  public drawMinePickupHint(ctx: CanvasRenderingContext2D, hunterId: string | null, x: number, y: number): void {
+    if (!hunterId) return;
+    const mine = this.findPickableMine(hunterId, x, y);
+    if (!mine) return;
+    ctx.save();
+    ctx.font = 'bold 7px "Segoe UI", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    const label = 'F : ramasser';
+    const w = ctx.measureText(label).width + 8;
+    const bx = mine.x2 - w / 2;
+    const by = mine.y2 - 24;
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.8)';
+    ctx.beginPath();
+    ctx.roundRect(bx, by, w, 11, 3);
+    ctx.fill();
+    ctx.fillStyle = '#fdba74';
+    ctx.fillText(label, mine.x2, by + 5.5);
+    ctx.restore();
   }
 
   public addDamageNumber(x: number, y: number, damage: number, color = '#fca5a5'): void {

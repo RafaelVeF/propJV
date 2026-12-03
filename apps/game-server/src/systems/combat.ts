@@ -20,6 +20,8 @@ import {
 /** Hauteur (en px) à laquelle le chasseur tient son arme par rapport à ses pieds */
 export const WEAPON_HOLD_OFFSET_Y = 14;
 
+export const DEFAULT_MINE_RECHARGE_MS = 10_000;
+
 export interface Point {
     x: number;
     y: number;
@@ -277,10 +279,12 @@ export function resolveMeleeHit(
  */
 export function computeThrowLanding(attacker: Player, aim: Point, obstacles: Rectangle[], range: number): { origin: Point; landing: Point } {
     const origin = getAttackOrigin(attacker);
-    const dist = Math.hypot(aim.x - origin.x, aim.y - origin.y);
+    const dx = aim.x - origin.x;
+    const dy = aim.y - origin.y;
+    const dist = Math.hypot(dx, dy);
     const travel = Math.min(dist, range);
-    const dirX = dist > 0 ? (aim.x - origin.x) / dist : 0;
-    const dirY = dist > 0 ? (aim.y - origin.y) / dist : 0;
+    const dirX = dist > 1e-6 ? dx / dist : 1;
+    const dirY = dist > 1e-6 ? dy / dist : 0;
     let landing = { x: origin.x + dirX * travel, y: origin.y + dirY * travel };
 
     const wallT = firstWallHit(origin, landing, obstacles);
@@ -313,13 +317,15 @@ export function shouldMineDetonate(
     minePos: Point,
     hunterId: string,
     players: Iterable<Player>,
-    obstacles: Rectangle[],
-    triggerRadius: number = WEAPONS[WeaponType.MINE].triggerRadius ?? 22
+    walls: Rectangle[],
+    triggerRadius: number = WEAPONS[WeaponType.MINE].triggerRadius ?? 22,
+    decorProps: Rectangle[] = []
 ): boolean {
+    const blockers = decorProps.length > 0 ? walls.concat(decorProps) : walls;
     for (const target of getDamageableTargets(players, hunterId)) {
         const point = closestPointOnRect(minePos, hurtboxOf(target));
         const dist = Math.hypot(point.x - minePos.x, point.y - minePos.y);
-        if (dist <= triggerRadius && hasLineOfSight(minePos, point, obstacles)) {
+        if (dist <= triggerRadius && hasLineOfSight(minePos, point, blockers)) {
             return true;
         }
     }
@@ -376,17 +382,71 @@ export function explosionHitsDecorProp(
 // ARSENAL D'UN CHASSEUR : munitions, rechargement, zap continu, mines et délais
 // =========================================================================
 
+/** Mine posée, telle que la voit la fonction de ramassage */
+export interface PickableMine extends Point {
+    id: string;
+    hunterId: string;
+    /** Moment où la mine a fini sa course et est posée au sol */
+    armedAt: number;
+}
+
+/**
+ * Mine que le chasseur peut ramasser : une des siennes, déjà posée au sol, à moins de
+ * `radius` px de lui. S'il y en a plusieurs, la plus proche. null sinon.
+ */
+export function findPickableMine<T extends PickableMine>(
+    mines: readonly T[],
+    hunterId: string,
+    hunterPos: Point,
+    now: number,
+    radius: number = WEAPONS[WeaponType.MINE].pickupRadius ?? 36
+): T | null {
+    let best: T | null = null;
+    let bestDist = radius;
+    for (const mine of mines) {
+        if (mine.hunterId !== hunterId || now < mine.armedAt) continue;
+        const dist = Math.hypot(mine.x - hunterPos.x, mine.y - hunterPos.y);
+        if (dist <= bestDist) {
+            best = mine;
+            bestDist = dist;
+        }
+    }
+    return best;
+}
+
 export type UseRefusal = 'COOLDOWN' | 'RELOADING' | 'NO_AMMO' | 'ACTIVE' | 'MAX_DEPLOYED';
 
 export class HunterArsenal {
     private ammo: number;
     private reloadEndsAt = 0;
     private zapEndsAt = 0;
+    private mineCharges: number;
     private deployedMines = 0;
+    private nextMineRechargeAt = 0;
     private readonly nextUseAt = new Map<WeaponType, number>();
 
     constructor() {
         this.ammo = WEAPONS[WeaponType.PISTOL].magazineSize ?? 0;
+        this.mineCharges = this.getMaxTotalMines();
+    }
+
+    private getMaxTotalMines(): number {
+        return WEAPONS[WeaponType.MINE].maxDeployed ?? 5;
+    }
+
+    private getMineRechargeDurationMs(): number {
+        const def = WEAPONS[WeaponType.MINE] as { rechargeMs?: number; cooldownMs: number };
+        return def.rechargeMs ?? DEFAULT_MINE_RECHARGE_MS;
+    }
+
+    /** Démarre ou arrête la régénération des mines selon le plafond (inventaire + carte < 5) */
+    private syncMineRechargeTimer(now: number): void {
+        const maxTotal = this.getMaxTotalMines();
+        if (this.mineCharges + this.deployedMines >= maxTotal) {
+            this.nextMineRechargeAt = 0;
+        } else if (this.nextMineRechargeAt === 0) {
+            this.nextMineRechargeAt = now + this.getMineRechargeDurationMs();
+        }
     }
 
     /** Termine un rechargement ou une émission Zap si son délai est écoulé. Retourne true si l'état a changé. */
@@ -401,6 +461,25 @@ export class HunterArsenal {
             this.zapEndsAt = 0;
             changed = true;
         }
+
+        const maxTotal = this.getMaxTotalMines();
+        if (this.nextMineRechargeAt > 0 && now >= this.nextMineRechargeAt) {
+            const rechargeMs = this.getMineRechargeDurationMs();
+            while (
+                this.nextMineRechargeAt > 0 &&
+                now >= this.nextMineRechargeAt &&
+                this.mineCharges + this.deployedMines < maxTotal
+            ) {
+                this.mineCharges += 1;
+                changed = true;
+                if (this.mineCharges + this.deployedMines < maxTotal) {
+                    this.nextMineRechargeAt += rechargeMs;
+                } else {
+                    this.nextMineRechargeAt = 0;
+                }
+            }
+        }
+
         return changed;
     }
 
@@ -416,12 +495,31 @@ export class HunterArsenal {
         return this.zapEndsAt > now;
     }
 
+    public getMineCharges(): number {
+        return this.mineCharges;
+    }
+
+    /**
+     * Le chasseur a ramassé une de ses mines : elle quitte la carte et revient dans son
+     * inventaire (sans dépasser le plafond inventaire + carte).
+     */
+    public pickUpMine(now: number): void {
+        this.deployedMines = Math.max(0, this.deployedMines - 1);
+        this.mineCharges = Math.min(this.getMaxTotalMines() - this.deployedMines, this.mineCharges + 1);
+        this.syncMineRechargeTimer(now);
+    }
+
     public getDeployedMines(): number {
         return this.deployedMines;
     }
 
-    public setDeployedMines(count: number): void {
+    public setDeployedMines(count: number, now: number = Date.now()): void {
         this.deployedMines = Math.max(0, count);
+        const maxTotal = this.getMaxTotalMines();
+        if (this.mineCharges + this.deployedMines > maxTotal) {
+            this.mineCharges = Math.max(0, maxTotal - this.deployedMines);
+        }
+        this.syncMineRechargeTimer(now);
     }
 
     /** Vérifie si l'arme peut être utilisée maintenant (null = autorisé) */
@@ -432,6 +530,10 @@ export class HunterArsenal {
         if (weapon === WeaponType.PISTOL) {
             if (this.isReloading(now)) return 'RELOADING';
             if (this.ammo <= 0) return 'NO_AMMO';
+        }
+        if (weapon === WeaponType.MINE) {
+            if (this.deployedMines >= this.getMaxTotalMines()) return 'MAX_DEPLOYED';
+            if (this.mineCharges <= 0) return 'NO_AMMO';
         }
         if (weapon === WeaponType.MINE) {
             const maxMines = WEAPONS[WeaponType.MINE].maxDeployed ?? 5;
@@ -453,7 +555,9 @@ export class HunterArsenal {
             this.ammo = Math.max(0, this.ammo - 1);
             if (this.ammo === 0) this.startReload(now);
         } else if (weapon === WeaponType.MINE) {
+            this.mineCharges = Math.max(0, this.mineCharges - 1);
             this.deployedMines += 1;
+            this.syncMineRechargeTimer(now);
         }
     }
 
@@ -471,17 +575,22 @@ export class HunterArsenal {
             weapons: WEAPON_ORDER.map(weapon => {
                 const def = WEAPONS[weapon];
                 const isZap = weapon === WeaponType.ZAP;
+                const isMine = weapon === WeaponType.MINE;
                 const activeRemainingMs = isZap ? Math.max(0, this.zapEndsAt - now) : undefined;
                 const cooldownTarget = isZap ? Math.max(now, this.zapEndsAt) : now;
+                const reloadRemainingMs = weapon === WeaponType.PISTOL
+                    ? Math.max(0, this.reloadEndsAt - now)
+                    : isMine && this.nextMineRechargeAt > 0
+                        ? Math.max(0, this.nextMineRechargeAt - now) : 0;
                 return {
                     weapon,
-                    ammo: def.magazineSize !== undefined ? this.ammo : undefined,
-                    magazineSize: def.magazineSize,
-                    deployedCount: weapon === WeaponType.MINE ? this.deployedMines : undefined,
+                    ammo: isMine ? this.mineCharges : def.magazineSize !== undefined ? this.ammo : undefined,
+                    magazineSize: isMine ? this.getMaxTotalMines() : def.magazineSize,
+                    deployedCount: isMine ? this.deployedMines : undefined,
                     maxDeployed: def.maxDeployed,
                     activeRemainingMs,
                     cooldownRemainingMs: Math.max(0, (this.nextUseAt.get(weapon) ?? 0) - cooldownTarget),
-                    reloadRemainingMs: weapon === WeaponType.PISTOL ? Math.max(0, this.reloadEndsAt - now) : 0
+                    reloadRemainingMs
                 };
             })
         };
