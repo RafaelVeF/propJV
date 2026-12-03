@@ -141,8 +141,6 @@ export class WeaponController {
    */
   private resolveAim(weapon: WeaponType): { target: { x: number; y: number }; angle: number; distDrone: number } {
     const cursor = screenToWorld(this.state, this.canvas, this.state.mouse.x, this.state.mouse.y);
-    const ox = this.state.player.x;
-    const oy = this.state.player.y - HOLD_OFFSET_Y;
     const drone = this.lastDronePos ?? { x: this.state.player.x - 28, y: this.state.player.y - 34 };
 
     const distDrone = Math.hypot(cursor.x - drone.x, cursor.y - drone.y);
