@@ -159,6 +159,15 @@ export function registerGameNetworkHandlers(deps: GameNetworkDeps): void {
       if (player.health > newProp.health) {
         player.health = newProp.health;
       }
+      const isHumanRevert = newProp.internalName === DEFAULT_PROPS[0].internalName;
+      if (payload.rejected || isHumanRevert) {
+        state.isPrecisionMode = false;
+        state.hoveredDecor = null;
+        if (viewGame) {
+          const canvas = viewGame.querySelector('#game-canvas') as HTMLCanvasElement | null;
+          if (canvas) canvas.style.cursor = 'default';
+        }
+      }
       if (payload.rejected) {
         // Pas assez de place : le serveur renvoie la forme actuelle (le chat affiche la raison)
         console.log(`[PROP] Transformation refusée, retour à : ${newProp.displayName} (orientation: ${player.variantIndex})`);
@@ -392,6 +401,12 @@ export function registerGameNetworkHandlers(deps: GameNetworkDeps): void {
     drones.delete(payload.playerId);
     console.log(`[MORT] ${payload.playerName} est mort${payload.killerName ? ` (tué par ${payload.killerName})` : ''}`);
     if (payload.playerId === networkManager.localPlayerId) {
+      state.isPrecisionMode = false;
+      state.hoveredDecor = null;
+      if (viewGame) {
+        const canvas = viewGame.querySelector('#game-canvas') as HTMLCanvasElement | null;
+        if (canvas) canvas.style.cursor = 'default';
+      }
       spectator.enter(payload);
     } else {
       const op = otherPlayers.get(payload.playerId);
@@ -414,6 +429,13 @@ export function registerGameNetworkHandlers(deps: GameNetworkDeps): void {
         : DEFAULT_PROPS[0].health;
     player.health = startMaxHp;
     player.maxHealth = startMaxHp;
+    player.isLocked = false;
+    state.isPrecisionMode = false;
+    state.hoveredDecor = null;
+    if (viewGame) {
+      const canvas = viewGame.querySelector('#game-canvas') as HTMLCanvasElement | null;
+      if (canvas) canvas.style.cursor = 'default';
+    }
     spectator.exit();
     weapons.resetView();
     weapons.select(WeaponType.PISTOL);

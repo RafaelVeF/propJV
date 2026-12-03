@@ -1,4 +1,4 @@
-import { MessageType, PlayerRole } from '@prop-hunt/shared';
+import { MessageType, PlayerRole, PRECISION_CLICK_TRANSFORM_RANGE, type DecorObject } from '@prop-hunt/shared';
 import { musicManager } from '../../audio/MusicManager';
 import { networkManager } from '../../network/networkManager';
 import type { EmoteWheel } from '../ui/EmoteWheel';
@@ -68,7 +68,7 @@ export function registerGameInput(deps: GameInputDeps): void {
 
     // E et F ouvrent ou ferment les roues une seule fois par appui
     const repeatKey = (e.key ?? '').toLowerCase();
-    if ((repeatKey === 'e' || repeatKey === 'f') && e.repeat) {
+    if ((repeatKey === 'e' || repeatKey === 'f' || repeatKey === 'shift') && e.repeat) {
       e.preventDefault();
       return;
     }
@@ -140,6 +140,31 @@ export function registerGameInput(deps: GameInputDeps): void {
     }
 
     // 4. Prop : roue de transformation (E), roue des taunts (F) et rotation (R)
+    if (key === 'shift' && state.localPlayerRole === PlayerRole.PROP && player.health > 0) {
+      state.isPrecisionMode = !state.isPrecisionMode;
+      if (!state.isPrecisionMode) {
+        state.hoveredDecor = null;
+      }
+      canvas.style.cursor = state.isPrecisionMode ? 'crosshair' : 'default';
+      if (networkManager.localPlayerId) {
+        networkManager.send(MessageType.PROP_PRECISION_MODE, {
+          playerId: networkManager.localPlayerId,
+          enabled: state.isPrecisionMode
+        });
+      }
+      return;
+    }
+    if (key === ' ' && state.localPlayerRole === PlayerRole.PROP && player.health > 0) {
+      e.preventDefault();
+      player.isLocked = !player.isLocked;
+      if (networkManager.localPlayerId) {
+        networkManager.send(MessageType.PROP_LOCK, {
+          playerId: networkManager.localPlayerId,
+          isLocked: player.isLocked
+        });
+      }
+      return;
+    }
     if (key === 'e' && state.localPlayerRole === PlayerRole.PROP) {
       transformationWheel.toggle(player.currentProp.id);
       return;
@@ -188,6 +213,21 @@ export function registerGameInput(deps: GameInputDeps): void {
       mouse.x = e.clientX - rect.left;
       mouse.y = e.clientY - rect.top;
       weapons.tryAttack();
+    }
+    if (e.button === 0 && state.localPlayerRole === PlayerRole.PROP && state.isPrecisionMode && player.health > 0) {
+      const hovered = state.hoveredDecor;
+      if (hovered && hovered.inRange && networkManager.localPlayerId) {
+        const targetProp = hovered.decor.prop;
+        const targetVariant = hovered.decor.variantIndex;
+        player.currentProp = targetProp;
+        player.variantIndex = targetVariant;
+        networkManager.send(MessageType.TRANSFORM_PROP, {
+          playerId: networkManager.localPlayerId,
+          propId: targetProp.id,
+          variantIndex: targetVariant,
+          spriteKey: targetProp.internalName
+        });
+      }
     }
   });
 
@@ -260,3 +300,24 @@ function applyDebugSelfDamage(state: GameState, damage: number): void {
     });
   }
 }
+
+export function findHoveredTransformableDecor(
+  state: GameState,
+  worldX: number,
+  worldY: number,
+  decorObjects: DecorObject[],
+  transformableIds: Set<number>
+): { decor: DecorObject; inRange: boolean } | null {
+  if (!state.mouse.inside) return null;
+  let best: DecorObject | null = null;
+  for (const obj of decorObjects) {
+    if (!transformableIds.has(obj.prop.id)) continue;
+    const b = obj.bounds;
+    if (worldX >= b.x && worldX <= b.x + b.width && worldY >= b.y && worldY <= b.y + b.height) {
+      if (!best || obj.y > best.y) best = obj;
+    }
+  }
+  if (!best) return null;
+  const dist = Math.hypot(best.x - state.player.x, best.y - state.player.y);
+  return { decor: best, inRange: dist <= PRECISION_CLICK_TRANSFORM_RANGE };
+} 
