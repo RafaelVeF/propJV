@@ -228,6 +228,9 @@ export function renderLobby(): string {
               <span>JOUEURS</span>
               <span class="mm-notif-badge lobby-count-badge" id="lobby-players-count">0 / 12</span>
             </button>
+            <button id="btn-open-leaderboard" class="mm-top-btn lobby-top-btn" type="button">
+              CLASSEMENT
+            </button>
             <button id="btn-lobby-achievements" class="mm-top-btn lobby-top-btn" type="button">
               SUCCÈS
             </button>
@@ -361,6 +364,19 @@ export function renderLobby(): string {
         </div>
       </div>
 
+      <div id="lobby-leaderboard-modal" class="lobby-players-modal" style="display: none;">
+        <div class="lobby-players-modal-card">
+          <div class="lobby-players-modal-header">
+            <div class="lobby-players-modal-title-wrap">
+              <span class="local-kicker">SCORES CUMULÉS DE LA PARTIE</span>
+              <h3 class="view-title blue-text">CLASSEMENT</h3>
+            </div>
+            <button id="btn-close-leaderboard" class="friends-flat-btn lobby-modal-close-btn" type="button">✕ FERMER</button>
+          </div>
+          <div id="lobby-leaderboard-list" class="lobby-players-modal-list lobby-leaderboard-list"></div>
+        </div>
+      </div>
+
       <!-- Vote de la carte : ouvert quand tous les joueurs sont prêts -->
       <div id="map-vote-overlay" class="map-vote-overlay" style="display: none;">
         <div class="map-vote-header">
@@ -484,6 +500,10 @@ export function initLobby(): void {
   const btnOpenPlayersList = document.getElementById('btn-open-players-list');
   const btnClosePlayersModal = document.getElementById('btn-close-players-modal');
   const playersModal = document.getElementById('lobby-players-modal');
+  const btnOpenLeaderboard = document.getElementById('btn-open-leaderboard');
+  const btnCloseLeaderboard = document.getElementById('btn-close-leaderboard');
+  const leaderboardModal = document.getElementById('lobby-leaderboard-modal');
+  const leaderboardList = document.getElementById('lobby-leaderboard-list');
   const lobbyPlayersList = document.getElementById('lobby-players-list');
   const lobbyPlayersCount = document.getElementById('lobby-players-count');
   const lobbyModalTitle = document.getElementById('lobby-modal-title');
@@ -839,6 +859,19 @@ export function initLobby(): void {
       }
     });
   }
+  if (btnOpenLeaderboard && leaderboardModal) {
+    btnOpenLeaderboard.addEventListener('click', () => {
+      leaderboardModal.style.display = 'flex';
+    });
+  }
+  if (btnCloseLeaderboard && leaderboardModal) {
+    btnCloseLeaderboard.addEventListener('click', () => {
+      leaderboardModal.style.display = 'none';
+    });
+  }
+  leaderboardModal?.addEventListener('click', (event) => {
+    if (event.target === leaderboardModal) leaderboardModal.style.display = 'none';
+  });
 
   // Copier la clé du lobby
   if (btnCopyKey && lobbyRoomKey) {
@@ -998,6 +1031,30 @@ export function initLobby(): void {
     }).join('');
   }
 
+  function renderLeaderboard(players: LobbyPlayerInfo[], hasPlayedRound: boolean): void {
+    if (!leaderboardList) return;
+
+    const sortedPlayers = [...players].sort(
+      (a, b) => (b.score ?? 0) - (a.score ?? 0) || a.name.localeCompare(b.name)
+    );
+    leaderboardList.innerHTML = sortedPlayers.map((player) => {
+      const score = player.score ?? 0;
+      const rank = hasPlayedRound
+        ? sortedPlayers.findIndex(entry => (entry.score ?? 0) === score) + 1
+        : null;
+      const tied = hasPlayedRound && sortedPlayers.filter(entry => (entry.score ?? 0) === score).length > 1;
+      const rankLabel = rank === null ? '#-' : `#${rank}${tied ? '(ex)' : ''}`;
+
+      return `
+        <div class="player-item lobby-leaderboard-item">
+          <span class="lobby-leaderboard-rank">${rankLabel}</span>
+          <span class="player-name">${escapeHtml(player.name)}</span>
+          <strong class="lobby-leaderboard-score">${score} pts</strong>
+        </div>
+      `;
+    }).join('');
+  }
+
   // Synchronisation de la liste des joueurs du salon via WebSocket
   networkManager.on<LobbyStatePayload>(MessageType.LOBBY_STATE, (payload) => {
     currentPlayers = payload.players;
@@ -1031,6 +1088,7 @@ export function initLobby(): void {
 
     renderStage(currentPlayers);
     renderPlayersModalList(currentPlayers);
+    renderLeaderboard(currentPlayers, (payload.roundNumber ?? 0) > 0);
 
     const me = currentPlayers.find(p => p.id === networkManager.localPlayerId);
     if (roomSettingsButton) {

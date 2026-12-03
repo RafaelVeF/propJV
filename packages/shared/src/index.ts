@@ -928,6 +928,7 @@ export interface LobbyPlayerInfo {
   name: string;
   isReady: boolean;
   isHost: boolean;
+  score?: number;
   skinId?: number;
   hunterColor?: CharacterColorId;
   propColor?: CharacterColorId;
@@ -993,6 +994,7 @@ export interface LobbyStatePayload {
   visibility?: RoomVisibility;
   players: LobbyPlayerInfo[];
   canStart?: boolean;
+  roundNumber?: number;
 }
 
 export interface PlayerToggleReadyPayload {

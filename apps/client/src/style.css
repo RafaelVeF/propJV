@@ -8265,6 +8265,26 @@ body {
   background: rgba(255, 255, 255, 0.16);
 }
 
+.lobby-leaderboard-item {
+  display: grid;
+  grid-template-columns: 5rem minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 1rem;
+}
+
+.lobby-leaderboard-rank {
+  color: var(--color-cyan);
+  font-family: var(--font-display);
+  font-size: 1.1rem;
+}
+
+.lobby-leaderboard-score {
+  color: #fbbf24;
+  font-family: var(--font-display);
+  font-weight: 500;
+  white-space: nowrap;
+}
+
 #view-lobby .player-item {
   border-radius: 0;
   background: transparent;
