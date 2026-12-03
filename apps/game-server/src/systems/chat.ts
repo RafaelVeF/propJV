@@ -23,6 +23,7 @@ export interface ChatContext {
   commandsEnabled: boolean;
   players: Map<string, Player>;
   broadcastToRoom: (roomKey: string, msg: NetworkMessage) => void;
+  broadcastChatMessage: (role: PlayerRole, msg: NetworkMessage) => void;
   killTarget: (targetId: string) => void;
   damageTarget: (targetId: string, damage: number) => void;
   isGod: (targetId: string) => boolean;
@@ -460,14 +461,15 @@ export function handleChatMessage(payload: unknown, ctx: ChatContext): void {
     }
   }
 
-  // Message normal diffusé au salon
-  broadcastToRoom(roomKey, {
+  // En manche, les messages joueurs restent dans leur équipe. Hors manche, le chat reste commun.
+  if (!sender) return;
+  ctx.broadcastChatMessage(sender.role, {
     type: MessageType.CHAT_MESSAGE,
     payload: {
       id: `${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
       senderId: playerId,
       senderName,
-      senderRole: sender?.role,
+      senderRole: sender.role,
       text: trimmed,
       timestamp: Date.now()
     } satisfies ChatMessagePayload

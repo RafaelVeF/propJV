@@ -354,6 +354,25 @@ function broadcastToRoom(roomKey: string, message: NetworkMessage, excludeWs?: W
     });
 }
 
+/** Diffuse un message de chat aux joueurs ayant le même rôle dans une manche. */
+function broadcastToPlayersWithRole(
+    roomKey: string,
+    players: Map<string, Player>,
+    role: PlayerRole,
+    message: NetworkMessage
+) {
+    const dataString = JSON.stringify(message);
+    clients.forEach((playerId, clientWs) => {
+        if (
+            clientRooms.get(clientWs) === roomKey &&
+            clientWs.readyState === WebSocket.OPEN &&
+            players.get(playerId)?.role === role
+        ) {
+            clientWs.send(dataString);
+        }
+    });
+}
+
 /** Envoie un message à un seul joueur d'un salon */
 function sendToPlayer(roomKey: string, playerId: string, message: NetworkMessage) {
     const dataString = JSON.stringify(message);
@@ -1926,6 +1945,14 @@ wss.on('connection', (ws) => {
                         commandsEnabled: room.roundManager.getPhase() === GamePhase.HIDING || room.roundManager.getPhase() === GamePhase.HUNTING,
                         players: room.players,
                         broadcastToRoom,
+                        broadcastChatMessage: (role, chatMessage) => {
+                            const phase = room.roundManager.getPhase();
+                            if (phase === GamePhase.HIDING || phase === GamePhase.HUNTING) {
+                                broadcastToPlayersWithRole(room.key, room.players, role, chatMessage);
+                            } else {
+                                broadcastToRoom(room.key, chatMessage);
+                            }
+                        },
                         killTarget: (targetId) => killPlayer(room, targetId),
                         damageTarget: (targetId, dmg) => applyDamage(room, targetId, dmg),
                         isGod: (targetId) => room.godPlayers.has(targetId),
