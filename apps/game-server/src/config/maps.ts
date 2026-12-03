@@ -61,3 +61,44 @@ export function getMapConfig(mapId: string, subMapName?: string | null): MapGame
   }
   return MAP_CONFIG[mapId] ?? DEFAULT_MAP_CONFIG;
 }
+
+// =========================================================================
+// Salle d'attente des chasseurs
+// =========================================================================
+
+/**
+ * Pendant la phase de cachette, les chasseurs attendent dans une zone fermée, loin des props
+ * (sinon ils les voient bouger derrière le bandeau). Ils rejoignent leur vrai point
+ * d'apparition au début de la chasse.
+ * map_01_32p : centre de la cour d'herbe (cases 36 à 69 x 39 à 57, entièrement entourée de murs).
+ * Une carte absente de cette liste garde l'ancien comportement (attente sur le point d'apparition).
+ */
+export const HUNTER_WAITING_AREAS: Record<string, { x: number; y: number }> = {
+  map_01_32p: { x: 1696, y: 1552 }
+};
+
+/** Écart entre deux chasseurs dans la salle d'attente (ils ne se chevauchent pas) */
+const WAITING_SPACING = 48;
+
+/**
+ * Place du n-ième chasseur (0, 1, 2...) dans la salle d'attente de la carte : le premier au
+ * centre, les suivants en cercles autour. null si la carte n'a pas de salle d'attente.
+ */
+export function getHunterWaitingPoint(mapId: string, index: number): { x: number; y: number } | null {
+  const center = HUNTER_WAITING_AREAS[mapId];
+  if (!center) return null;
+  if (index <= 0) return { ...center };
+  // Cercle k : 6k places, rayon k x WAITING_SPACING
+  let ring = 1;
+  let first = 1;
+  while (index >= first + ring * 6) {
+    first += ring * 6;
+    ring += 1;
+  }
+  const slots = ring * 6;
+  const angle = ((index - first) / slots) * Math.PI * 2;
+  return {
+    x: Math.round(center.x + Math.cos(angle) * ring * WAITING_SPACING),
+    y: Math.round(center.y + Math.sin(angle) * ring * WAITING_SPACING)
+  };
+}
