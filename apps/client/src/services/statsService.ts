@@ -252,10 +252,11 @@ async function statsRequest<T>(path: string): Promise<T> {
   }
 
   if (!response.ok || !data) {
+    const isServerError = response.status >= 500;
     const message =
-      typeof data?.message === 'string'
+      !isServerError && typeof data?.message === 'string' && data.message.trim()
         ? data.message
-        : `Erreur lors du chargement des statistiques (${response.status}).`;
+        : 'Statistiques indisponibles pour le moment.';
     throw new StatsServiceError(message, response.status);
   }
 

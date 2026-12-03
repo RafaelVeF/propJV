@@ -5494,7 +5494,7 @@ body {
   text-align: right;
 }
 
-/* Chronologie des actions (Journal de combat MongoDB) */
+/* Chronologie des actions */
 .stats-timeline-scroll {
   flex: 1;
   overflow-y: auto;
@@ -6574,7 +6574,7 @@ body {
 
 .local-servers-cols-head {
   display: grid;
-  grid-template-columns: 1.35fr 0.95fr 0.85fr 0.6fr 0.95fr;
+  grid-template-columns: 1.5fr 0.9fr 0.65fr 0.95fr;
   gap: 0.85rem;
   padding: 0.25rem 0.65rem 0.5rem;
   border-bottom: 1px solid rgba(255, 255, 255, 0.08);
@@ -6610,7 +6610,7 @@ body {
 
 .local-server-row {
   display: grid;
-  grid-template-columns: 1.35fr 0.95fr 0.85fr 0.6fr 0.95fr;
+  grid-template-columns: 1.5fr 0.9fr 0.65fr 0.95fr;
   gap: 0.85rem;
   align-items: center;
   padding: 0.85rem 0.65rem;
@@ -6712,15 +6712,6 @@ body {
   font-family: var(--font-main);
   font-size: 0.75rem;
   color: var(--color-text-muted);
-}
-
-.local-srv-map {
-  font-family: var(--font-main);
-  font-size: 0.84rem;
-  color: var(--color-text-muted);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 /* Étiquettes plates informatives de statut (sans effet de bouton ni cursor: pointer) */

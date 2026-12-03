@@ -1,3 +1,13 @@
+import {
+  buildPropCatalog,
+  DEFAULT_MAP_ID,
+  findDefaultPropByName,
+  getMapDisplayName,
+  isHumanPropName,
+  parseDecorTiles,
+  type PropDefinition,
+  type TiledMapLike,
+} from '@prop-hunt/shared';
 import { switchView, navigateTo } from './viewManager';
 import { isAuthenticated, onAuthChange, getCurrentUser } from '../services/authService';
 import {
@@ -27,35 +37,36 @@ type ReportSubView = 'scoreboard' | 'timeline';
 
 interface PropMeta {
   label: string;
-  sprite: string;
+  sprite: string | null;
 }
 
-const PROP_CATALOG: Record<string, PropMeta> = {
-  prop_can: {
-    label: 'Canette',
-    sprite: '/assets/props/can/Can_F.png',
-  },
-  prop_chair: {
-    label: 'Chaise',
-    sprite: '/assets/props/chair/Chair_F.png',
-  },
-  prop_desk: {
-    label: 'Bureau',
-    sprite: '/assets/props/desk/Desk_F.png',
-  },
-  prop_bag: {
-    label: 'Sac à dos',
-    sprite: '/assets/props/bag/Bag_F.png',
-  },
-  prop_wall_painting: {
-    label: 'Tableau mural',
-    sprite: '/assets/props/board/Tableau_Mur.png',
-  },
-  prop_vending_machine: {
-    label: 'Distributeur',
-    sprite: '/assets/props/vending_machine/Vending_machine_F.png',
-  },
-};
+const decorPropRegistry = new Map<string, PropDefinition>();
+let decorPropLoadPromise: Promise<void> | null = null;
+
+function ensureDecorPropCatalogLoaded(): Promise<void> {
+  if (decorPropLoadPromise) return decorPropLoadPromise;
+  decorPropLoadPromise = (async () => {
+    try {
+      const response = await fetch(`/assets/maps/${DEFAULT_MAP_ID}.tmj`);
+      if (!response.ok) return;
+      const mapData = (await response.json()) as TiledMapLike;
+      const tiles = parseDecorTiles(mapData);
+      const catalog = buildPropCatalog(tiles);
+      for (const prop of catalog.props) {
+        if (isHumanPropName(prop.internalName)) continue;
+        decorPropRegistry.set(prop.internalName.toLowerCase(), prop);
+      }
+    } catch {
+      // Dégradé silencieux : on résout toujours les props de base via DEFAULT_PROPS
+    }
+  })();
+  return decorPropLoadPromise;
+}
+
+function resolvePropSprite(prop: PropDefinition): string | null {
+  const path = prop.assetPath || prop.variants?.[0]?.assetPath || '';
+  return path.trim() ? path.trim() : null;
+}
 
 const TAUNT_LABELS: Record<string, string> = {
   taunt_chicken: 'Cot-cot',
@@ -66,12 +77,6 @@ const TAUNT_LABELS: Record<string, string> = {
 const CLASS_LABELS: Record<string, string> = {
   seeker_recruit: 'Recrue',
   seeker_juggernaut: 'Colosse',
-};
-
-const MAP_LABELS: Record<string, string> = {
-  map_test: 'La map de test',
-  map_01_16p: 'Complexe 16J',
-  map_01_32p: 'Complexe 32J',
 };
 
 // Animation fluide des compteurs numériques (0 -> cible)
@@ -167,17 +172,77 @@ function formatDateTime(dateInput: string | null | undefined): string {
 
 function getPropMeta(propInternalName: string | null | undefined): PropMeta | null {
   if (!propInternalName) return null;
-  if (PROP_CATALOG[propInternalName]) {
-    return PROP_CATALOG[propInternalName];
+  const trimmed = propInternalName.trim();
+  if (!trimmed || isHumanPropName(trimmed)) return null;
+
+  const defaultProp = findDefaultPropByName(trimmed);
+  if (defaultProp) {
+    return {
+      label: defaultProp.displayName,
+      sprite: resolvePropSprite(defaultProp),
+    };
   }
-  const fallbackLabel = propInternalName
-    .replace(/^(prop|decor)_/, '')
+
+  const decorProp = decorPropRegistry.get(trimmed.toLowerCase());
+  if (decorProp) {
+    return {
+      label: decorProp.displayName,
+      sprite: resolvePropSprite(decorProp),
+    };
+  }
+
+  const fallbackLabel = trimmed
+    .replace(/^(prop|decor)_/i, '')
     .replace(/_/g, ' ')
     .replace(/\b\w/g, (l) => l.toUpperCase());
   return {
     label: fallbackLabel,
-    sprite: '/assets/props/can/Can_F.png',
+    sprite: null,
   };
+}
+
+function renderPropShowcase(
+  propInternalName: string | null | undefined,
+  imgId: string,
+  emptyId: string,
+  nameId: string,
+  emptyLabel = 'Aucun prop joué'
+): PropMeta | null {
+  const propMeta = getPropMeta(propInternalName);
+  const imgEl = document.getElementById(imgId) as HTMLImageElement | null;
+  const emptyEl = document.getElementById(emptyId);
+
+  if (propMeta) {
+    setText(nameId, propMeta.label.toUpperCase());
+    if (imgEl && propMeta.sprite) {
+      imgEl.onerror = () => {
+        imgEl.classList.add('hidden');
+        imgEl.removeAttribute('src');
+        if (emptyEl) emptyEl.classList.remove('hidden');
+      };
+      imgEl.src = propMeta.sprite;
+      imgEl.alt = propMeta.label;
+      imgEl.classList.remove('hidden');
+      if (emptyEl) emptyEl.classList.add('hidden');
+    } else {
+      if (imgEl) {
+        imgEl.classList.add('hidden');
+        imgEl.removeAttribute('src');
+      }
+      if (emptyEl) emptyEl.classList.remove('hidden');
+    }
+    return propMeta;
+  }
+
+  setText(nameId, emptyLabel.toUpperCase());
+  if (imgEl) {
+    imgEl.classList.add('hidden');
+    imgEl.removeAttribute('src');
+  }
+  if (emptyEl) {
+    emptyEl.classList.remove('hidden');
+  }
+  return null;
 }
 
 function formatTauntName(tauntInternalName: string | null | undefined): string {
@@ -203,11 +268,7 @@ function formatClassName(classInternalName: string | null | undefined): string {
 }
 
 function formatMapName(mapInternalName: string | null | undefined): string {
-  if (!mapInternalName) return 'Carte inconnue';
-  if (MAP_LABELS[mapInternalName]) {
-    return MAP_LABELS[mapInternalName];
-  }
-  return mapInternalName.replace(/^map_/, 'Map ').replace(/_/g, ' ');
+  return getMapDisplayName(mapInternalName, 'fr');
 }
 
 function isMatchVictory(match: RecentMatchItem): boolean {
@@ -373,17 +434,16 @@ export function renderStats(): string {
                   </div>
                 </div>
 
-                <!-- Vitrine visuelle du Prop fétiche (illustrant la donnée MongoDB) -->
+                <!-- Vitrine visuelle du Prop fétiche -->
                 <div class="stats-role-showcase-col">
                   <div class="stats-showcase-header">
                     <span class="stats-section-caption">PROP FÉTICHE</span>
-                    <strong class="stats-showcase-title purple-text" id="stat-hider-fav-prop-name">—</strong>
+                    <strong class="stats-showcase-title purple-text" id="stat-hider-fav-prop-name">AUCUN PROP JOUÉ</strong>
                   </div>
 
                   <div class="stats-sprite-stage" id="stat-hider-fav-prop-stage">
                     <span class="stats-no-prop-dash" id="stat-hider-fav-prop-empty">—</span>
                     <img
-                      src="/assets/props/can/Can_F.png"
                       alt="Prop fétiche"
                       class="pixel-sprite stats-hero-sprite hidden"
                       id="stat-hider-fav-prop-img"
@@ -495,27 +555,26 @@ export function renderStats(): string {
           <section class="stats-tab-panel" id="stats-panel-global" data-panel="global" aria-label="Statistiques globales de la communauté">
             <!-- 1. Bandeau communautaire épuré en 2 colonnes égales -->
             <div class="stats-global-community-strip">
-              <!-- Colonne 1 : L'Objet Star (Prop le plus utilisé - MongoDB) -->
+              <!-- Colonne 1 : L'Objet Star (Prop le plus utilisé) -->
               <div class="stats-global-summary-cell">
                 <span class="stats-kpi-label">L'OBJET STAR</span>
                 <div class="stats-global-star-prop-box">
                   <div class="stats-global-star-sprite-wrap">
                     <span class="stats-no-prop-dash" id="stat-global-star-prop-empty">—</span>
                     <img
-                      src="/assets/props/can/Can_F.png"
                       alt="Prop le plus utilisé"
                       class="pixel-sprite stats-global-star-sprite hidden"
                       id="stat-global-star-prop-img"
                     />
                   </div>
                   <div class="stats-global-star-info">
-                    <strong class="stats-global-star-name purple-text" id="stat-global-star-prop-name">—</strong>
-                    <span class="stats-kpi-sub" id="stat-global-star-prop-meta">AUCUNE DONNÉE TÉLÉMÉTRIQUE</span>
+                    <strong class="stats-global-star-name purple-text" id="stat-global-star-prop-name">AUCUN PROP JOUÉ</strong>
+                    <span class="stats-kpi-sub" id="stat-global-star-prop-meta">AUCUNE TRANSFORMATION ENREGISTRÉE</span>
                   </div>
                 </div>
               </div>
 
-              <!-- Colonne 2 : La Classe Seeker Star (Classe la plus jouée - SQL) -->
+              <!-- Colonne 2 : La Classe Seeker Star (Classe la plus jouée) -->
               <div class="stats-global-summary-cell">
                 <span class="stats-kpi-label">LA CLASSE SEEKER STAR</span>
                 <div class="stats-global-star-prop-box">
@@ -602,13 +661,13 @@ export function renderStats(): string {
               </div>
             </div>
 
-            <!-- 2. Indicateurs de télémétrie & Équilibrage par carte -->
+            <!-- 2. Indicateurs globaux & Équilibrage par carte -->
             <div class="stats-admin-lower-grid">
-              <!-- Colonne gauche : Télémétrie globale -->
+              <!-- Colonne gauche : Statistiques globales -->
               <div class="stats-admin-telemetry-col">
                 <div class="stats-lb-col-header">
                   <h3 class="stats-section-title cyan-text">MÉTRIQUES D'ÉQUILIBRAGE</h3>
-                  <span class="stats-recent-meta">MONGODB</span>
+                  <span class="stats-recent-meta">STATISTIQUES GLOBALES</span>
                 </div>
                 <div class="stats-admin-meta-list">
                   <div class="stats-flat-row">
@@ -659,7 +718,7 @@ function renderAdminMapRow(map: AdminMapBalanceItem): string {
   return `
     <div class="stats-admin-map-row">
       <div class="stats-admin-map-name-wrap">
-        <strong class="stats-lb-username">${escapeHtml(map.name)}</strong>
+        <strong class="stats-lb-username">${escapeHtml(formatMapName(map.internalName))}</strong>
         <span class="stats-tp-loadout">${escapeHtml(map.internalName)}</span>
       </div>
       <span class="stats-lb-stat">${map.totalMatches}</span>
@@ -818,9 +877,12 @@ function renderTeamParticipantRow(
   if (p.role === 'HIDER') {
     const propMeta = getPropMeta(p.final_prop_name);
     if (propMeta) {
+      const spriteHtml = propMeta.sprite
+        ? `<img src="${escapeHtml(propMeta.sprite)}" alt="${escapeHtml(propMeta.label)}" class="pixel-sprite stats-tp-prop-sprite" onerror="this.style.display='none'" />`
+        : '';
       loadoutHtml = `
         <div class="stats-tp-final-prop">
-          <img src="${propMeta.sprite}" alt="${escapeHtml(propMeta.label)}" class="pixel-sprite stats-tp-prop-sprite" />
+          ${spriteHtml}
           <span>${escapeHtml(propMeta.label)}</span>
         </div>
       `;
@@ -832,12 +894,13 @@ function renderTeamParticipantRow(
     loadoutHtml = `<span class="stats-tp-loadout-text">${escapeHtml(className)}</span>`;
   }
 
-  const propsUsedNames =
+  const usedPropLabels =
     p.role === 'HIDER' && telemetryPlayer?.propsUsed && telemetryPlayer.propsUsed.length > 0
       ? telemetryPlayer.propsUsed
-          .map((key) => getPropMeta(key)?.label ?? key)
-          .join(', ')
-      : null;
+          .map((key) => getPropMeta(key)?.label ?? null)
+          .filter((label): label is string => Boolean(label))
+      : [];
+  const propsUsedNames = usedPropLabels.length > 0 ? usedPropLabels.join(', ') : null;
 
   return `
     <div class="stats-team-player-row ${isMe ? 'is-current-user' : ''}">
@@ -1046,13 +1109,13 @@ function renderMatchDetailsDOM(
       </div>
     </div>
 
-    <!-- SOUS-PANNEAU 2 : CHRONOLOGIE DES ACTIONS (JOURNAL DE COMBAT MONGODB) -->
+    <!-- SOUS-PANNEAU 2 : CHRONOLOGIE DES ACTIONS -->
     <div class="stats-report-subpanel" id="stats-report-subpanel-timeline" data-subpanel="timeline">
       <div class="stats-timeline-scroll">
         ${
           events.length > 0
             ? events.map((ev) => formatTelemetryEventLine(ev, userMap)).join('')
-            : `<div class="stats-empty-line">Aucun événement télémétrique enregistré pour cette partie.</div>`
+            : `<div class="stats-empty-line">Aucun événement enregistré pour cette partie.</div>`
         }
       </div>
     </div>
@@ -1346,29 +1409,13 @@ export function initStats(): void {
         stats.damage_taken_total ?? 0
       );
 
-      const propMeta = getPropMeta(telemetry?.favoriteProp);
-      const favImg = document.getElementById('stat-hider-fav-prop-img') as HTMLImageElement | null;
-      const favEmpty = document.getElementById('stat-hider-fav-prop-empty');
-
-      if (propMeta) {
-        setText('stat-hider-fav-prop-name', propMeta.label.toUpperCase());
-        if (favImg) {
-          favImg.src = propMeta.sprite;
-          favImg.alt = propMeta.label;
-          favImg.classList.remove('hidden');
-        }
-        if (favEmpty) {
-          favEmpty.classList.add('hidden');
-        }
-      } else {
-        setText('stat-hider-fav-prop-name', '—');
-        if (favImg) {
-          favImg.classList.add('hidden');
-        }
-        if (favEmpty) {
-          favEmpty.classList.remove('hidden');
-        }
-      }
+      renderPropShowcase(
+        telemetry?.favoriteProp,
+        'stat-hider-fav-prop-img',
+        'stat-hider-fav-prop-empty',
+        'stat-hider-fav-prop-name',
+        'Aucun prop joué'
+      );
     } else {
       animateNumber(document.getElementById('stat-seeker-wins'), stats.seeker_wins ?? 0);
       animateNumber(document.getElementById('stat-seeker-elims'), stats.total_eliminations ?? 0);
@@ -1435,33 +1482,21 @@ export function initStats(): void {
     const { leaderboards, starProp, favoriteSeekerClass } = payload;
 
     // 1. L'Objet Star (Prop #1 de la communauté)
-    const propMeta = getPropMeta(starProp?.prop);
-    const starImg = document.getElementById('stat-global-star-prop-img') as HTMLImageElement | null;
-    const starEmpty = document.getElementById('stat-global-star-prop-empty');
+    const starPropMeta = renderPropShowcase(
+      starProp?.prop,
+      'stat-global-star-prop-img',
+      'stat-global-star-prop-empty',
+      'stat-global-star-prop-name',
+      'Aucun prop joué'
+    );
 
-    if (starProp && propMeta) {
-      setText('stat-global-star-prop-name', propMeta.label.toUpperCase());
+    if (starProp && starPropMeta) {
       setText(
         'stat-global-star-prop-meta',
         `${starProp.count} UTILISATION${starProp.count > 1 ? 'S' : ''} · ${starProp.usagePercent}% DE SÉLECTION`
       );
-      if (starImg) {
-        starImg.src = propMeta.sprite;
-        starImg.alt = propMeta.label;
-        starImg.classList.remove('hidden');
-      }
-      if (starEmpty) {
-        starEmpty.classList.add('hidden');
-      }
     } else {
-      setText('stat-global-star-prop-name', '—');
-      setText('stat-global-star-prop-meta', 'AUCUN PROP ENREGISTRÉ');
-      if (starImg) {
-        starImg.classList.add('hidden');
-      }
-      if (starEmpty) {
-        starEmpty.classList.remove('hidden');
-      }
+      setText('stat-global-star-prop-meta', 'AUCUNE TRANSFORMATION ENREGISTRÉE');
     }
 
     // 2. La Classe Seeker Star (la plus jouée)
@@ -1511,7 +1546,10 @@ export function initStats(): void {
 
     isGlobalLoading = true;
     try {
-      const payload = await fetchGlobalStats(forceRefresh);
+      const [payload] = await Promise.all([
+        fetchGlobalStats(forceRefresh),
+        ensureDecorPropCatalogLoaded(),
+      ]);
       cachedGlobalPayload = payload;
       if (activeScope === 'global') {
         populateGlobalStats(payload);
@@ -1521,7 +1559,7 @@ export function initStats(): void {
         const message =
           error instanceof StatsServiceError
             ? error.message
-            : 'Impossible de charger les statistiques globales.';
+            : 'Statistiques indisponibles pour le moment.';
         const hidersListEl = document.getElementById('stats-lb-hiders-list');
         if (hidersListEl) {
           hidersListEl.innerHTML = `<div class="stats-empty-line stats-error-indicator">${escapeHtml(message)}</div>`;
@@ -1736,13 +1774,14 @@ export function initStats(): void {
     }
     if (stateBanner) {
       stateBanner.classList.remove('hidden');
-      stateBanner.innerHTML = `<span class="stats-loading-indicator">Synchronisation télémétrique en cours...</span>`;
+      stateBanner.innerHTML = `<span class="stats-loading-indicator">Chargement des statistiques...</span>`;
     }
 
     try {
       const [myPayload] = await Promise.all([
         fetchMyStats(),
         loadGlobalStats(false),
+        ensureDecorPropCatalogLoaded(),
       ]);
       if (stateBanner) {
         stateBanner.classList.add('hidden');
@@ -1755,7 +1794,7 @@ export function initStats(): void {
         const message =
           error instanceof StatsServiceError
             ? error.message
-            : 'Impossible de charger les statistiques.';
+            : 'Statistiques indisponibles pour le moment.';
         stateBanner.innerHTML = `<span class="stats-error-indicator">${escapeHtml(message)}</span>`;
       }
     } finally {

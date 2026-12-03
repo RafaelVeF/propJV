@@ -9,7 +9,7 @@ import {
 } from '@prop-hunt/shared';
 
 const maps = [
-  { id: 'map_a', name: 'Complexe', subMaps: ['Bureaux', 'Salle de TP', 'Carte Entière'] },
+  { id: 'map_a', name: 'Carte entière', subMaps: ['Bureaux', 'Salle de TP', 'Carte Entière'] },
   { id: 'map_b', name: 'Entrepôt', subMaps: [] }
 ];
 

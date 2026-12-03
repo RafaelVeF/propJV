@@ -34,8 +34,14 @@ function createMockSqlConnection() {
 
             if (normalized.startsWith('SELECT map_id AS id, internal_name FROM maps WHERE internal_name = ?')) {
                 const requested = values?.[0];
-                if (requested === 'map_01_32p') {
-                    return [[{ id: 30002, internal_name: 'map_01_32p' }] as unknown as T, []];
+                const mapCatalog: Record<string, number> = {
+                    map_01_32p: 2,
+                    map_01_32p_bureaux: 30001,
+                    map_01_32p_salle_de_tp: 30002,
+                    map_01_32p_salle_examen: 30003,
+                };
+                if (typeof requested === 'string' && mapCatalog[requested] !== undefined) {
+                    return [[{ id: mapCatalog[requested], internal_name: requested }] as unknown as T, []];
                 }
                 return [[] as unknown as T, []];
             }
@@ -145,14 +151,14 @@ describe('Service persistMatchReport (/api/internal/matches/report)', () => {
         );
 
         assert.equal(result.matchId, 777);
-        assert.equal(result.mapInternalName, 'map_01_32p');
+        assert.equal(result.mapInternalName, 'map_01_32p_salle_de_tp');
         assert.equal(result.persistedPlayersCount, 2);
         assert.equal(result.telemetryStored, true);
         assert.deepEqual(warnings, []);
         assert.deepEqual(getState(), { committed: true, rolledBack: false, released: true });
 
         const matchInsert = queries.find((q) => q.sql.includes('INSERT INTO matches ('))!;
-        assert.equal(matchInsert.values?.[5], 30002, 'map_id résolu via internal_name');
+        assert.equal(matchInsert.values?.[5], 30002, 'map_id résolu via internal_name (map_01_32p_salle_de_tp)');
 
         const muInserts = queries.filter((q) => q.sql.includes('INSERT INTO matches_users'));
         assert.equal(muInserts.length, 2);
@@ -162,10 +168,10 @@ describe('Service persistMatchReport (/api/internal/matches/report)', () => {
         assert.equal(muInserts[1].values?.[16], 5, 'seeker_class_id résolu pour seeker_recruit');
 
         assert.equal(telemetryDocs.length, 1);
-        assert.equal(telemetryDocs[0].map, 'map_01_32p');
+        assert.equal(telemetryDocs[0].map, 'map_01_32p_salle_de_tp');
     });
 
-    it('2. Ne fait pas planter le match si un prop inconnu, numérique volatile ou une carte inconnue est reçu', async () => {
+    it('2. Ne fait pas planter le match si un prop inconnu ou numérique volatile est reçu (carte valide)', async () => {
         const { conn, queries, getState } = createMockSqlConnection();
         const warnings: string[] = [];
 
@@ -178,7 +184,7 @@ describe('Service persistMatchReport (/api/internal/matches/report)', () => {
         const result = await persistMatchReport(
             {
                 serverId: 'srv-local-01',
-                mapInternalName: 'map_inconnue_future',
+                mapInternalName: 'map_01_32p#Salle Examen',
                 durationSec: 90,
                 winningTeam: 'SEEKER',
                 players: [
@@ -235,15 +241,52 @@ describe('Service persistMatchReport (/api/internal/matches/report)', () => {
         );
 
         assert.equal(result.matchId, 777);
-        assert.equal(result.mapInternalName, 'map_01_32p', 'repli sur DEFAULT_MAP_ID');
+        assert.equal(result.mapInternalName, 'map_01_32p_salle_examen');
         assert.equal(result.persistedPlayersCount, 2);
         assert.deepEqual(getState(), { committed: true, rolledBack: false, released: true });
+
+        const matchInsert = queries.find((q) => q.sql.includes('INSERT INTO matches ('))!;
+        assert.equal(matchInsert.values?.[5], 30003, 'map_id résolu pour map_01_32p_salle_examen');
 
         const muInserts = queries.filter((q) => q.sql.includes('INSERT INTO matches_users'));
         assert.equal(muInserts[0].values?.[15], null, 'prop inconnu -> final_prop_id NULL sans crash');
         assert.equal(muInserts[1].values?.[15], null, 'ID numérique volatile rejeté -> final_prop_id NULL');
-        assert.ok(warnings.some((w) => w.includes('Carte inconnue')));
         assert.ok(warnings.some((w) => w.includes('Prop inconnu "decor_objet_non_synchro"')));
         assert.ok(warnings.some((w) => w.includes('Identifiant numérique volatile')));
+    });
+
+    it('3. Rejette une carte inconnue avec avertissement explicite sans repli silencieux vers map_01_32p', async () => {
+        const { conn, queries, getState } = createMockSqlConnection();
+        const warnings: string[] = [];
+
+        const mongoDb: MongoDbLike = {
+            collection() {
+                return { async insertOne() { return {}; } };
+            }
+        };
+
+        await assert.rejects(
+            () =>
+                persistMatchReport(
+                    {
+                        serverId: 'srv-local-01',
+                        mapInternalName: 'map_inconnue_future',
+                        durationSec: 90,
+                        winningTeam: 'SEEKER',
+                        players: [],
+                        events: [],
+                    },
+                    {
+                        getSqlConnection: async () => conn,
+                        getMongoDb: async () => mongoDb,
+                        warn: (...args) => warnings.push(args.map(String).join(' ')),
+                    }
+                ),
+            /Carte inconnue "map_inconnue_future"/
+        );
+
+        assert.deepEqual(getState(), { committed: false, rolledBack: true, released: true });
+        assert.equal(queries.filter((q) => q.sql.includes('INSERT INTO matches')).length, 0);
+        assert.ok(warnings.some((w) => w.includes('map_inconnue_future')));
     });
 });

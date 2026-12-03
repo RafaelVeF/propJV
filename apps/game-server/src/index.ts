@@ -62,6 +62,7 @@ import {
     type MapVoteOption,
     PLAYABLE_MAPS,
     DEFAULT_MAP_ID,
+    getMapInternalName,
     MAP_VOTE_DURATION_SECONDS,
     MAP_VOTE_REVEAL_MS,
     MAP_VOTE_SHOW_CHOSEN_MS,
@@ -1051,7 +1052,7 @@ function buildRoomsList(): PublicRoomInfo[] {
             ...(room.visibility === 'PUBLIC' ? { roomKey: room.key } : {}),
             roomName: room.roomName.trim() || `Salon de ${hostName}`,
             hostName,
-            map: room.mapId,
+            map: getMapInternalName(room.mapId, room.subMapName),
             status,
             playersCount: room.players.size,
             maxPlayers: room.maxPlayers,
@@ -1211,7 +1212,7 @@ function createRoom(isFreeplay: boolean = false): GameRoom {
                 }
             });
 
-            telemetryTracker.startMatch(room.mapId, trackedInitPlayers);
+            telemetryTracker.startMatch(getMapInternalName(room.mapId, room.subMapName), trackedInitPlayers);
         },
         onTimerTick: (phase, timeRemaining) => {
             // Fin du vote : on garde les dernières secondes du compte à rebours pour afficher le résultat
@@ -1520,7 +1521,7 @@ function joinRoom(ws: WebSocket, playerId: string, room: GameRoom, customName?: 
             seekerClass: null
         };
         if (!room.telemetryTracker.isActive()) {
-            room.telemetryTracker.startMatch(room.mapId, [playerInit]);
+            room.telemetryTracker.startMatch(getMapInternalName(room.mapId, room.subMapName), [playerInit]);
         } else {
             room.telemetryTracker.registerPlayer(playerInit);
         }

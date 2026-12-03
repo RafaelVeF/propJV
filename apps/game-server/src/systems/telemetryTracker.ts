@@ -1,5 +1,7 @@
 import {
     DEFAULT_MAP_ID,
+    getMapInternalName,
+    isHumanPropName,
     type MatchReportPayload,
     type MatchReportPlayerPayload,
     type TelemetryEvent,
@@ -50,24 +52,19 @@ export interface TrackedPlayerStats {
 
 /**
  * Filtre les identifiants de props pour ne conserver qu'un `internal_name` stable
- * (exclut `prop_human` et rejette tout ID numérique volatile du type `1000`).
+ * (exclut la forme humaine par défaut et rejette tout ID numérique volatile du type `1000`).
  */
 export function normalizePropInternalName(raw?: string | null): string | null {
     const trimmed = typeof raw === 'string' ? raw.trim() : '';
-    if (!trimmed || trimmed === 'prop_human' || /^\d+$/.test(trimmed)) {
+    if (!trimmed || isHumanPropName(trimmed) || /^\d+$/.test(trimmed)) {
         return null;
     }
     return trimmed;
 }
 
-/** Normalise le nom interne de la carte (retire sous-carte `#...` ou extension `.tmj`). */
+/** Normalise le nom interne de la carte (résout les 4 cartes officielles ; avertit en cas d'identifiant non reconnu). */
 export function normalizeMapInternalName(raw?: string | null): string {
-    const cleaned = (typeof raw === 'string' ? raw : '')
-        .trim()
-        .split('#')[0]
-        .replace(/\.(tmj|json)$/i, '')
-        .trim();
-    return cleaned && !/^\d+$/.test(cleaned) ? cleaned : DEFAULT_MAP_ID;
+    return getMapInternalName(raw, null, { logPrefix: '[Telemetry]' });
 }
 
 export class MatchTelemetryTracker {
