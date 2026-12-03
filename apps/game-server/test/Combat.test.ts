@@ -222,7 +222,7 @@ describe('Système de combat autoritaire', () => {
     const hits = resolveExplosion(minePos, h.id, [onMine, outOfBlast], [], WeaponType.MINE);
     assert.deepStrictEqual(hits, [{ playerId: 'victim', damage: mineDef.damage }]);
 
-    // Limite max 5 mines posées simultanément
+    // Limite max 5 mines posées simultanément + recharge 10s
     const arsenal = new HunterArsenal();
     let now = 1000;
     for (let i = 0; i < mineDef.maxDeployed!; i++) {
@@ -231,8 +231,13 @@ describe('Système de combat autoritaire', () => {
       now += mineDef.cooldownMs;
     }
     assert.strictEqual(arsenal.checkUse(WeaponType.MINE, now), 'MAX_DEPLOYED');
-    arsenal.setDeployedMines(mineDef.maxDeployed! - 1);
+    // MODIFIEE
+    arsenal.setDeployedMines(mineDef.maxDeployed! - 1, now);
+    assert.strictEqual(arsenal.checkUse(WeaponType.MINE, now), 'NO_AMMO');
+    const rechargeMs = (mineDef as { rechargeMs?: number }).rechargeMs ?? 10_000;
+    now += rechargeMs;
     assert.strictEqual(arsenal.checkUse(WeaponType.MINE, now), null);
+    // Fin modif
   });
 
   it('14. Distinction Hider / objet du décor / mur / vide pour la pénalité Seeker', () => {
