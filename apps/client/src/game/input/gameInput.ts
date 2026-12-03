@@ -118,7 +118,7 @@ export function registerGameInput(deps: GameInputDeps): void {
       return;
     }
 
-    // 3. Chasseur : sélection d'arme (1..5), rechargement (R) et roue d'emotes (E)
+    // 3. Chasseur : sélection d'arme (1..5), rechargement (R), roue d'emotes (E) et ramassage d'une mine (F)
     if (state.localPlayerRole === PlayerRole.HUNTER) {
       if (key === 'e' && player.health > 0) {
         emoteWheel.toggle();
@@ -131,6 +131,10 @@ export function registerGameInput(deps: GameInputDeps): void {
       }
       if (key === 'r') {
         weapons.requestReload();
+        return;
+      }
+      if (key === 'f') {
+        weapons.requestMinePickup();
         return;
       }
     }

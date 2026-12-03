@@ -22,7 +22,8 @@ import {
   resolveExplosion,
   explosionHitsDecorProp,
   HunterArsenal,
-  WEAPON_HOLD_OFFSET_Y
+  WEAPON_HOLD_OFFSET_Y,
+  findPickableMine
 } from '../src/systems/combat.js';
 
 const chair = DEFAULT_PROPS.find(p => p.internalName === 'prop_chair')!;
@@ -200,11 +201,12 @@ describe('Système de combat autoritaire', () => {
     const h = hunter(0, 100 + WEAPON_HOLD_OFFSET_Y);
     const mineDef = WEAPONS[WeaponType.MINE];
 
-    // Portée et blocage mur identiques à la grenade
+    // Lancer court (plus court que la grenade) et blocage par les murs
+    assert.ok(mineDef.range < WEAPONS[WeaponType.GRENADE].range);
     const { landing } = computeMineLanding(h, { x: 2000, y: 100 }, []);
     assert.ok(Math.abs(landing.x - mineDef.range) < 0.001);
-    const wall: Rectangle = { x: 100, y: 0, width: 20, height: 200 };
-    assert.ok(computeMineLanding(h, { x: 2000, y: 100 }, [wall]).landing.x < 100);
+    const wall: Rectangle = { x: mineDef.range / 2, y: 0, width: 20, height: 200 };
+    assert.ok(computeMineLanding(h, { x: 2000, y: 100 }, [wall]).landing.x < mineDef.range / 2);
 
     // Détection : uniquement prop vivant à courte portée sans mur entre deux
     const minePos = { x: 200, y: 200 };
@@ -282,5 +284,42 @@ describe('Système de combat autoritaire', () => {
     // Grenade : explosion proche d'un décor -> true, dans le vide ou derrière un mur -> false
     assert.strictEqual(explosionHitsDecorProp({ x: 90, y: 86 }, [wall], [decorProp]), true);
     assert.strictEqual(explosionHitsDecorProp({ x: 260, y: 86 }, [wall], [decorProp]), false);
+  });
+
+  it('15. Mine : ramassage par son chasseur et retour dans l\'inventaire', () => {
+    const mineDef = WEAPONS[WeaponType.MINE];
+    const radius = mineDef.pickupRadius!;
+    const mines = [
+      { id: 'a', hunterId: 'h1', x: 100, y: 100, armedAt: 1000 },
+      { id: 'b', hunterId: 'h1', x: 120, y: 100, armedAt: 1000 },
+      { id: 'c', hunterId: 'h2', x: 105, y: 100, armedAt: 1000 },
+      { id: 'd', hunterId: 'h1', x: 300, y: 300, armedAt: 5000 }
+    ];
+
+    // La plus proche de ses propres mines, jamais celle d'un autre chasseur
+    assert.strictEqual(findPickableMine(mines, 'h1', { x: 116, y: 100 }, 2000)?.id, 'b');
+    assert.strictEqual(findPickableMine(mines, 'h2', { x: 100, y: 100 }, 2000)?.id, 'c');
+    // Trop loin
+    assert.strictEqual(findPickableMine(mines, 'h1', { x: 100, y: 100 + radius + 1 }, 2000), null);
+    // Encore en vol (pas posée) : impossible à ramasser
+    assert.strictEqual(findPickableMine(mines, 'h1', { x: 300, y: 300 }, 4000), null);
+    assert.strictEqual(findPickableMine(mines, 'h1', { x: 300, y: 300 }, 5000)?.id, 'd');
+
+    // Inventaire : 5 mines posées -> 0 en stock ; ramasser en rend une, utilisable aussitôt
+    const arsenal = new HunterArsenal();
+    let now = 1000;
+    for (let i = 0; i < mineDef.maxDeployed!; i++) {
+      arsenal.consume(WeaponType.MINE, now);
+      now += mineDef.cooldownMs;
+    }
+    assert.strictEqual(arsenal.getMineCharges(), 0);
+    arsenal.pickUpMine(now);
+    assert.strictEqual(arsenal.getDeployedMines(), mineDef.maxDeployed! - 1);
+    assert.strictEqual(arsenal.getMineCharges(), 1);
+    assert.strictEqual(arsenal.checkUse(WeaponType.MINE, now), null);
+    // Le total inventaire + carte ne dépasse jamais le maximum
+    for (let i = 0; i < 10; i++) arsenal.pickUpMine(now);
+    assert.strictEqual(arsenal.getDeployedMines(), 0);
+    assert.strictEqual(arsenal.getMineCharges(), mineDef.maxDeployed!);
   });
 });

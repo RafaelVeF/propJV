@@ -13,6 +13,7 @@ import {
   type KickedPayload,
   type LobbyStatePayload,
   type MineExplodedPayload,
+  type MineRemovedPayload,
   type Player,
   type PlayerDiedPayload,
   type PlayerHitPayload,
@@ -366,6 +367,10 @@ export function registerGameNetworkHandlers(deps: GameNetworkDeps): void {
   networkManager.on<MineExplodedPayload>(MessageType.MINE_EXPLODED, (payload) => {
     effects.addMineExplosion(payload.mineId, payload.x, payload.y, payload.radius);
     triggerExplosionFeedback(payload.x, payload.y, payload.hunterId, payload.hitPlayerIds);
+  });
+
+  networkManager.on<MineRemovedPayload>(MessageType.MINE_REMOVED, (payload) => {
+    effects.removeMine(payload.mineId);
   });
 
   networkManager.on<ZapStatePayload>(MessageType.ZAP_STATE, (payload) => {

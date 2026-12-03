@@ -37,6 +37,10 @@ export enum MessageType {
   GRENADE_EXPLODED = 'GRENADE_EXPLODED',
   ZAP_STATE = 'ZAP_STATE',
   MINE_EXPLODED = 'MINE_EXPLODED',
+  /** Client -> Serveur : le chasseur ramasse une de ses mines posées (touche F) */
+  MINE_PICKUP = 'MINE_PICKUP',
+  /** Serveur -> Clients : une mine a été ramassée, elle disparaît sans exploser */
+  MINE_REMOVED = 'MINE_REMOVED',
   PLAYER_HIT = 'PLAYER_HIT',
   PLAYER_DIED = 'PLAYER_DIED',
   MAP_LAYOUT = 'MAP_LAYOUT',
@@ -563,6 +567,8 @@ export interface WeaponDefinition {
   triggerRadius?: number;
   /** Nombre max déployé simultanément par chasseur (mine) */
   maxDeployed?: number;
+  /** Distance max (px) entre le chasseur et sa mine pour la ramasser (mine) */
+  pickupRadius?: number;
   /** Part des dégâts conservée au bord de l'explosion (0.35 = 35 %) */
   edgeDamageRatio?: number;
   iconPath?: string;
@@ -618,13 +624,15 @@ export const WEAPONS: Record<WeaponType, WeaponDefinition> = {
     displayName: 'Mines',
     slot: 5,
     damage: 60,
-    range: 220,
+    // Lancer court : la mine se pose près du chasseur (avant : 220)
+    range: 90,
     cooldownMs: 400,
     fuseMs: 350,
     triggerRadius: 22,
     blastRadius: 65,
     edgeDamageRatio: 0.4,
     maxDeployed: 5,
+    pickupRadius: 36,
     iconPath: '/assets/weapons/landmine_launcher.png',
     groundIconPath: '/assets/weapons/landmine.png'
   }
@@ -671,6 +679,12 @@ export interface GrenadeExplodedPayload {
   y: number;
   radius: number;
   hitPlayerIds: string[];
+}
+
+/** Serveur -> Clients : mine ramassée par son chasseur (retirée sans explosion) */
+export interface MineRemovedPayload {
+  mineId: string;
+  hunterId: string;
 }
 
 export interface MineExplodedPayload {

@@ -211,6 +211,12 @@ export class WeaponController {
     });
   }
 
+  /** Touche F : ramasser une de ses mines posées (le serveur vérifie la distance et le propriétaire) */
+  public requestMinePickup(): void {
+    if (!isLocalHunterArmed(this.state) || this.state.currentPhase !== GamePhase.HUNTING) return;
+    networkManager.send(MessageType.MINE_PICKUP, {});
+  }
+
   public requestReload(): void {
     const view = this.weaponView.get(WeaponType.PISTOL);
     if (!isLocalHunterArmed(this.state) || !view) return;

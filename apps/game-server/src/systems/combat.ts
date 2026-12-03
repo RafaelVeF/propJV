@@ -382,6 +382,38 @@ export function explosionHitsDecorProp(
 // ARSENAL D'UN CHASSEUR : munitions, rechargement, zap continu, mines et délais
 // =========================================================================
 
+/** Mine posée, telle que la voit la fonction de ramassage */
+export interface PickableMine extends Point {
+    id: string;
+    hunterId: string;
+    /** Moment où la mine a fini sa course et est posée au sol */
+    armedAt: number;
+}
+
+/**
+ * Mine que le chasseur peut ramasser : une des siennes, déjà posée au sol, à moins de
+ * `radius` px de lui. S'il y en a plusieurs, la plus proche. null sinon.
+ */
+export function findPickableMine<T extends PickableMine>(
+    mines: readonly T[],
+    hunterId: string,
+    hunterPos: Point,
+    now: number,
+    radius: number = WEAPONS[WeaponType.MINE].pickupRadius ?? 36
+): T | null {
+    let best: T | null = null;
+    let bestDist = radius;
+    for (const mine of mines) {
+        if (mine.hunterId !== hunterId || now < mine.armedAt) continue;
+        const dist = Math.hypot(mine.x - hunterPos.x, mine.y - hunterPos.y);
+        if (dist <= bestDist) {
+            best = mine;
+            bestDist = dist;
+        }
+    }
+    return best;
+}
+
 export type UseRefusal = 'COOLDOWN' | 'RELOADING' | 'NO_AMMO' | 'ACTIVE' | 'MAX_DEPLOYED';
 
 export class HunterArsenal {
@@ -465,6 +497,16 @@ export class HunterArsenal {
 
     public getMineCharges(): number {
         return this.mineCharges;
+    }
+
+    /**
+     * Le chasseur a ramassé une de ses mines : elle quitte la carte et revient dans son
+     * inventaire (sans dépasser le plafond inventaire + carte).
+     */
+    public pickUpMine(now: number): void {
+        this.deployedMines = Math.max(0, this.deployedMines - 1);
+        this.mineCharges = Math.min(this.getMaxTotalMines() - this.deployedMines, this.mineCharges + 1);
+        this.syncMineRechargeTimer(now);
     }
 
     public getDeployedMines(): number {
