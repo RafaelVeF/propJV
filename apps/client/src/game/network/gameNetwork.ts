@@ -37,6 +37,7 @@ import type { SpectatorController } from '../spectator/spectatorController';
 import type { ChatManager } from '../ui/ChatManager';
 import type { RoundHud } from '../ui/roundHud';
 import type { VisualEffectsManager } from '../ui/VisualEffects';
+import { tauntVolumeAt } from '../../audio/sfxVolume';
 
 export interface GameNetworkDeps {
   state: GameState;
@@ -350,9 +351,12 @@ export function registerGameNetworkHandlers(deps: GameNetworkDeps): void {
     const px = emitter ? emitter.x : state.view.camX;
     const py = emitter ? emitter.y : state.view.camY;
 
-    const dist = Math.hypot(px - state.view.camX, py - state.view.camY);
+    // Portée limitée : plein volume tout près, silence au-delà de TAUNT_MAX_HEARING_DISTANCE
+    const dist = isSelf ? 0 : Math.hypot(px - state.view.camX, py - state.view.camY);
+    const volume = tauntVolumeAt(dist);
+    if (volume <= 0.005) return;
     const audio = new Audio(resolveTauntAudioPath(payload.soundKey));
-    audio.volume = Math.max(0.08, Math.min(0.65, 1 - dist / 900));
+    audio.volume = volume;
     void audio.play().catch(() => {
       // Lecture audio bloquée ou indisponible dans l'environnement courant
     });

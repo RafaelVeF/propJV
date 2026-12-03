@@ -1,30 +1,7 @@
 import { switchView } from './viewManager';
 import { musicManager } from '../audio/MusicManager';
 import { getCurrentUser, onAuthChange } from '../services/authService';
-
-const STORAGE_KEY_SFX_VOLUME = 'propjv:sfx:volume';
-
-function loadSfxVolume(): number {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY_SFX_VOLUME);
-    if (raw === null) return 80;
-    const parsed = Number(raw);
-    return Number.isFinite(parsed) ? Math.max(0, Math.min(100, Math.round(parsed))) : 80;
-  } catch {
-    return 80;
-  }
-}
-
-function saveSfxVolume(val: number): void {
-  try {
-    localStorage.setItem(
-      STORAGE_KEY_SFX_VOLUME,
-      String(Math.max(0, Math.min(100, Math.round(val))))
-    );
-  } catch {
-    // Ignore si localStorage indisponible
-  }
-}
+import { loadSfxVolume, saveSfxVolume } from '../audio/sfxVolume';
 
 export function renderSettings(): string {
   const initialVolume = musicManager.getVolumePercent();
