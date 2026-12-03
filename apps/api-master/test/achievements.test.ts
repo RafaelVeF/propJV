@@ -165,3 +165,31 @@ describe('Progression de la visite libre (JPO)', () => {
     assert.equal(parseStoredVisitProgress('pas du json'), null);
   });
 });
+
+describe('Visite libre : skins débloqués par les canards', () => {
+  it('ajoute les skins des canards trouvés, sans doublon ni perte', async () => {
+    const { mergeVisitColorUnlocks } = await import('../src/services/visitProgressLogic.js');
+    const flags = { duck_dore: true, duck_diamant: true, duck_fer: false, has_papier: true };
+    assert.deepEqual(mergeVisitColorUnlocks(null, flags), { list: ['gold', 'diamond'], added: ['gold', 'diamond'] });
+    assert.deepEqual(
+      mergeVisitColorUnlocks('{"unlockedAchievementColors":["gold","bronze"],"unlockedColors":["red"]}', flags),
+      { list: ['gold', 'bronze', 'diamond'], added: ['diamond'] }
+    );
+    assert.deepEqual(mergeVisitColorUnlocks({ unlockedAchievementColors: ['gold', 'diamond'] }, flags).added, []);
+    // Une couleur de boutique glissée dans la liste n'est pas conservée
+    assert.deepEqual(mergeVisitColorUnlocks({ unlockedAchievementColors: ['red'] }, {}).list, []);
+  });
+
+  it('chaque canard de la collection débloque un skin de succès', async () => {
+    const { VISIT_DUCK_COLOR_UNLOCKS, isAchievementColorId } = await import('@prop-hunt/shared');
+    const fs = await import('node:fs');
+    const path = await import('node:path');
+    const { fileURLToPath } = await import('node:url');
+    const dir = path.dirname(fileURLToPath(import.meta.url));
+    const content = JSON.parse(fs.readFileSync(path.resolve(dir, '../../client/src/data/freeplayContent.json'), 'utf8'));
+    for (const item of content.collection.items as Array<{ flag: string }>) {
+      const color = VISIT_DUCK_COLOR_UNLOCKS[item.flag];
+      assert.ok(color && isAchievementColorId(color), `skin pour ${item.flag}`);
+    }
+  });
+});

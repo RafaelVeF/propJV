@@ -1,6 +1,11 @@
 import {
   DEFAULT_PROPS,
   HUNTER_HITBOX_RADIUS,
+  getCharacterColorOption,
+  normalizeCharacterColorId,
+  normalizeCharacterHatId,
+  type CharacterColorId,
+  type CharacterHatId,
   getDecorColliders,
   getDecorObjects,
   pickTourRoomVariants,
@@ -24,6 +29,8 @@ import {
   type RenderableCharacter
 } from '../game/render/characterRenderer';
 import { HunterAnimator } from '../game/render/hunterAnimation';
+import { LightingSystem } from '../game/render/lightingSystem';
+import { drawProjectedShadows } from '../game/render/spriteShadows';
 import { VISION_RADIUS } from '../game/state';
 import { buildMapSnapshot } from '../game/ui/Minimap';
 import { InfoPoint, PhotoSpotMarker, drawCameraGlyph } from '../game/tour/InfoPoint';
@@ -62,6 +69,40 @@ import {
   saveVisitProgress
 } from '../services/visitProgressService';
 import type { VisitProgress } from '@prop-hunt/shared';
+import { fetchLockerOverview, loadGuestCharacterColors } from '../services/lockerService';
+
+/**
+ * Apparence du visiteur : celle choisie dans le casier (tenue, couleurs et chapeaux du Hunter
+ * et du Canard), comme en partie. Lue au lancement de la visite.
+ */
+interface VisitorAppearance {
+  skinId?: number;
+  hunterColor: CharacterColorId;
+  hunterHat: CharacterHatId;
+  propColor: CharacterColorId;
+  propHat: CharacterHatId;
+}
+
+let visitorAppearance: VisitorAppearance = { ...loadGuestCharacterColors() };
+
+function syncVisitorAppearance(): void {
+  visitorAppearance = { ...loadGuestCharacterColors() };
+  if (!isVisitProgressSaved()) return;
+  void fetchLockerOverview()
+    .then((overview) => {
+      if (!overview?.success) return;
+      visitorAppearance = {
+        skinId: overview.activeClassId ?? undefined,
+        hunterColor: normalizeCharacterColorId(overview.hunterColor),
+        hunterHat: normalizeCharacterHatId(overview.hunterHat),
+        propColor: normalizeCharacterColorId(overview.propColor),
+        propHat: normalizeCharacterHatId(overview.propHat)
+      };
+    })
+    .catch(() => {
+      // Apparence de base si le casier n'est pas joignable
+    });
+}
 
 /** Flag posé par le PNJ du bureau 7 : la progression est remise à zéro à la fin du dialogue */
 const RESET_PROGRESS_FLAG = 'reset_requested';
@@ -249,6 +290,9 @@ function mountTourSession(
 
   const map = new MapRenderer();
   map.loadMap(TOUR_DATA.meta.mapId || 'map_01_32p');
+  // Même éclairage qu'en partie : cycle jour / nuit, lampes, fenêtres et ombres.
+  // Pas de manche ici, le cycle tourne librement à partir du plein jour.
+  const lighting = new LightingSystem();
 
   let debugCoordsEnabled =
     import.meta.env.DEV &&
@@ -395,9 +439,15 @@ function mountTourSession(
     saveTimer = window.setTimeout(() => {
       saveTimer = null;
       // Message fixe : le texte de l'erreur peut venir du serveur (pas de données externes dans les logs)
-      saveVisitProgress(collectProgress()).catch(() =>
-        console.warn('[TOUR] Sauvegarde de la progression impossible')
-      );
+      saveVisitProgress(collectProgress())
+        .then((colors) => {
+          // Canards trouvés : skins de même matière débloqués dans le casier
+          for (const color of colors) {
+            const label = getCharacterColorOption(color)?.label ?? color;
+            hud.showToast(`Skin « ${label} » débloqué dans le casier !`, 'achievement');
+          }
+        })
+        .catch(() => console.warn('[TOUR] Sauvegarde de la progression impossible'));
     }, SAVE_DELAY_MS);
   };
 
@@ -506,6 +556,7 @@ function mountTourSession(
   dialogueBox.bind();
   refreshTracker();
   void syncVisitAchievements();
+  syncVisitorAppearance();
 
   // Reprise de la progression enregistrée sur le compte. Ce qui a été fait pendant le chargement
   // (quelques secondes au plus) est fusionné avec la sauvegarde plutôt qu'écrasé.
@@ -522,6 +573,8 @@ function mountTourSession(
           hud.showToast('Progression de la visite reprise', 'quest');
         }
         progressReady = true;
+        // Une sauvegarde tout de suite : débloque les skins des canards déjà trouvés auparavant
+        scheduleSave();
       })
       .catch(() => {
         console.warn('[TOUR] Progression du compte non chargée');
@@ -576,6 +629,7 @@ function mountTourSession(
     if (layout && layout !== appliedLayoutRef) {
       appliedLayoutRef = layout;
       preloadPropImages(propImages, layout.catalog.props);
+      lighting.setMapLighting(map.getLightSources(), map.getLightWallGrid(), map.getLightBlockers());
 
       // Pas de hasard pendant la visite : plus petite variante de chaque salle, sauf "variante_visite"
       const fixedRoomVariants = pickTourRoomVariants(layout);
@@ -1146,7 +1200,9 @@ function mountTourSession(
         playerPos,
         viewTransform,
         elapsedSec,
-        duckMuseum
+        duckMuseum,
+        lighting,
+        dtSec
       );
     }
 
@@ -1232,7 +1288,9 @@ function renderTourWorld(
   playerPos: { x: number; y: number },
   viewTransform: { camX: number; camY: number; zoom: number },
   elapsedSec: number,
-  duckMuseum: DuckMuseum
+  duckMuseum: DuckMuseum,
+  lighting: LightingSystem,
+  dtSec: number
 ): void {
   ctx.clearRect(0, 0, canvas.width, canvas.height);
   ctx.save();
@@ -1247,7 +1305,9 @@ function renderTourWorld(
   ctx.translate(-playerPos.x, -playerPos.y);
 
   map.drawGround(ctx, null);
+  map.drawNightLayer(ctx, lighting.getNightFactor());
   drawGroundDecor(ctx, decorObjects, propImages);
+  lighting.drawBeamDust(ctx, viewTransform, canvas.width, canvas.height);
 
   for (const ip of infoPoints) {
     ip.drawGroundZone(ctx, elapsedSec);
@@ -1304,10 +1364,21 @@ function renderTourWorld(
     bodyColor: '#38bdf8',
     glowColor: '#0284c7',
     label: 'Visiteur',
-    hunterAnim: hunterAnimator.get(LOCAL_VISITOR_ID)
+    hunterAnim: hunterAnimator.get(LOCAL_VISITOR_ID),
+    skinId: visitorAppearance.skinId,
+    hunterColor: visitorAppearance.hunterColor,
+    hunterHat: visitorAppearance.hunterHat
   });
 
   applyProximityFade(renderables, playerPos.x, playerPos.y - 16);
+
+  // Ombres portées (soleil, fenêtres, lampes) du décor et du visiteur, sous les sprites
+  drawProjectedShadows(ctx, renderables, propImages, lighting, hunterSprites, undefined, {
+    x: minX,
+    y: minY,
+    width: halfW * 2,
+    height: halfH * 2
+  });
 
   // Tri en profondeur commun : décor, visiteur, PNJ, objets à ramasser et statues du musée.
   // (Avant, PNJ et objets étaient dessinés après tout le reste et passaient devant le mobilier.)
@@ -1317,7 +1388,7 @@ function renderTourWorld(
   const drawables: Array<{ y: number; draw: () => void }> = renderables.map((r) => ({
     y: r.y + r.prop.hitboxRadius,
     draw: () => {
-      if (visitorIsDuck && r.label === 'Visiteur' && drawDuckAvatar(ctx, r.x, r.y, r.prop.hitboxRadius, nowMs)) {
+      if (visitorIsDuck && r.label === 'Visiteur' && drawDuckAvatar(ctx, r.x, r.y, r.prop.hitboxRadius, nowMs, visitorAppearance.propColor, visitorAppearance.propHat)) {
         return;
       }
       drawCharacter(ctx, r, propImages, false, hunterSprites);
@@ -1336,6 +1407,17 @@ function renderTourWorld(
   for (const d of drawables) d.draw();
 
   map.drawAbove(ctx, playerPos.x, playerPos.y - 16);
+  ctx.restore();
+
+  // Lumière par-dessus le monde. Les repères (points d'intérêt, PNJ, étiquettes) viennent
+  // après pour rester lisibles la nuit.
+  lighting.update(dtSec);
+  lighting.render(ctx, canvas.width, canvas.height, viewTransform);
+
+  ctx.save();
+  ctx.translate(canvas.width / 2, canvas.height / 2);
+  ctx.scale(zoom, zoom);
+  ctx.translate(-playerPos.x, -playerPos.y);
 
   duckMuseum.drawLabels(ctx, flags, playerPos.x, playerPos.y);
   for (const ip of infoPoints) {

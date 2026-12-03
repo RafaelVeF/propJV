@@ -53,6 +53,23 @@ export class DialogueBox {
             },
             { signal }
         );
+
+        // Survol à la souris : seulement après un vrai mouvement de souris. Sinon, le bouton qui
+        // apparaît sous un curseur immobile semblait déjà choisi à l'ouverture du dialogue.
+        document.getElementById('tour-dialogue-choices')?.addEventListener(
+            'mousemove',
+            (e) => {
+                const choices = e.currentTarget as HTMLElement;
+                choices.classList.add('is-pointer-active');
+                const btn = (e.target as HTMLElement | null)?.closest<HTMLButtonElement>('[data-choice-index]');
+                const idx = Number(btn?.dataset.choiceIndex);
+                if (btn && Number.isFinite(idx) && idx !== this.selectedChoiceIndex) {
+                    this.selectedChoiceIndex = idx;
+                    this.syncSelection(choices);
+                }
+            },
+            { signal }
+        );
     }
 
     public render(state: ActiveDialogueState | null): void {
@@ -103,6 +120,8 @@ export class DialogueBox {
             } else {
                 choicesEl.hidden = false;
                 choicesEl.innerHTML = '';
+                // Aucune réponse présélectionnée : ni au clavier, ni sous le curseur de la souris
+                choicesEl.classList.remove('is-pointer-active');
                 state.availableChoices.forEach((choice, idx) => {
                     const btn = document.createElement('button');
                     btn.type = 'button';
@@ -164,8 +183,14 @@ export class DialogueBox {
         } else {
             this.selectedChoiceIndex = (this.selectedChoiceIndex + delta + count) % count; //M
         }
-        const buttons = document.querySelectorAll<HTMLButtonElement>('#tour-dialogue-choices .tour-dialogue-choice');
-        buttons.forEach((btn, idx) => {
+        const choices = document.getElementById('tour-dialogue-choices');
+        // Au clavier, le survol de la souris ne doit plus mettre un autre bouton en avant
+        choices?.classList.remove('is-pointer-active');
+        if (choices) this.syncSelection(choices);
+    }
+
+    private syncSelection(choices: HTMLElement): void {
+        choices.querySelectorAll<HTMLButtonElement>('.tour-dialogue-choice').forEach((btn, idx) => {
             btn.classList.toggle('is-selected', idx === this.selectedChoiceIndex);
         });
     }

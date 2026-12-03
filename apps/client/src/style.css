@@ -10740,7 +10740,7 @@ kbd.keycap.keycap-wide {
   transition: background 0.15s ease, border-color 0.15s ease, transform 0.1s ease;
 }
 
-.tour-dialogue-choice:hover,
+.tour-dialogue-choices.is-pointer-active .tour-dialogue-choice:hover,
 .tour-dialogue-choice.is-selected {
   background: rgba(56, 189, 248, 0.2);
   border-color: #38bdf8;

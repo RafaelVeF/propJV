@@ -120,11 +120,33 @@ export interface CharacterColorOption {
   achievementHint?: string;
 }
 
+/**
+ * Skins « succès » débloqués en trouvant le canard de la même matière pendant la visite libre (JPO).
+ * Clé : flag du canard dans freeplayContent.json ; valeur : couleur débloquée (Hunter, Canard et drone).
+ */
+export const VISIT_DUCK_COLOR_UNLOCKS: Readonly<Record<string, CharacterColorId>> = {
+  duck_fer: 'iron',
+  duck_bronze: 'bronze',
+  duck_argente: 'silver',
+  duck_dore: 'gold',
+  duck_platine: 'platinum',
+  duck_cristal: 'crystal',
+  duck_diamant: 'diamond'
+};
+
+/** Couleurs débloquées par les canards trouvés (flags de la visite) */
+export function colorsFromVisitFlags(flags: Record<string, unknown>): CharacterColorId[] {
+  return Object.entries(VISIT_DUCK_COLOR_UNLOCKS)
+    .filter(([flag]) => flags[flag] === true)
+    .map(([, color]) => color);
+}
+
 function achievementColor(
   id: CharacterColorId,
   label: string,
   swatchHex: string,
-  swatchGradient: string
+  swatchGradient: string,
+  achievementHint = '???'
 ): CharacterColorOption {
   return {
     id,
@@ -134,7 +156,7 @@ function achievementColor(
     swatchHex,
     swatchGradient,
     unlockSource: 'achievement',
-    achievementHint: '???'
+    achievementHint
   };
 }
 
@@ -199,13 +221,13 @@ export const CHARACTER_COLOR_OPTIONS: CharacterColorOption[] = [
     swatchGradient: 'linear-gradient(135deg, #fb923c 0%, #ef4444 45%, #7c3aed 100%)',
     unlockSource: 'shop'
   },
-  achievementColor('iron', 'Fer', '#64748b', 'linear-gradient(135deg, #b8c6d8 0%, #64748b 52%, #1e293b 100%)'),
-  achievementColor('bronze', 'Bronze', '#b45309', 'linear-gradient(135deg, #fed7aa 0%, #c2641e 50%, #3b1908 100%)'),
-  achievementColor('silver', 'Argent', '#cbd5e1', 'linear-gradient(135deg, #ffffff 0%, #b8c6d8 52%, #3a4658 100%)'),
-  achievementColor('gold', 'Or', '#facc15', 'linear-gradient(135deg, #fef9c3 0%, #eab308 50%, #683404 100%)'),
-  achievementColor('platinum', 'Platine', '#a5b4fc', 'linear-gradient(135deg, #ffffff 0%, #b4bef8 50%, #363a62 100%)'),
-  achievementColor('crystal', 'Cristal', '#38bdf8', 'linear-gradient(135deg, #d8f8ff 0%, #38bdf8 48%, #a855f7 82%, #1e2a76 100%)'),
-  achievementColor('diamond', 'Diamant', '#22d3ee', 'linear-gradient(135deg, #ffffff 0%, #9ce8ff 45%, #2492d8 80%, #0e4888 100%)')
+  achievementColor('iron', 'Fer', '#64748b', 'linear-gradient(135deg, #b8c6d8 0%, #64748b 52%, #1e293b 100%)', 'Trouvez le canard de fer pendant la visite libre'),
+  achievementColor('bronze', 'Bronze', '#b45309', 'linear-gradient(135deg, #fed7aa 0%, #c2641e 50%, #3b1908 100%)', 'Trouvez le canard de bronze pendant la visite libre'),
+  achievementColor('silver', 'Argent', '#cbd5e1', 'linear-gradient(135deg, #ffffff 0%, #b8c6d8 52%, #3a4658 100%)', 'Trouvez le canard argenté pendant la visite libre'),
+  achievementColor('gold', 'Or', '#facc15', 'linear-gradient(135deg, #fef9c3 0%, #eab308 50%, #683404 100%)', 'Trouvez le canard doré pendant la visite libre'),
+  achievementColor('platinum', 'Platine', '#a5b4fc', 'linear-gradient(135deg, #ffffff 0%, #b4bef8 50%, #363a62 100%)', 'Trouvez le canard de platine pendant la visite libre'),
+  achievementColor('crystal', 'Cristal', '#38bdf8', 'linear-gradient(135deg, #d8f8ff 0%, #38bdf8 48%, #a855f7 82%, #1e2a76 100%)', 'Trouvez le canard de cristal pendant la visite libre'),
+  achievementColor('diamond', 'Diamant', '#22d3ee', 'linear-gradient(135deg, #ffffff 0%, #9ce8ff 45%, #2492d8 80%, #0e4888 100%)', 'Trouvez le canard de diamant pendant la visite libre')
 ];
 
 /** Identifiant d'icône vectorielle associée à un taunt. */
@@ -1156,6 +1178,12 @@ export interface VisitProgress {
 export interface VisitProgressResponse {
   success: boolean;
   progress: VisitProgress | null;
+}
+
+export interface VisitProgressSaveResponse {
+  success: boolean;
+  /** Skins débloqués par cette sauvegarde (canards trouvés) */
+  newlyUnlockedColors: CharacterColorId[];
 }
 
 export interface VisitAchievementsReport {

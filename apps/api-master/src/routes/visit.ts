@@ -2,19 +2,23 @@ import { Router, Response } from 'express';
 import { RowDataPacket } from 'mysql2/promise';
 import { pool } from '../db.js';
 import { requireAuth, AuthRequest } from '../middlewares/requireAuth.js';
-import { parseStoredVisitProgress, sanitizeVisitProgress } from '../services/visitProgressLogic.js';
-import type { VisitProgressResponse } from '@prop-hunt/shared';
+import { mergeVisitColorUnlocks, parseStoredVisitProgress, sanitizeVisitProgress } from '../services/visitProgressLogic.js';
+import type { VisitProgressResponse, VisitProgressSaveResponse } from '@prop-hunt/shared';
 
 /**
  * Progression de la visite libre (JPO) sur le compte du joueur :
  * GET    /api/visit/progress  → progression enregistrée (null si aucune)
- * PUT    /api/visit/progress  → enregistre { flags, visited }
+ * PUT    /api/visit/progress  → enregistre { flags, visited } et débloque les skins des canards trouvés
  * DELETE /api/visit/progress  → réinitialise (PNJ du bureau 7)
  */
 const router: Router = Router();
 
 interface ProgressRow extends RowDataPacket {
   progress: unknown;
+}
+
+interface SettingsRow extends RowDataPacket {
+  settings: unknown;
 }
 
 function currentUserId(req: AuthRequest): number | null {
@@ -61,7 +65,21 @@ router.put('/progress', requireAuth, async (req: AuthRequest, res: Response): Pr
        ON DUPLICATE KEY UPDATE progress = VALUES(progress)`,
       [userId, JSON.stringify(progress)]
     );
-    res.json({ success: true });
+
+    // Canards trouvés -> skins de même matière dans le casier (définitivement, même après une
+    // remise à zéro de la visite)
+    const [rows] = await pool.query<SettingsRow[]>('SELECT settings FROM users WHERE user_id = ? LIMIT 1', [userId]);
+    const { list, added } = mergeVisitColorUnlocks(rows[0]?.settings, progress.flags);
+    if (added.length > 0) {
+      await pool.query(
+        `UPDATE users
+         SET settings = JSON_SET(COALESCE(settings, '{}'), '$.unlockedAchievementColors', CAST(? AS JSON))
+         WHERE user_id = ?`,
+        [JSON.stringify(list), userId]
+      );
+    }
+    const response: VisitProgressSaveResponse = { success: true, newlyUnlockedColors: added };
+    res.json(response);
   } catch (error) {
     console.error('Erreur PUT /visit/progress :', error);
     res.status(500).json({ success: false, message: "Erreur interne lors de l'enregistrement de la progression." });
