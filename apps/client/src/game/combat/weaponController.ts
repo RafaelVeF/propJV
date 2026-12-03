@@ -155,8 +155,8 @@ export class WeaponController {
       const range = WEAPONS[weapon].range;
       return {
         target: {
-          x: ox + Math.cos(this.lastAimAngle) * range,
-          y: oy + Math.sin(this.lastAimAngle) * range
+          x: drone.x + Math.cos(this.lastAimAngle) * range,
+          y: drone.y + Math.sin(this.lastAimAngle) * range
         },
         angle: this.lastAimAngle,
         distDrone
