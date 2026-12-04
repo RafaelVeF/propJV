@@ -17,6 +17,8 @@ import {
     type PlayerMovePayload,
     type TransformPropPayload,
     type PropLockPayload,
+    type PropPrecisionModePayload,
+    PRECISION_MODE_SPEED_MULTIPLIER,
     type PropWhistlePayload,
     type HunterEmotePayload,
     type HunterEmoteDefinition,
@@ -451,6 +453,7 @@ function buildRoundPlayer(
         health: humanProp.health,
         maxHealth: humanProp.health,
         isLocked: false,
+        isPrecisionMode: false,
         currentProp: humanProp,
         variantIndex: 0,
         currentSpriteKey: humanProp.internalName
@@ -1904,6 +1907,15 @@ wss.on('connection', (ws) => {
                     break;
                 }
 
+                case MessageType.PROP_PRECISION_MODE: {
+                    const payload = message.payload as Partial<PropPrecisionModePayload>;
+                    const propPlayer = room.players.get(playerId);
+                    if (!propPlayer || propPlayer.role !== PlayerRole.PROP || !isAlive(propPlayer)) break;
+
+                    propPlayer.isPrecisionMode = Boolean(payload?.enabled);
+                    break;
+                }
+
                 case MessageType.PROP_WHISTLE: {
                     const payload = message.payload as PropWhistlePayload;
                     const whistler = room.players.get(playerId);
@@ -2110,7 +2122,11 @@ const gameLoop = new GameLoop((deltaTime: number) => {
                 if (player.role === PlayerRole.PROP && player.isLocked) {
                     // Prop verrouillé : immobile
                 } else {
-                    const speedMult = room.playerSpeeds.get(id) ?? 1;
+                    const baseSpeedMult = room.playerSpeeds.get(id) ?? 1;
+                    const speedMult =
+                        player.role === PlayerRole.PROP && player.isPrecisionMode
+                            ? baseSpeedMult * PRECISION_MODE_SPEED_MULTIPLIER
+                            : baseSpeedMult;
                     const ignoreObstacles = room.godPlayers.has(id);
                     updatePlayerPosition(
                         player,

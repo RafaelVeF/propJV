@@ -51,6 +51,7 @@ export enum MessageType {
   HITBOX_TOGGLE = 'HITBOX_TOGGLE',
   /** Moment de la journée figé par l'hôte (/daytime), ou cycle normal rétabli */
   DAY_TIME_SET = 'DAY_TIME_SET',
+  PROP_PRECISION_MODE = 'PROP_PRECISION_MODE',
 
   // État général
   GAME_START = 'GAME_START',
@@ -60,7 +61,7 @@ export enum MessageType {
   GAME_STATE_UPDATE = 'GAME_STATE_UPDATE'
 }
 
- export enum GamePhase {
+export enum GamePhase {
   LOBBY = 'LOBBY',
   COUNTDOWN = 'COUNTDOWN',
   HIDING = 'HIDING',
@@ -513,6 +514,7 @@ export function findDefaultPropByName(propName: string | null | undefined): Prop
 export interface PropPlayer extends BasePlayer {
   role: PlayerRole.PROP;
   isLocked: boolean;
+  isPrecisionMode?: boolean;
   currentProp?: PropDefinition;
   variantIndex?: number;
   currentSpriteKey?: string;
@@ -549,6 +551,14 @@ export interface TransformPropPayload {
   currentProp?: PropDefinition;
   /** Serveur -> joueur : transformation refusée (pas assez de place), forme actuelle renvoyée */
   rejected?: boolean;
+}
+
+export const PRECISION_MODE_SPEED_MULTIPLIER = 0.3;   // 30% de la vitesse normale
+export const PRECISION_CLICK_TRANSFORM_RANGE = 180;   // Portée max en px pour copier un objet au clic
+
+export interface PropPrecisionModePayload {
+  playerId: string;
+  enabled: boolean;
 }
 
 // =========================================================================
