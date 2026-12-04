@@ -6,6 +6,7 @@ import {
     isAlive,
     PlayerRole,
     type Player,
+    type PropCloneData,
     type Rectangle,
     type WeaponStatePayload
 } from '@prop-hunt/shared';
@@ -108,6 +109,11 @@ export interface AttackResult {
     impact: Point;
     hits: { playerId: string; damage: number }[];
     impactKind: AttackImpactKind;
+    hitCloneId?: string | null;
+}
+
+function cloneHurtbox(clone: PropCloneData): Rectangle {
+    return getPlayerHurtbox(clone.x, clone.y, clone.prop, clone.variantIndex ?? 0);
 }
 
 function resolveRayHit(
@@ -117,7 +123,8 @@ function resolveRayHit(
     walls: Rectangle[],
     range: number,
     damage: number,
-    decorProps: Rectangle[] = []
+    decorProps: Rectangle[] = [],
+    clones: Iterable<PropCloneData> = []
 ): AttackResult {
     const origin = getAttackOrigin(attacker);
     const dx = aim.x - origin.x;
@@ -145,11 +152,25 @@ function resolveRayHit(
     }
 
     let hitId: string | null = null;
+    let hitCloneId: string | null = null;
+    // Les clones passent en premier : un leurre posé sur son propriétaire doit encaisser le tir
+    // (le propriétaire n'est touché que s'il est strictement plus proche).
+    for (const clone of clones) {
+        if (clone.ownerId === attacker.id) continue;
+        const t = segmentRectIntersection(origin, end, cloneHurtbox(clone));
+        if (t !== null && t < bestT) {
+            bestT = t;
+            hitId = null;
+            hitCloneId = clone.id;
+            impactKind = 'hider';
+        }
+    }
     for (const target of getDamageableTargets(players, attacker.id)) {
         const t = segmentRectIntersection(origin, end, hurtboxOf(target));
         if (t !== null && t < bestT) {
             bestT = t;
             hitId = target.id;
+            hitCloneId = null;
             impactKind = 'hider';
         }
     }
@@ -158,7 +179,8 @@ function resolveRayHit(
         origin,
         impact: { x: origin.x + (end.x - origin.x) * bestT, y: origin.y + (end.y - origin.y) * bestT },
         hits: hitId ? [{ playerId: hitId, damage }] : [],
-        impactKind
+        impactKind,
+        hitCloneId
     };
 }
 
@@ -172,10 +194,11 @@ export function resolvePistolShot(
     aim: Point,
     players: Iterable<Player>,
     walls: Rectangle[],
-    decorProps: Rectangle[] = []
+    decorProps: Rectangle[] = [],
+    clones: Iterable<PropCloneData> = []
 ): AttackResult {
     const weapon = WEAPONS[WeaponType.PISTOL];
-    return resolveRayHit(attacker, aim, players, walls, weapon.range, weapon.damage, decorProps);
+    return resolveRayHit(attacker, aim, players, walls, weapon.range, weapon.damage, decorProps, clones);
 }
 
 /**
@@ -186,14 +209,16 @@ export function resolveZapBeam(
     aim: Point,
     players: Iterable<Player>,
     walls: Rectangle[],
-    decorProps: Rectangle[] = []
-): { origin: Point; impact: Point; hitPlayerId: string | null; impactKind: AttackImpactKind } {
-    const result = resolveRayHit(attacker, aim, players, walls, WEAPONS[WeaponType.ZAP].range, 0, decorProps);
+    decorProps: Rectangle[] = [],
+    clones: Iterable<PropCloneData> = []
+): { origin: Point; impact: Point; hitPlayerId: string | null; impactKind: AttackImpactKind; hitCloneId?: string | null } {
+    const result = resolveRayHit(attacker, aim, players, walls, WEAPONS[WeaponType.ZAP].range, 0, decorProps, clones);
     return {
         origin: result.origin,
         impact: result.impact,
         hitPlayerId: result.hits[0]?.playerId ?? null,
-        impactKind: result.impactKind
+        impactKind: result.impactKind,
+        hitCloneId: result.hitCloneId ?? null
     };
 }
 
@@ -228,7 +253,8 @@ export function resolveMeleeHit(
     aim: Point,
     players: Iterable<Player>,
     walls: Rectangle[],
-    decorProps: Rectangle[] = []
+    decorProps: Rectangle[] = [],
+    clones: Iterable<PropCloneData> = []
 ): AttackResult {
     const weapon = WEAPONS[WeaponType.CROWBAR];
     const origin = getAttackOrigin(attacker);
@@ -236,11 +262,19 @@ export function resolveMeleeHit(
     const halfArc = ((weapon.arcDegrees ?? 90) * Math.PI) / 360;
     const allObstacles = decorProps.length > 0 ? walls.concat(decorProps) : walls;
 
-    let best: { id: string; dist: number; point: Point } | null = null;
+    let best: { id: string; dist: number; point: Point; isClone: boolean } | null = null;
+    // Comme pour les tirs : un clone qui chevauche son propriétaire encaisse le coup.
+    for (const clone of clones) {
+        if (clone.ownerId === attacker.id) continue;
+        const hit = isRectInMeleeArc(origin, aimAngle, halfArc, weapon.range, cloneHurtbox(clone), allObstacles);
+        if (hit && (!best || hit.dist < best.dist)) {
+            best = { id: clone.id, dist: hit.dist, point: hit.point, isClone: true };
+        }
+    }
     for (const target of getDamageableTargets(players, attacker.id)) {
         const hit = isRectInMeleeArc(origin, aimAngle, halfArc, weapon.range, hurtboxOf(target), allObstacles);
         if (hit && (!best || hit.dist < best.dist)) {
-            best = { id: target.id, dist: hit.dist, point: hit.point };
+            best = { id: target.id, dist: hit.dist, point: hit.point, isClone: false };
         }
     }
 
@@ -248,12 +282,13 @@ export function resolveMeleeHit(
         return {
             origin,
             impact: best.point,
-            hits: [{ playerId: best.id, damage: weapon.damage }],
-            impactKind: 'hider'
+            hits: best.isClone ? [] : [{ playerId: best.id, damage: weapon.damage }],
+            impactKind: 'hider',
+            hitCloneId: best.isClone ? best.id : null
         };
     }
 
-    // Aucun Hider touché : vérifie si le coup atteint un objet/prop du décor (sans mur devant)
+    // Aucun Hider touch? : v?rifie si le coup atteint un objet/prop du d?cor (sans mur devant)
     let bestDecor: { dist: number; point: Point } | null = null;
     for (const decorRect of decorProps) {
         const hit = isRectInMeleeArc(origin, aimAngle, halfArc, weapon.range, decorRect, walls);
@@ -270,7 +305,8 @@ export function resolveMeleeHit(
         origin,
         impact: bestDecor ? bestDecor.point : swingPoint,
         hits: [],
-        impactKind: bestDecor ? 'decor_prop' : 'none'
+        impactKind: bestDecor ? 'decor_prop' : 'none',
+        hitCloneId: null
     };
 }
 
@@ -340,12 +376,14 @@ export function resolveExplosion(
     attackerId: string,
     players: Iterable<Player>,
     obstacles: Rectangle[],
-    weaponType: WeaponType.GRENADE | WeaponType.MINE = WeaponType.GRENADE
-): { playerId: string; damage: number }[] {
+    weaponType: WeaponType.GRENADE | WeaponType.MINE = WeaponType.GRENADE,
+    clones: Iterable<PropCloneData> = []
+): { hits: { playerId: string; damage: number }[]; hitCloneIds: string[] } {
     const weapon = WEAPONS[weaponType];
     const radius = weapon.blastRadius ?? 80;
     const edgeRatio = weapon.edgeDamageRatio ?? 0.35;
     const hits: { playerId: string; damage: number }[] = [];
+    const hitCloneIds: string[] = [];
 
     for (const target of getDamageableTargets(players, attackerId)) {
         const point = closestPointOnRect(center, hurtboxOf(target));
@@ -355,12 +393,17 @@ export function resolveExplosion(
         const falloff = 1 - (1 - edgeRatio) * (dist / radius);
         hits.push({ playerId: target.id, damage: Math.round(weapon.damage * falloff) });
     }
-    return hits;
+    for (const clone of clones) {
+        if (clone.ownerId === attackerId) continue;
+        const point = closestPointOnRect(center, cloneHurtbox(clone));
+        const dist = Math.hypot(point.x - center.x, point.y - center.y);
+        if (dist > radius) continue;
+        if (!hasLineOfSight(center, point, obstacles)) continue;
+        hitCloneIds.push(clone.id);
+    }
+    return { hits, hitCloneIds };
 }
 
-/**
- * Vérifie si une explosion (grenade) atteint au moins un objet/prop du décor (sans mur entre les deux).
- */
 export function explosionHitsDecorProp(
     center: Point,
     walls: Rectangle[],

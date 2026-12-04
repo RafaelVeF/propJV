@@ -103,20 +103,22 @@ describe('Système de combat autoritaire', () => {
     assert.ok(blocked.x < 100, 'S\'arrête devant le mur');
   });
 
-  it('8. Grenade : dégâts dégressifs, zone limitée et murs protecteurs', () => {
+  it('8. Grenade : d?g?ts d?gressifs, zone limit?e et murs protecteurs', () => {
     const center = { x: 200, y: 200 };
     const onTop = prop(200, 200, 'onTop');
     const edge = prop(200 + 60, 200, 'edge');
     const outside = prop(500, 200, 'outside');
-    const hits = resolveExplosion(center, 'hunter', [onTop, edge, outside], []);
+    const explosion = resolveExplosion(center, 'hunter', [onTop, edge, outside], []);
+    const hits = explosion.hits;
+    assert.deepStrictEqual(explosion.hitCloneIds, []);
     const byId = Object.fromEntries(hits.map(h => [h.playerId, h.damage]));
     assert.strictEqual(byId.onTop, WEAPONS[WeaponType.GRENADE].damage);
-    assert.ok(byId.edge > 0 && byId.edge < byId.onTop, 'Moins de dégâts en bordure');
+    assert.ok(byId.edge > 0 && byId.edge < byId.onTop, 'Moins de d?g?ts en bordure');
     assert.strictEqual(byId.outside, undefined);
 
     const wall: Rectangle = { x: 215, y: 0, width: 10, height: 400 };
-    const shielded = resolveExplosion(center, 'hunter', [edge], [wall]);
-    assert.strictEqual(shielded.length, 0, 'Le mur protège de l\'explosion');
+    const shielded = resolveExplosion(center, 'hunter', [edge], [wall]).hits;
+    assert.strictEqual(shielded.length, 0, "Le mur prot?ge de l'explosion");
   });
 
   it('9. Arsenal : chargeur, délai entre tirs et rechargement automatique', () => {
@@ -221,8 +223,9 @@ describe('Système de combat autoritaire', () => {
 
     // Explosion de mine : dégâts de mine appliqués au prop proche uniquement
     const outOfBlast = prop(400, 200, 'outside');
-    const hits = resolveExplosion(minePos, h.id, [onMine, outOfBlast], [], WeaponType.MINE);
-    assert.deepStrictEqual(hits, [{ playerId: 'victim', damage: mineDef.damage }]);
+    const mineExplosion = resolveExplosion(minePos, h.id, [onMine, outOfBlast], [], WeaponType.MINE);
+    assert.deepStrictEqual(mineExplosion.hits, [{ playerId: 'victim', damage: mineDef.damage }]);
+    assert.deepStrictEqual(mineExplosion.hitCloneIds, []);
 
     // Limite max 5 mines posées simultanément + recharge 10s
     const arsenal = new HunterArsenal();
@@ -322,4 +325,65 @@ describe('Système de combat autoritaire', () => {
     assert.strictEqual(arsenal.getDeployedMines(), 0);
     assert.strictEqual(arsenal.getMineCharges(), mineDef.maxDeployed!);
   });
+});
+
+
+describe('Clone combat', () => {
+  it('tir pistolet d?truit le clone au premier impact, pas de d?g?t joueur', () => {
+    const h = hunter(100, 100);
+    const target = prop(200, 100, 'victim');
+    const clone: PropCloneData = { id: 'c1', ownerId: 'victim', x: 150, y: 100, prop: target.currentProp!, variantIndex: 0 };
+    const result = resolvePistolShot(h, { x: 300, y: 100 }, [h, target], [], [], [clone]);
+    assert.strictEqual(result.hitCloneId, 'c1');
+    assert.deepStrictEqual(result.hits, []);
+    assert.strictEqual(result.impactKind, 'hider');
+});
+
+  it('explosion touche clone et joueur, retourne hitCloneIds', () => {
+    const h = hunter(0, 0);
+    const p = prop(100, 100, 'p1');
+    const clone: PropCloneData = { id: 'c2', ownerId: 'p1', x: 110, y: 100, prop: p.currentProp!, variantIndex: 0 };
+    const out = resolveExplosion({ x: 100, y: 100 }, h.id, [p], [], WeaponType.GRENADE, [clone]);
+    assert.ok(out.hits.some(hit => hit.playerId === 'p1'));
+    assert.deepStrictEqual(out.hitCloneIds, ['c2']);
+});
+
+  it('tir pistolet : un clone qui chevauche son propri?taire encaisse le tir', () => {
+    // Cas r?el : le clone est pos? exactement sur le prop. Le chasseur vise cette forme :
+    // c'est le leurre qui doit dispara?tre, pas le joueur qui doit ?tre touch?.
+    const h = hunter(100, 100);
+    const target = prop(200, 100, 'victim');
+    const clone: PropCloneData = { id: 'overlap', ownerId: 'victim', x: target.x, y: target.y, prop: target.currentProp!, variantIndex: 0 };
+    const result = resolvePistolShot(h, { x: 300, y: 100 }, [h, target], [], [], [clone]);
+    assert.strictEqual(result.hitCloneId, 'overlap');
+    assert.deepStrictEqual(result.hits, []);
+  });
+
+  it('tir pistolet : un joueur strictement devant le clone reste touch?', () => {
+    const h = hunter(100, 100);
+    const target = prop(150, 100, 'victim');
+    const clone: PropCloneData = { id: 'behind', ownerId: 'victim', x: 220, y: 100, prop: target.currentProp!, variantIndex: 0 };
+    const result = resolvePistolShot(h, { x: 300, y: 100 }, [h, target], [], [], [clone]);
+    assert.strictEqual(result.hitCloneId, null);
+    assert.deepStrictEqual(result.hits, [{ playerId: 'victim', damage: WEAPONS[WeaponType.PISTOL].damage }]);
+  });
+
+  it('melee : un clone qui chevauche son propri?taire encaisse le coup', () => {
+    const h = hunter(100, 100);
+    const target = prop(140, 100, 'victim');
+    const clone: PropCloneData = { id: 'overlap-melee', ownerId: 'victim', x: target.x, y: target.y, prop: target.currentProp!, variantIndex: 0 };
+    const result = resolveMeleeHit(h, { x: 200, y: 100 }, [h, target], [], [], [clone]);
+    assert.strictEqual(result.hitCloneId, 'overlap-melee');
+    assert.deepStrictEqual(result.hits, []);
+  });
+
+  it('melee priorise clone si devant, pas de p?nalit? decor', () => {
+    const h = hunter(100, 100);
+    const target = prop(170, 100, 'victim');
+    const clone: PropCloneData = { id: 'c3', ownerId: 'victim', x: 140, y: 100, prop: target.currentProp!, variantIndex: 0 };
+    const result = resolveMeleeHit(h, { x: 200, y: 100 }, [h, target], [], [], [clone]);
+    assert.strictEqual(result.hitCloneId, 'c3');
+    assert.deepStrictEqual(result.hits, []);
+    assert.notStrictEqual(result.impactKind, 'decor_prop');
+});
 });
