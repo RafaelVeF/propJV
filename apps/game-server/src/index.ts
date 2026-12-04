@@ -76,6 +76,7 @@ import {
 } from '@prop-hunt/shared';
 import { GameLoop } from './GameLoop.js';
 import { handleChatMessage } from './systems/chat.js';
+import { AbuseCounter, ConnectionLimiter, readPositiveIntEnv, TokenBucket, WS_RATE_LIMITS } from './systems/rateLimit.js';
 import { updatePlayerPosition } from './systems/movement.js';
 import { findFittingVariant } from './systems/propFit.js';
 import { parseTiledCollisions } from './utils/mapLoader.js';
@@ -168,6 +169,24 @@ const httpServer = http.createServer((req, res) => {
     res.writeHead(426, { 'Content-Type': 'text/plain' });
     res.end('Connexion WebSocket attendue.');
 });
+
+/**
+ * Connexions simultanées : au total et par adresse IP (un seul ordinateur ne peut pas
+ * ouvrir des centaines de connexions pour saturer le serveur).
+ */
+const connectionLimiter = new ConnectionLimiter(
+    readPositiveIntEnv(process.env.WS_MAX_CONNECTIONS, 200),
+    readPositiveIntEnv(process.env.WS_MAX_CONNECTIONS_PER_IP, 20)
+);
+
+/** Adresse IP du client, sans le préfixe IPv4 dans IPv6 (::ffff:) */
+function getClientIp(req: http.IncomingMessage): string {
+    const raw = req.socket.remoteAddress ?? 'inconnue';
+    return raw.startsWith('::ffff:') ? raw.slice('::ffff:'.length) : raw;
+}
+
+/** Messages qui créent un salon et appellent l'API (vérification du jeton) : limités plus fortement */
+const ROOM_MESSAGE_TYPES = new Set<string>([MessageType.CREATE_ROOM, MessageType.JOIN_ROOM]);
 
 const wss = new WebSocketServer({
     server: httpServer,
@@ -1588,8 +1607,31 @@ for (const { id, name } of PLAYABLE_MAPS) {
     }
 }
 
-wss.on('connection', (ws) => {
+wss.on('connection', (ws, req) => {
+    const clientIp = getClientIp(req);
+    if (!connectionLimiter.tryAcquire(clientIp)) {
+        console.warn('[GameServer] Connexion refusée : trop de connexions simultanées');
+        ws.close(1013, 'Trop de connexions, réessayez plus tard.');
+        return;
+    }
+    ws.once('close', () => connectionLimiter.release(clientIp));
     const playerId = randomUUID();
+
+    // Débit de messages de cette connexion (anti-inondation)
+    const messageBucket = new TokenBucket(WS_RATE_LIMITS.messages.capacity, WS_RATE_LIMITS.messages.refillPerSecond);
+    const roomBucket = new TokenBucket(WS_RATE_LIMITS.rooms.capacity, WS_RATE_LIMITS.rooms.refillPerSecond);
+    const chatBucket = new TokenBucket(WS_RATE_LIMITS.chat.capacity, WS_RATE_LIMITS.chat.refillPerSecond);
+    const abuseCounter = new AbuseCounter();
+    let closedForAbuse = false;
+    /** Message ignoré ; si le client insiste en masse, on ferme la connexion (une seule fois) */
+    const dropMessage = (now: number): void => {
+        if (!closedForAbuse && abuseCounter.recordDrop(now)) {
+            closedForAbuse = true;
+            console.warn(`[GameServer] Connexion ${playerId} fermée : trop de messages`);
+            ws.close(1008, 'Trop de messages envoyés.');
+        }
+    };
+
     // Le jeton n'est plus passé dans l'URL (il finissait dans les journaux nginx) :
     // il arrive dans CREATE_ROOM / JOIN_ROOM et l'API le vérifie en base.
     const defaultName = `Player_${playerId.substring(0, 4)}`;
@@ -1636,7 +1678,24 @@ wss.on('connection', (ws) => {
 
     ws.on('message', async (data) => {
         try {
+            // Messages déjà en file après une fermeture pour abus : ignorés
+            if (closedForAbuse) return;
+            const now = Date.now();
+            if (!messageBucket.tryConsume(now)) {
+                dropMessage(now);
+                return;
+            }
             const message: NetworkMessage = JSON.parse(data.toString());
+            if (!message || typeof message !== 'object' || typeof message.type !== 'string') return;
+
+            if (ROOM_MESSAGE_TYPES.has(message.type) && !roomBucket.tryConsume(now)) {
+                dropMessage(now);
+                ws.send(JSON.stringify({
+                    type: MessageType.ROOM_ERROR,
+                    payload: { message: 'Trop de tentatives, patientez quelques secondes.' }
+                } satisfies NetworkMessage));
+                return;
+            }
 
             // --- GESTION DES SALONS (Hors partie) ---
             if (message.type === MessageType.CREATE_ROOM) {
@@ -1999,6 +2058,21 @@ wss.on('connection', (ws) => {
                 }
 
                 case MessageType.CHAT_MESSAGE: {
+                    if (!chatBucket.tryConsume(now)) {
+                        dropMessage(now);
+                        ws.send(JSON.stringify({
+                            type: MessageType.CHAT_MESSAGE,
+                            payload: {
+                                id: `${now}-ratelimit`,
+                                senderId: 'system',
+                                senderName: 'Système',
+                                text: 'Vous envoyez des messages trop vite, patientez un instant.',
+                                timestamp: now,
+                                isSystem: true
+                            }
+                        } satisfies NetworkMessage));
+                        break;
+                    }
                     const senderSession = room.roundManager.players.get(playerId);
                     handleChatMessage(message.payload, {
                         ws,

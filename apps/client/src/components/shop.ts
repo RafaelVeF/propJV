@@ -1,4 +1,5 @@
 import { switchView } from './viewManager';
+import { escapeHtml } from '../utils/html';
 import { fetchShopCatalog, buyShopItem } from '../services/shopService';
 import { getSession, onAuthChange } from '../services/authService';
 import {
@@ -521,9 +522,9 @@ function openItemInspection(item: ShopItem): void {
     } else {
       inspectActionSlot.innerHTML = `
         <button type="button" class="fn-inspect-btn btn-buy-primary" id="btn-inspect-buy"
-                data-buy-category="${item.category}"
+                data-buy-category="${escapeHtml(item.category)}"
                 data-buy-id="${item.numericId}"
-                data-item-name="${item.name}">
+                data-item-name="${escapeHtml(item.name)}">
           <span>ACHETER POUR ${item.price}</span> ${COIN_ICON_HTML}
         </button>
       `;
@@ -600,11 +601,11 @@ function renderShopCatalog(): void {
 
       return `
         <div class="fn-shop-card ${item.isOwned ? 'is-owned' : ''} ${isPureVisual ? 'fn-shop-pure-card' : ''}"
-             data-shop-id="${item.id}"
-             data-shop-cat="${item.category}"
+             data-shop-id="${escapeHtml(item.id)}"
+             data-shop-cat="${escapeHtml(item.category)}"
              data-shop-num="${item.numericId}"
-             data-preview-path="${item.assetPath || ''}"
-             title="${item.name} — Clic gauche : inspecter${item.category === 'TAUNT' ? ' • Clic droit : écouter' : ''}">
+             data-preview-path="${escapeHtml(item.assetPath || '')}"
+             title="${escapeHtml(item.name)} — Clic gauche : inspecter${item.category === 'TAUNT' ? ' • Clic droit : écouter' : ''}">
           
           <div class="fn-shop-card-badge-row fn-shop-badge-right">
             ${priceHtml}
@@ -618,7 +619,7 @@ function renderShopCatalog(): void {
             !isPureVisual
               ? `
                 <div class="fn-shop-card-info">
-                  <h4 class="fn-shop-card-title">${item.name}</h4>
+                  <h4 class="fn-shop-card-title">${escapeHtml(item.name)}</h4>
                   <span class="fn-shop-card-category">${categoryLabel}</span>
                 </div>
               `
@@ -633,8 +634,8 @@ function renderShopCatalog(): void {
               item.category === 'TAUNT'
                 ? `
                   <button type="button" class="btn-quick-listen ${isPlaying ? 'playing' : ''}"
-                          data-preview-id="${item.id}"
-                          data-preview-path="${item.assetPath || ''}"
+                          data-preview-id="${escapeHtml(item.id)}"
+                          data-preview-path="${escapeHtml(item.assetPath || '')}"
                           title="Écouter l'audio">
                     ${isPlaying ? iconAudioLines(15) : iconPlay(14)}
                   </button>
