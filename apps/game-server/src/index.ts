@@ -934,7 +934,7 @@ function handleHunterAttack(room: GameRoom, hunterId: string, payload: HunterSho
             } satisfies ShotFiredPayload
         });
 
-                if (result.hits.length > 0) {
+        if (result.hits.length > 0) {
             result.hits.forEach(hit => applyDamage(room, hit.playerId, hit.damage, hunterId, weapon));
         } else if (result.hitCloneId) {
             destroyPropClone(room, result.hitCloneId, now);
@@ -2035,7 +2035,7 @@ wss.on('connection', (ws) => {
                     if (session) session.health = propPlayer.health;
 
                     const clone: PropCloneData = {
-                        id: `clone-${playerId}-${now}-${Math.random().toString(36).slice(2, 8)}`,
+                        id: `clone-${playerId}-${randomUUID()}`,
                         ownerId: playerId,
                         x: propPlayer.x,
                         y: propPlayer.y,
