@@ -45,12 +45,18 @@ export enum MessageType {
   PLAYER_DIED = 'PLAYER_DIED',
   MAP_LAYOUT = 'MAP_LAYOUT',
   PROP_LOCK = 'PROP_LOCK',
+  PROP_CLONE = 'PROP_CLONE',
+  PROP_CLONE_PICKUP = 'PROP_CLONE_PICKUP',
+  PROP_CLONE_SPAWNED = 'PROP_CLONE_SPAWNED',
+  PROP_CLONE_DESTROYED = 'PROP_CLONE_DESTROYED',
+  PROP_CLONE_STATE = 'PROP_CLONE_STATE',
   PROP_WHISTLE = 'PROP_WHISTLE',
   HUNTER_EMOTE = 'HUNTER_EMOTE',
   CHAT_MESSAGE = 'CHAT_MESSAGE',
   HITBOX_TOGGLE = 'HITBOX_TOGGLE',
-  /** Moment de la journée figé par l'hôte (/daytime), ou cycle normal rétabli */
+  /** Moment de la journ?e fig? par l'h?te (/daytime), ou cycle normal r?tabli */
   DAY_TIME_SET = 'DAY_TIME_SET',
+  PROP_PRECISION_MODE = 'PROP_PRECISION_MODE',
 
   // État général
   GAME_START = 'GAME_START',
@@ -511,6 +517,7 @@ export function findDefaultPropByName(propName: string | null | undefined): Prop
 
 // Joueur Prop
 export interface PropPlayer extends BasePlayer {
+  isPrecisionMode?: boolean;
   role: PlayerRole.PROP;
   isLocked: boolean;
   currentProp?: PropDefinition;
@@ -549,6 +556,79 @@ export interface TransformPropPayload {
   currentProp?: PropDefinition;
   /** Serveur -> joueur : transformation refusée (pas assez de place), forme actuelle renvoyée */
   rejected?: boolean;
+}
+
+export const PRECISION_MODE_SPEED_MULTIPLIER = 0.3;   // 30% de la vitesse normale
+export const PRECISION_CLICK_TRANSFORM_RANGE = 180;   // Port?e max en px pour copier un objet au clic
+
+export interface PropPrecisionModePayload {
+  playerId: string;
+  enabled: boolean;
+}
+
+export const PROP_CLONE_MAX_DEPLOYED = 3;
+export const PROP_CLONE_COOLDOWN_MS = 15000;
+export const PROP_CLONE_HP_COST_RATIO = 0.1;
+export const PROP_CLONE_MIN_HP_COST = 5;
+export const PROP_CLONE_PICKUP_RADIUS = 36;
+
+/** Clone que son propriétaire peut reprendre (mêmes règles côté client et côté serveur) */
+export interface PickupableClone {
+  id: string;
+  ownerId: string;
+  x: number;
+  y: number;
+}
+
+/**
+ * Clone que son propriétaire peut reprendre : le sien, posé à moins de `radius` px de lui.
+ * S'il y en a plusieurs, le plus proche. null sinon.
+ */
+export function findPickupableClone<T extends PickupableClone>(
+  clones: Iterable<T>,
+  ownerId: string,
+  position: { x: number; y: number },
+  radius: number = PROP_CLONE_PICKUP_RADIUS
+): T | null {
+  let best: T | null = null;
+  let bestDist = radius;
+  for (const clone of clones) {
+    if (clone.ownerId !== ownerId) continue;
+    const dist = Math.hypot(clone.x - position.x, clone.y - position.y);
+    if (dist <= bestDist) {
+      best = clone;
+      bestDist = dist;
+    }
+  }
+  return best;
+}
+
+export interface PropCloneData {
+  id: string;
+  ownerId: string;
+  x: number;
+  y: number;
+  prop: PropDefinition;
+  variantIndex: number;
+}
+
+export interface PropCloneSpawnedPayload {
+  clone: PropCloneData;
+  ownerHealth: number;
+  ownerMaxHealth: number;
+}
+
+export interface PropCloneDestroyedPayload {
+  cloneId: string;
+  ownerId: string;
+  x: number;
+  y: number;
+}
+
+export interface PropCloneStatePayload {
+  deployedCount: number;
+  maxDeployed: number;
+  cooldownRemainingMs: number;
 }
 
 // =========================================================================

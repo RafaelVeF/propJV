@@ -119,6 +119,31 @@ export function collectCharacters(state: GameState, hunterAnimator?: HunterAnima
     });
   });
 
+  // Clones statiques (leurres) posés par les Props.
+  // Rendu volontairement identique à un objet de décor (mêmes couleurs de repli, même ombre,
+  // même transparence de proximité) : le chasseur ne doit voir aucune différence.
+  state.clones.forEach((clone) => {
+    const prop = clone.prop;
+    if (viewport) {
+      const box = getPlayerHurtbox(clone.x, clone.y, prop, clone.variantIndex ?? 0);
+      if (!intersects(box, viewport)) return;
+    }
+    characters.push({
+      characterId: `clone:${clone.id}`,
+      x: clone.x,
+      y: clone.y,
+      prop,
+      variantIndex: clone.variantIndex ?? 0,
+      health: prop.health,
+      maxHealth: prop.health,
+      lastHitTimestamp: undefined,
+      bodyColor: '#a855f7',
+      glowColor: '#7c3aed',
+      label: `Clone : ${prop.displayName}`,
+      fadeKey: `clone:${clone.id}`
+    });
+  });
+
   // Objets de décor : dessinés EXACTEMENT comme un joueur transformé en cet objet (même prop, même
   // ombre, pas de barre de vie) pour qu'on ne puisse pas les distinguer à l'œil.
   // Les objets posés au sol (tapis) sont dessinés à part, sous tout le monde (drawGroundDecor).
