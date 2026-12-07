@@ -13,6 +13,18 @@ class NetworkManager {
   public localPlayerId: string | null = null;
   public isConnected: boolean = false;
 
+  private rxPacketsWindow = 0;
+  private txPacketsWindow = 0;
+  private rxBytesWindow = 0;
+  private txBytesWindow = 0;
+  private lastStatsReset = performance.now();
+  private cachedStats: NetworkStats = {
+    rxPacketsPerSec: 0,
+    txPacketsPerSec: 0,
+    rxBytesPerSec: 0,
+    txBytesPerSec: 0
+  };
+
   constructor() {
     this.connect();
   }
@@ -35,7 +47,10 @@ class NetworkManager {
 
       this.socket.onmessage = (event) => {
         try {
-          const message: NetworkMessage = JSON.parse(event.data);
+          const raw = typeof event.data === 'string' ? event.data : '';
+          this.rxPacketsWindow++;
+          this.rxBytesWindow += raw.length;
+          const message: NetworkMessage = JSON.parse(raw);
 
           // Enregistrement automatique de l'ID du joueur local lors du WELCOME
           if (message.type === MessageType.WELCOME && message.payload?.player?.id) {
@@ -93,12 +108,12 @@ class NetworkManager {
         ...(!('token' in rawObj) ? { token: token ?? null } : {}),
         ...(guestColors
           ? {
-              hunterColor: guestColors.hunterColor,
-              propColor: guestColors.propColor,
-              droneColor: guestColors.droneColor,
-              hunterHat: guestColors.hunterHat,
-              propHat: guestColors.propHat
-            }
+            hunterColor: guestColors.hunterColor,
+            propColor: guestColors.propColor,
+            droneColor: guestColors.droneColor,
+            hunterHat: guestColors.hunterHat,
+            propHat: guestColors.propHat
+          }
           : {})
       } as T;
     }
@@ -109,7 +124,10 @@ class NetworkManager {
       timestamp: Date.now()
     };
 
-    this.socket.send(JSON.stringify(message));
+    const serialized = JSON.stringify(message);
+    this.txPacketsWindow++;
+    this.txBytesWindow += serialized.length;
+    this.socket.send(serialized);
   }
 
   public on<T = any>(type: MessageType, handler: NetworkMessageHandler<T>): () => void {
@@ -138,6 +156,33 @@ class NetworkManager {
     this.closeListeners.add(listener);
     return () => this.closeListeners.delete(listener);
   }
+
+  public getStats(): NetworkStats {
+    const now = performance.now();
+    const elapsed = (now - this.lastStatsReset) / 1000;
+    if (elapsed >= 1) {
+      this.cachedStats = {
+        rxPacketsPerSec: Math.round(this.rxPacketsWindow / elapsed),
+        txPacketsPerSec: Math.round(this.txPacketsWindow / elapsed),
+        rxBytesPerSec: Math.round(this.rxBytesWindow / elapsed),
+        txBytesPerSec: Math.round(this.txBytesWindow / elapsed)
+      };
+      this.rxPacketsWindow = 0;
+      this.txPacketsWindow = 0;
+      this.rxBytesWindow = 0;
+      this.txBytesWindow = 0;
+      this.lastStatsReset = now;
+    }
+    return this.cachedStats;
+  }
+
 }
 
 export const networkManager = new NetworkManager();
+
+export interface NetworkStats {
+  rxPacketsPerSec: number;
+  txPacketsPerSec: number;
+  rxBytesPerSec: number;
+  txBytesPerSec: number;
+}
