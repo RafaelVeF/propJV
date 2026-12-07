@@ -29,6 +29,7 @@ export interface LocalPlayerState {
   variantIndex: number;
   speed: number;
   isPrecisionMode?: boolean;
+  isLocked: boolean;
   skinId?: number;
   hunterColor?: CharacterColorId;
   propColor?: CharacterColorId;
@@ -114,7 +115,8 @@ export function createGameState(): GameState {
     lastHitTimestamp: 0,
     currentProp: DEFAULT_PROPS[0],
     variantIndex: 0, // Index de l'orientation/variante actuelle du prop
-    speed: 5
+    speed: 5,
+    isLocked: false
   };
 
   return {

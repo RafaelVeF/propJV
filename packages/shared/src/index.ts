@@ -66,7 +66,7 @@ export enum MessageType {
   GAME_STATE_UPDATE = 'GAME_STATE_UPDATE'
 }
 
- export enum GamePhase {
+export enum GamePhase {
   LOBBY = 'LOBBY',
   COUNTDOWN = 'COUNTDOWN',
   HIDING = 'HIDING',
@@ -520,6 +520,7 @@ export interface PropPlayer extends BasePlayer {
   isPrecisionMode?: boolean;
   role: PlayerRole.PROP;
   isLocked: boolean;
+  isPrecisionMode?: boolean;
   currentProp?: PropDefinition;
   variantIndex?: number;
   currentSpriteKey?: string;
@@ -559,7 +560,7 @@ export interface TransformPropPayload {
 }
 
 export const PRECISION_MODE_SPEED_MULTIPLIER = 0.3;   // 30% de la vitesse normale
-export const PRECISION_CLICK_TRANSFORM_RANGE = 180;   // Port?e max en px pour copier un objet au clic
+export const PRECISION_CLICK_TRANSFORM_RANGE = 180;   // Portée max en px pour copier un objet au clic
 
 export interface PropPrecisionModePayload {
   playerId: string;
@@ -1008,6 +1009,7 @@ export interface LobbyPlayerInfo {
   name: string;
   isReady: boolean;
   isHost: boolean;
+  score?: number;
   skinId?: number;
   hunterColor?: CharacterColorId;
   propColor?: CharacterColorId;
@@ -1073,6 +1075,7 @@ export interface LobbyStatePayload {
   visibility?: RoomVisibility;
   players: LobbyPlayerInfo[];
   canStart?: boolean;
+  roundNumber?: number;
 }
 
 export interface PlayerToggleReadyPayload {

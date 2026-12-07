@@ -40,7 +40,8 @@ import { updateStatusBar } from '../game/ui/statusBar';
 import { renderGameView } from '../game/ui/gameTemplate';
 import { VisualEffectsManager } from '../game/ui/VisualEffects';
 import { registerGameNetworkHandlers } from '../game/network/gameNetwork';
-import { readMovementInput, registerGameInput, findHoveredTransformableDecor } from '../game/input/gameInput';
+import { findHoveredTransformableDecor, readMovementInput, registerGameInput } from '../game/input/gameInput';
+import { screenToWorld } from '../game/state';
 
 /**
  * Écran de jeu. Ce fichier assemble les modules de src/game/ :
@@ -111,6 +112,9 @@ export function initGame(): void {
   const lighting = new LightingSystem();
   networkManager.on(MessageType.ROUND_START, (payload) => {
     lighting.onRoundStart(payload.hidingDuration, payload.roundDuration);
+    state.isPrecisionMode = false;
+    state.hoveredDecor = null;
+    canvas.style.cursor = 'default';
   });
   networkManager.on(MessageType.ROUND_TIMER_TICK, (payload) => {
     lighting.syncWithRoundTimer(payload.phase, payload.timeRemaining);
@@ -219,6 +223,9 @@ export function initGame(): void {
 
   const cleanupSession = () => {
     state.showHitbox = false;
+    state.isPrecisionMode = false;
+    state.hoveredDecor = null;
+    canvas.style.cursor = 'default';
     minimap.setFullMapOpen(false);
     drones.clear();
     emoteWheel.close();
@@ -238,6 +245,11 @@ export function initGame(): void {
 
   const updateStatus = () => updateStatusBar(wsStatus, state);
   const spectator = new SpectatorController(state, () => {
+    if (state.spectator.active) {
+      state.isPrecisionMode = false;
+      state.hoveredDecor = null;
+      canvas.style.cursor = 'default';
+    }
     if (state.spectator.active && transformationWheel.getIsOpen()) transformationWheel.toggle();
     if (state.spectator.active && emoteWheel.getIsOpen()) emoteWheel.close();
     if (state.spectator.active && tauntWheel.getIsOpen()) tauntWheel.close();
@@ -354,6 +366,7 @@ export function initGame(): void {
   // Catalogue des props (props de base + objets transformables du tileset), connu une fois la carte chargée
   // La carte jouée est celle choisie par le vote (annoncée par le serveur avec la disposition du décor)
   let catalogLayout: ReturnType<MapRenderer['getDecorLayout']> = null;
+  const transformablePropIds = new Set<number>();
 
   const applyMapData = () => {
     if (state.mapLayout && state.mapLayout.mapId && state.mapLayout.mapId !== map.getMapId()) {
@@ -363,6 +376,8 @@ export function initGame(): void {
     const layout = map.getDecorLayout();
     if (layout && layout !== catalogLayout) {
       catalogLayout = layout;
+      transformablePropIds.clear();
+      layout.catalog.transformable.forEach((p) => transformablePropIds.add(p.id));
       preloadPropImages(propImages, layout.catalog.props);
       lighting.setMapLighting(map.getLightSources(), map.getLightWallGrid(), map.getLightBlockers());
       transformationWheel.setItems(layout.catalog.transformable);
@@ -427,6 +442,34 @@ export function initGame(): void {
 
     characters.forEach(c => drawCharacter(ctx, c, propImages, state.showHitbox, hunterSprites, emoteImages));
 
+    // Mode Précision : surbrillance de l'objet de décor transformable sous le curseur
+    if (
+      state.localPlayerRole === PlayerRole.PROP &&
+      state.isPrecisionMode &&
+      state.player.health > 0 &&
+      !state.spectator.active
+    ) {
+      const worldMouse = screenToWorld(state, canvas, state.mouse.x, state.mouse.y);
+      const hovered = findHoveredTransformableDecor(
+        state,
+        worldMouse.x,
+        worldMouse.y,
+        state.decor,
+        transformablePropIds
+      );
+      state.hoveredDecor = hovered;
+      if (hovered) {
+        const b = hovered.decor.bounds;
+        ctx.save();
+        ctx.strokeStyle = hovered.inRange ? '#38bdf8' : '#ef4444';
+        ctx.lineWidth = 2 / state.view.zoom;
+        ctx.strokeRect(b.x, b.y, b.width, b.height);
+        ctx.restore();
+      }
+    } else {
+      state.hoveredDecor = null;
+    }
+
     // 3. Drones accompagnants + armes orientées, aides à la visée, effets combat et VFX monde
     weapons.drawHeldWeapons(ctx, effects, drones);
     effects.draw(ctx);
@@ -460,7 +503,13 @@ export function initGame(): void {
     const wheelOpen = transformationWheel.getIsOpen() || emoteWheel.getIsOpen() || tauntWheel.getIsOpen();
     if (!wheelOpen) drawCrosshair(ctx, state, weapons, effects);
     weapons.updateHud();
-    if (wheelOpen) canvas.style.cursor = 'default';
+    if (wheelOpen) {
+      canvas.style.cursor = 'default';
+    } else if (state.localPlayerRole === PlayerRole.PROP && state.isPrecisionMode && state.player.health > 0 && !state.spectator.active) {
+      canvas.style.cursor = 'crosshair';
+    } else {
+      canvas.style.cursor = 'default';
+    }
     if (transformationWheel.getIsOpen()) {
       transformationWheel.setCurrentEquippedPropId(state.player.currentProp.id);
       transformationWheel.render(ctx, canvas.width, canvas.height);
@@ -470,6 +519,7 @@ export function initGame(): void {
       tauntWheel.render(ctx, canvas.width, canvas.height);
     }
     hud.update(state);
+    drawPrecisionModeBadge(ctx, canvas, state);
     minimap.render();
   };
 
@@ -485,6 +535,45 @@ export function initGame(): void {
     requestAnimationFrame(gameLoop);
   };
   requestAnimationFrame(gameLoop);
+}
+
+function drawPrecisionModeBadge(ctx: CanvasRenderingContext2D, canvas: HTMLCanvasElement, state: GameState): void {
+  if (state.localPlayerRole !== PlayerRole.PROP || !state.isPrecisionMode || state.player.health <= 0 || state.spectator.active) {
+    return;
+  }
+
+  const hovered = state.hoveredDecor;
+  const hoveredLabel = hovered
+    ? hovered.inRange
+      ? `Cible : ${hovered.decor.prop.displayName}`
+      : `Trop loin : ${hovered.decor.prop.displayName}`
+    : 'Survolez un objet transformable';
+
+  const title = 'MODE PRÉCISION ACTIF';
+  const subtitle = `[SHIFT] désactiver • [Clic gauche] copier • ${hoveredLabel}`;
+  ctx.save();
+  ctx.font = '700 13px sans-serif';
+  const width = Math.max(ctx.measureText(title).width, ctx.measureText(subtitle).width) + 28;
+  const x = canvas.width / 2 - width / 2;
+  const y = canvas.height - 84;
+  const height = 50;
+
+  ctx.fillStyle = 'rgba(15, 23, 42, 0.78)';
+  ctx.strokeStyle = hovered?.inRange ? 'rgba(56, 189, 248, 0.9)' : 'rgba(148, 163, 184, 0.55)';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.roundRect(x, y, width, height, 10);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.fillStyle = '#e2e8f0';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(title, canvas.width / 2, y + 16);
+  ctx.font = '12px sans-serif';
+  ctx.fillStyle = hovered ? (hovered.inRange ? '#7dd3fc' : '#fca5a5') : '#94a3b8';
+  ctx.fillText(subtitle, canvas.width / 2, y + 34);
+  ctx.restore();
 }
 
 /** Place la caméra : centrée sur le joueur local (ou le joueur suivi en spectateur), avec zoom et secousse */

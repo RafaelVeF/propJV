@@ -68,7 +68,7 @@ export function registerGameInput(deps: GameInputDeps): void {
 
     // E et F ouvrent ou ferment les roues une seule fois par appui
     const repeatKey = (e.key ?? '').toLowerCase();
-    if ((repeatKey === 'e' || repeatKey === 'f') && e.repeat) {
+    if ((repeatKey === 'e' || repeatKey === 'f' || repeatKey === 'shift') && e.repeat) {
       e.preventDefault();
       return;
     }
@@ -318,7 +318,6 @@ function applyDebugSelfDamage(state: GameState, damage: number): void {
   }
 }
 
-
 export function findHoveredTransformableDecor(
   state: GameState,
   worldX: number,
@@ -338,4 +337,4 @@ export function findHoveredTransformableDecor(
   if (!best) return null;
   const dist = Math.hypot(best.x - state.player.x, best.y - state.player.y);
   return { decor: best, inRange: dist <= PRECISION_CLICK_TRANSFORM_RANGE };
-}
+} 

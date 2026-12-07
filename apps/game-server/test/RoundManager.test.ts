@@ -23,6 +23,26 @@ describe('RoundManager - Gestion du Salon et Cycle de Manche Autoritaire', () =>
     assert.strictEqual(rm.players.get('p2')?.isHost, true, 'Le joueur restant devient hôte');
   });
 
+  it('inclut le score cumulé des joueurs dans l’état du salon', () => {
+    const observedScores: number[] = [];
+    const rm = new RoundManager({
+      onLobbyStateChanged: state => {
+        observedScores.push(state.players.find(player => player.id === 'p1')?.score ?? 0);
+      }
+    }, { autoStartTimer: false });
+    rm.addPlayer('p1', 'Alice');
+    rm.addPlayer('p2', 'Bob');
+
+    assert.strictEqual(rm.getLobbyState().players.find(player => player.id === 'p1')?.score, 0);
+    assert.strictEqual(rm.getLobbyState().roundNumber, 0);
+
+    rm.handlePlayerDeath('p2', 'p1');
+
+    assert.strictEqual(observedScores[observedScores.length - 1], 100);
+    rm.startRound();
+    assert.strictEqual(rm.getLobbyState().roundNumber, 1);
+  });
+
   it('2. Bascule du statut Prêt et déclenchement du compte à rebours', () => {
     let countdownStartedWith: number | null = null;
     let countdownCancelled = false;
