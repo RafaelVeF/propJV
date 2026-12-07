@@ -139,14 +139,20 @@ export function registerGameInput(deps: GameInputDeps): void {
       }
     }
 
-    // 4. Prop : clone (A), pr?cision (Shift), verrouillage (Espace), roue transformation (E), taunts (F), rotation (R)
+    // 4. Prop : clone (A), récupération clone (Shift+A), pr?cision (Shift), verrouillage (Espace), roue transformation (E), taunts (F), rotation (R)
     if (key === 'a' && state.localPlayerRole === PlayerRole.PROP && player.health > 0) {
-      // Près d'un de ses clones : on le reprend (la charge est rendue), comme la mine au F du chasseur.
       const myId = networkManager.localPlayerId;
       const reachableClone = myId ? findPickupableClone(state.clones.values(), myId, player) : null;
-      if (reachableClone) {
-        networkManager.send(MessageType.PROP_CLONE_PICKUP, {});
-      } else if (!isHumanPropName(player.currentProp.internalName)) {
+      // Shift+A : près d'un de ses clones, on le reprend (la charge est rendue), comme la mine au F du chasseur.
+      if (e.shiftKey) {
+        e.preventDefault();
+        if (reachableClone) {
+          networkManager.send(MessageType.PROP_CLONE_PICKUP, {});
+        }
+        return;
+      }
+      // A seul : pose d'un nouveau clone (si les conditions serveur sont remplies). Ctrl/Meta+A est réservé au navigateur.
+      if (!e.ctrlKey && !e.metaKey && !isHumanPropName(player.currentProp.internalName)) {
         networkManager.send(MessageType.PROP_CLONE, {});
       }
       return;
