@@ -7,7 +7,7 @@ import {
   type DecorObject,
   type MapLayoutPayload,
   type PropDefinition,
-  type SubMap
+  type SubMap,
 } from '@prop-hunt/shared';
 
 /** Rayon de vision visible autour du joueur (détermine le zoom de la caméra) */
@@ -25,6 +25,7 @@ export interface LocalPlayerState {
   currentProp: PropDefinition;
   variantIndex: number;
   speed: number;
+  isLocked: boolean;
   skinId?: number;
   hunterColor?: CharacterColorId;
   propColor?: CharacterColorId;
@@ -93,6 +94,8 @@ export interface GameState {
   keys: Record<string, boolean>;
   /** Intensité de la secousse d'écran (explosions proches) */
   screenShake: number;
+  isPrecisionMode: boolean; // A
+  hoveredDecor: { decor: DecorObject; inRange: boolean } | null;
 }
 
 export function createGameState(): GameState {
@@ -106,7 +109,8 @@ export function createGameState(): GameState {
     lastHitTimestamp: 0,
     currentProp: DEFAULT_PROPS[0],
     variantIndex: 0, // Index de l'orientation/variante actuelle du prop
-    speed: 5
+    speed: 5,
+    isLocked: false
   };
 
   return {
@@ -127,7 +131,9 @@ export function createGameState(): GameState {
     view: { camX: 0, camY: 0, zoom: 1 },
     mouse: { x: 0, y: 0, inside: false },
     keys: {},
-    screenShake: 0
+    screenShake: 0,
+    isPrecisionMode: false,
+    hoveredDecor: null
   };
 }
 

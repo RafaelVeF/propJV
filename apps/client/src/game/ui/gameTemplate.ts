@@ -148,6 +148,14 @@ export function renderGameView(): string {
           <span class="hud-action-name">Orientation</span>
         </div>
         <div class="hud-panel hud-action-slot">
+          <span class="hud-action-key">SHIFT</span>
+          <span class="hud-action-name">Précision</span>
+        </div>
+        <div class="hud-panel hud-action-slot">
+          <span class="hud-action-key">ESPACE</span>
+          <span class="hud-action-name">Figer</span>
+        </div>
+        <div class="hud-panel hud-action-slot">
           <span class="hud-action-key">M</span>
           <span class="hud-action-name">Musique</span>
         </div>
@@ -155,7 +163,7 @@ export function renderGameView(): string {
 
       <!-- Barre d'aide des touches (bas gauche) -->
       <div id="game-controls-bar" class="hud-panel" style="position: absolute; bottom: 20px; left: 20px; z-index: 20; pointer-events: none; border-radius: 8px; padding: 6px 12px; font-size: 12px; color: #94a3b8;">
-        [ZQSD] Bouger • [E] Props • [F] Taunts • [T] Chat • [Échap] Menu
+        [ZQSD] Bouger • [SHIFT] Précision • [ESPACE] Figer • [E] Props • [F] Taunts • [T] Chat • [Échap] Menu
       </div>
     </div>
   `;
