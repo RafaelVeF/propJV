@@ -34,14 +34,14 @@ export class DevPerfOverlay {
         drawnEntities: number;
         totalDecor: number;
     } = {
-        updateMs: 0,
-        mapMs: null,
-        shadowsMs: null,
-        lightingMs: null,
-        totalMs: 0,
-        drawnEntities: 0,
-        totalDecor: 0
-    };
+            updateMs: 0,
+            mapMs: null,
+            shadowsMs: null,
+            lightingMs: null,
+            totalMs: 0,
+            drawnEntities: 0,
+            totalDecor: 0
+        };
 
     public recordFrame(timings: FrameTimings): void {
         const now = performance.now();
@@ -72,10 +72,9 @@ export class DevPerfOverlay {
         const x = 14;
         const y = 140;
         const w = 290;
-        const h = 212;
+        const h = 264;
 
         ctx.save();
-        //a sup
         ctx.setTransform(1, 0, 0, 1, 0, 0);
         ctx.globalAlpha = 1;
         ctx.globalCompositeOperation = 'source-over';
@@ -100,7 +99,7 @@ export class DevPerfOverlay {
         ctx.fillText(`${this.fps} FPS`, x + w - 12, y + 20);
         ctx.textAlign = 'left';
 
-        // Métriques CPU & Rendu
+        // Métriques CPU, Rendu & Serveur
         ctx.font = '11px monospace';
         const hasRenderBreakdown =
             this.smooth.mapMs !== null || this.smooth.shadowsMs !== null || this.smooth.lightingMs !== null;
@@ -120,10 +119,19 @@ export class DevPerfOverlay {
         if (this.smooth.lightingMs !== null) {
             lines.push(['  └─ Lighting', `${this.smooth.lightingMs.toFixed(2)} ms`]);
         }
+
+        const srv = netStats.serverPerf;
         lines.push(
             ['Entités (cull)', `${this.smooth.drawnEntities} / ${this.smooth.totalDecor} décors`],
             ['WS Réseau RX', `${netStats.rxPacketsPerSec} pkt/s (${(netStats.rxBytesPerSec / 1024).toFixed(1)} KB/s)`],
-            ['WS Réseau TX', `${netStats.txPacketsPerSec} pkt/s (${(netStats.txBytesPerSec / 1024).toFixed(1)} KB/s)`]
+            ['WS Réseau TX', `${netStats.txPacketsPerSec} pkt/s (${(netStats.txBytesPerSec / 1024).toFixed(1)} KB/s)`],
+            ['Ping (RTT)', `${netStats.pingMs} ms`, netStats.pingMs > 80 ? '#facc15' : '#4ade80'],
+            ['Server Tick', srv ? `${srv.tickMs.toFixed(2)} ms / 50 ms` : '—'],
+            [
+                'Collisions/tick',
+                srv ? `${srv.collisionChecks} (${srv.spatialGridEnabled ? 'Grid O(1)' : 'Brute O(N)'})` : '—',
+                srv?.spatialGridEnabled ? '#4ade80' : '#facc15'
+            ]
         );
 
         let lineY = y + 38;

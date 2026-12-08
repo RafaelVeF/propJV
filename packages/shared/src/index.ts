@@ -52,6 +52,8 @@ export enum MessageType {
   /** Moment de la journée figé par l'hôte (/daytime), ou cycle normal rétabli */
   DAY_TIME_SET = 'DAY_TIME_SET',
   PROP_PRECISION_MODE = 'PROP_PRECISION_MODE',
+  PING = 'PING',
+  PONG = 'PONG',
 
   // État général
   GAME_START = 'GAME_START',
@@ -1641,4 +1643,10 @@ export interface ServerLogPayload {
   event: string;
   userId?: number | null;
   details?: Record<string, unknown>;
+}
+
+export interface ServerPerfStats {
+  tickMs: number;
+  collisionChecks: number;
+  spatialGridEnabled: boolean;
 }

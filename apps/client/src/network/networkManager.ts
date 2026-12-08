@@ -1,8 +1,17 @@
-import { MessageType, type NetworkMessage } from '@prop-hunt/shared';
+import { MessageType, type NetworkMessage, type ServerPerfStats } from '@prop-hunt/shared';
 import { getToken } from '../services/authService';
 import { loadGuestCharacterColors } from '../services/lockerService';
 
 export type NetworkMessageHandler<T = any> = (payload: T, message: NetworkMessage<T>) => void;
+
+export interface NetworkStats {
+  rxPacketsPerSec: number;
+  txPacketsPerSec: number;
+  rxBytesPerSec: number;
+  txBytesPerSec: number;
+  pingMs: number;
+  serverPerf: ServerPerfStats | null;
+}
 
 class NetworkManager {
   private socket: WebSocket | null = null;
@@ -18,7 +27,9 @@ class NetworkManager {
   private rxBytesWindow = 0;
   private txBytesWindow = 0;
   private lastStatsReset = performance.now();
-  private cachedStats: NetworkStats = {
+  private pingMs = 0;
+  private serverPerf: ServerPerfStats | null = null;
+  private cachedStats: Omit<NetworkStats, 'pingMs' | 'serverPerf'> = {
     rxPacketsPerSec: 0,
     txPacketsPerSec: 0,
     rxBytesPerSec: 0,
@@ -27,6 +38,11 @@ class NetworkManager {
 
   constructor() {
     this.connect();
+    setInterval(() => {
+      if (this.isConnected && this.socket?.readyState === WebSocket.OPEN) {
+        this.send(MessageType.PING, { t: performance.now() });
+      }
+    }, 1000);
   }
 
   public connect(url: string = import.meta.env.VITE_GAME_SERVER_URL ?? `ws://${window.location.hostname || 'localhost'}:8080`): void {
@@ -51,6 +67,14 @@ class NetworkManager {
           this.rxPacketsWindow++;
           this.rxBytesWindow += raw.length;
           const message: NetworkMessage = JSON.parse(raw);
+
+          if (message.type === MessageType.PONG && typeof message.payload?.t === 'number') {
+            this.pingMs = Math.max(1, Math.round(performance.now() - message.payload.t));
+            return;
+          }
+          if (message.type === MessageType.GAME_STATE_UPDATE && message.payload?.perf) {
+            this.serverPerf = message.payload.perf;
+          }
 
           // Enregistrement automatique de l'ID du joueur local lors du WELCOME
           if (message.type === MessageType.WELCOME && message.payload?.player?.id) {
@@ -173,16 +197,12 @@ class NetworkManager {
       this.txBytesWindow = 0;
       this.lastStatsReset = now;
     }
-    return this.cachedStats;
+    return {
+      ...this.cachedStats,
+      pingMs: this.pingMs,
+      serverPerf: this.serverPerf
+    };
   }
-
 }
 
 export const networkManager = new NetworkManager();
-
-export interface NetworkStats {
-  rxPacketsPerSec: number;
-  txPacketsPerSec: number;
-  rxBytesPerSec: number;
-  txBytesPerSec: number;
-}

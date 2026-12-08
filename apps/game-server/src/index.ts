@@ -301,6 +301,10 @@ interface GameRoom {
     decorTableColliders: Rectangle[];
     /** Murs de la carte + fermetures de la sous-carte jouée */
     movementObstacles: Rectangle[];
+    /** Compteur de tests de collision effectués sur le dernier tick */
+    lastTickCollisionChecks: number;
+    /** Active ou désactive la grille spatiale (pour le benchmark avant/après) */
+    useSpatialGrid: boolean;
     /**
      * Chasseurs en salle d'attente pendant la cachette, avec le point d'apparition
      * qu'ils rejoignent au début de la chasse
@@ -1318,6 +1322,8 @@ function createRoom(isFreeplay: boolean = false): GameRoom {
         decorSolidColliders: [],
         decorTableColliders: [],
         movementObstacles: (loadedMaps.get(CURRENT_MAP) ?? EMPTY_MAP).obstacles,
+        lastTickCollisionChecks: 0,
+        useSpatialGrid: false,
         waitingHunters: new Map<string, SpawnPoint>()
     };
     rooms.set(roomKey, room);
@@ -1691,6 +1697,16 @@ wss.on('connection', (ws) => {
 
             if (message.type === MessageType.LIST_ROOMS) {
                 sendRoomsList(ws);
+                return;
+            }
+
+            if (message.type === MessageType.PING) {
+                if (ws.readyState === WebSocket.OPEN) {
+                    ws.send(JSON.stringify({
+                        type: MessageType.PONG,
+                        payload: message.payload
+                    } satisfies NetworkMessage));
+                }
                 return;
             }
 
@@ -2100,14 +2116,15 @@ wss.on('connection', (ws) => {
 
 // Boucle de jeu principale (indépendante pour chaque salon actif)
 const gameLoop = new GameLoop((deltaTime: number) => {
+    const tickStart = performance.now();
     const now = Date.now();
 
     rooms.forEach((room) => {
+        let collisionChecks = 0;
         updateGrenades(room, now);
         updateZaps(room, now, deltaTime);
         updateMines(room, now);
 
-        // Fin de rechargement du pistolet : on prévient le chasseur concerné
         room.arsenals.forEach((arsenal, hunterId) => {
             if (arsenal.update(now)) sendWeaponState(room, hunterId, now);
         });
@@ -2128,6 +2145,17 @@ const gameLoop = new GameLoop((deltaTime: number) => {
                             ? baseSpeedMult * PRECISION_MODE_SPEED_MULTIPLIER
                             : baseSpeedMult;
                     const ignoreObstacles = room.godPlayers.has(id);
+                    const isTableTuckProp = 'currentProp' in player && Boolean(player.currentProp?.tucksUnderTables);
+                    const extraColliders = isTableTuckProp
+                        ? [room.decorSolidColliders, room.decorTableColliders]
+                        : [room.decorColliders];
+
+                    // Nombre de rectangles candidats testés sur ce déplacement (baseline O(N))
+                    if (!ignoreObstacles && (input.vx !== 0 || input.vy !== 0)) {
+                        collisionChecks += room.movementObstacles.length;
+                        for (const list of extraColliders) collisionChecks += list.length;
+                    }
+
                     updatePlayerPosition(
                         player,
                         input.vx,
@@ -2157,15 +2185,11 @@ const gameLoop = new GameLoop((deltaTime: number) => {
                                 });
                             }
                         },
-                        // Sièges (chaise, fauteuil, tabouret) : ils peuvent se ranger contre les tables
-                        ...('currentProp' in player && player.currentProp?.tucksUnderTables
-                            ? [room.decorSolidColliders, room.decorTableColliders]
-                            : [room.decorColliders])
+                        ...extraColliders
                     );
                 }
             }
 
-            // Régénération passive autoritaire (uniquement pour les Props : les Seekers gardent leurs pénalités de tir)
             const maxHealth = player.maxHealth || 100;
             if (player.role === PlayerRole.PROP && player.health < maxHealth && player.health > 0) {
                 const lastHit = player.lastHitTimestamp || 0;
@@ -2179,11 +2203,21 @@ const gameLoop = new GameLoop((deltaTime: number) => {
             }
         });
 
+        room.lastTickCollisionChecks = collisionChecks;
+        const tickMs = Number((performance.now() - tickStart).toFixed(2));
+
         const playersList = Array.from(room.players.values());
         if (playersList.length > 0) {
             broadcastToRoom(room.key, {
                 type: MessageType.GAME_STATE_UPDATE,
-                payload: { players: playersList }
+                payload: {
+                    players: playersList,
+                    perf: {
+                        tickMs,
+                        collisionChecks,
+                        spatialGridEnabled: room.useSpatialGrid
+                    }
+                }
             });
         }
     });
