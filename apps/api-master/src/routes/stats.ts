@@ -555,8 +555,8 @@ async function fetchRoleLeaderboard(role: 'HIDER' | 'SEEKER'): Promise<Leaderboa
     return rows;
 }
 
-// GET /api/stats/global : Statistiques communautaires (Top 10 Hiders/Seekers, Objet Star, Classe Seeker Star)
-router.get('/global', requireAuth, async (_req: AuthRequest, res: Response): Promise<void> => {
+// GET /api/stats/global : Statistiques communautaires (accès public : Top 10 Hiders/Seekers, Objet Star, Classe Seeker Star)
+router.get('/global', async (_req, res: Response): Promise<void> => {
     try {
         const [
             topHidersRows,

@@ -4222,6 +4222,11 @@ body {
   padding-bottom: 2px;
 }
 
+.stats-scope-switch.hidden,
+.stats-scope-switch[hidden] {
+  display: none !important;
+}
+
 .stats-scope-glider {
   position: absolute;
   bottom: -1px;
