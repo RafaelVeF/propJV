@@ -1,8 +1,17 @@
-import { MessageType, type NetworkMessage } from '@prop-hunt/shared';
+import { MessageType, type NetworkMessage, type ServerPerfStats } from '@prop-hunt/shared';
 import { getToken } from '../services/authService';
 import { loadGuestCharacterColors } from '../services/lockerService';
 
 export type NetworkMessageHandler<T = any> = (payload: T, message: NetworkMessage<T>) => void;
+
+export interface NetworkStats {
+  rxPacketsPerSec: number;
+  txPacketsPerSec: number;
+  rxBytesPerSec: number;
+  txBytesPerSec: number;
+  pingMs: number;
+  serverPerf: ServerPerfStats | null;
+}
 
 class NetworkManager {
   private socket: WebSocket | null = null;
@@ -13,8 +22,27 @@ class NetworkManager {
   public localPlayerId: string | null = null;
   public isConnected: boolean = false;
 
+  private rxPacketsWindow = 0;
+  private txPacketsWindow = 0;
+  private rxBytesWindow = 0;
+  private txBytesWindow = 0;
+  private lastStatsReset = performance.now();
+  private pingMs = 0;
+  private serverPerf: ServerPerfStats | null = null;
+  private cachedStats: Omit<NetworkStats, 'pingMs' | 'serverPerf'> = {
+    rxPacketsPerSec: 0,
+    txPacketsPerSec: 0,
+    rxBytesPerSec: 0,
+    txBytesPerSec: 0
+  };
+
   constructor() {
     this.connect();
+    setInterval(() => {
+      if (this.isConnected && this.socket?.readyState === WebSocket.OPEN) {
+        this.send(MessageType.PING, { t: performance.now() });
+      }
+    }, 1000);
   }
 
   public connect(url: string = import.meta.env.VITE_GAME_SERVER_URL ?? `ws://${window.location.hostname || 'localhost'}:8080`): void {
@@ -35,7 +63,18 @@ class NetworkManager {
 
       this.socket.onmessage = (event) => {
         try {
-          const message: NetworkMessage = JSON.parse(event.data);
+          const raw = typeof event.data === 'string' ? event.data : '';
+          this.rxPacketsWindow++;
+          this.rxBytesWindow += raw.length;
+          const message: NetworkMessage = JSON.parse(raw);
+
+          if (message.type === MessageType.PONG && typeof message.payload?.t === 'number') {
+            this.pingMs = Math.max(1, Math.round(performance.now() - message.payload.t));
+            return;
+          }
+          if (message.type === MessageType.GAME_STATE_UPDATE && message.payload?.perf) {
+            this.serverPerf = message.payload.perf;
+          }
 
           // Enregistrement automatique de l'ID du joueur local lors du WELCOME
           if (message.type === MessageType.WELCOME && message.payload?.player?.id) {
@@ -93,12 +132,12 @@ class NetworkManager {
         ...(!('token' in rawObj) ? { token: token ?? null } : {}),
         ...(guestColors
           ? {
-              hunterColor: guestColors.hunterColor,
-              propColor: guestColors.propColor,
-              droneColor: guestColors.droneColor,
-              hunterHat: guestColors.hunterHat,
-              propHat: guestColors.propHat
-            }
+            hunterColor: guestColors.hunterColor,
+            propColor: guestColors.propColor,
+            droneColor: guestColors.droneColor,
+            hunterHat: guestColors.hunterHat,
+            propHat: guestColors.propHat
+          }
           : {})
       } as T;
     }
@@ -109,7 +148,10 @@ class NetworkManager {
       timestamp: Date.now()
     };
 
-    this.socket.send(JSON.stringify(message));
+    const serialized = JSON.stringify(message);
+    this.txPacketsWindow++;
+    this.txBytesWindow += serialized.length;
+    this.socket.send(serialized);
   }
 
   public on<T = any>(type: MessageType, handler: NetworkMessageHandler<T>): () => void {
@@ -137,6 +179,29 @@ class NetworkManager {
   public onClose(listener: () => void): () => void {
     this.closeListeners.add(listener);
     return () => this.closeListeners.delete(listener);
+  }
+
+  public getStats(): NetworkStats {
+    const now = performance.now();
+    const elapsed = (now - this.lastStatsReset) / 1000;
+    if (elapsed >= 1) {
+      this.cachedStats = {
+        rxPacketsPerSec: Math.round(this.rxPacketsWindow / elapsed),
+        txPacketsPerSec: Math.round(this.txPacketsWindow / elapsed),
+        rxBytesPerSec: Math.round(this.rxBytesWindow / elapsed),
+        txBytesPerSec: Math.round(this.txBytesWindow / elapsed)
+      };
+      this.rxPacketsWindow = 0;
+      this.txPacketsWindow = 0;
+      this.rxBytesWindow = 0;
+      this.txBytesWindow = 0;
+      this.lastStatsReset = now;
+    }
+    return {
+      ...this.cachedStats,
+      pingMs: this.pingMs,
+      serverPerf: this.serverPerf
+    };
   }
 }
 

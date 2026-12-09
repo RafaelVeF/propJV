@@ -1823,4 +1823,4 @@ function renderTourFullMap(
   ctx.lineWidth = 2;
   ctx.strokeStyle = '#ffffff';
   ctx.stroke();
-}
+}// MARKER_TEST_b71c

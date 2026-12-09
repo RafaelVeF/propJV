@@ -66,6 +66,17 @@ export function registerGameInput(deps: GameInputDeps): void {
       return;
     }
 
+    const key = (e.key ?? '').toLowerCase();
+
+    if (key === 'p' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      e.preventDefault();
+      if (!e.repeat) {
+        state.showDevOverlay = !state.showDevOverlay;
+        console.log('[DEV] Touche P -> showDevOverlay =', state.showDevOverlay);
+      }
+      return;
+    }
+
     // E et F ouvrent ou ferment les roues une seule fois par appui
     const repeatKey = (e.key ?? '').toLowerCase();
     if ((repeatKey === 'e' || repeatKey === 'f' || repeatKey === 'shift') && e.repeat) {
@@ -89,9 +100,6 @@ export function registerGameInput(deps: GameInputDeps): void {
       hud.setPauseMenuOpen(!state.isPauseMenuOpen);
       return;
     }
-
-    // e.key est absent pour les événements clavier du remplissage automatique du navigateur
-    const key = (e.key ?? '').toLowerCase();
 
     if (key === 't' && viewGame.classList.contains('active') && !state.isPauseMenuOpen && !state.isFullMapOpen) {
       e.preventDefault();

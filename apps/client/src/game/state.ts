@@ -81,6 +81,8 @@ export interface GameState {
   currentPhase: GamePhase;
   /** Affichage des hitbox de debug (commandé par /hitbox) */
   showHitbox: boolean;
+  /** Overlay de performance developpeur (touche P) */
+  showDevOverlay: boolean;
   isPauseMenuOpen: boolean;
   isFullMapOpen: boolean;
   spectator: SpectatorState;
@@ -124,6 +126,7 @@ export function createGameState(): GameState {
     localPlayerRole: PlayerRole.PROP,
     currentPhase: GamePhase.LOBBY,
     showHitbox: false,
+    showDevOverlay: false,
     isPauseMenuOpen: false,
     isFullMapOpen: false,
     spectator: { active: false, targetId: null, freeCam: false, zoom: 1 },
