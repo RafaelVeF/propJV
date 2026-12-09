@@ -285,7 +285,7 @@ export function renderStats(): string {
       <header class="stats-sticky-header">
         <div class="stats-header-inner">
           <div class="stats-header-left">
-            <h2 class="stats-brand-title purple-text">STATISTIQUES</h2>
+            <h2 class="stats-brand-title purple-text" id="stats-brand-title">STATISTIQUES</h2>
           </div>
 
           <div class="stats-scope-switch" id="stats-scope-switch" role="tablist" aria-label="Mode des statistiques">
@@ -1156,8 +1156,11 @@ export function initStats(): void {
     const scopeSwitch = document.getElementById('stats-scope-switch');
     if (!scopeSwitch) return;
 
+    const authenticated = isAuthenticated();
+    scopeSwitch.classList.toggle('hidden', !authenticated);
+
     const existingAdminBtn = document.getElementById('btn-scope-admin');
-    if (isCurrentUserAdmin && !existingAdminBtn) {
+    if (authenticated && isCurrentUserAdmin && !existingAdminBtn) {
       const adminBtn = document.createElement('button');
       adminBtn.type = 'button';
       adminBtn.className = 'stats-scope-btn is-admin-scope';
@@ -1165,20 +1168,42 @@ export function initStats(): void {
       adminBtn.id = 'btn-scope-admin';
       adminBtn.textContent = 'ADMIN · ÉQUILIBRAGE';
       scopeSwitch.appendChild(adminBtn);
-    } else if (!isCurrentUserAdmin && existingAdminBtn) {
+    } else if ((!authenticated || !isCurrentUserAdmin) && existingAdminBtn) {
       existingAdminBtn.remove();
     }
 
-    scopeSwitch.style.gridTemplateColumns = isCurrentUserAdmin
-      ? 'repeat(3, 1fr)'
-      : 'repeat(2, 1fr)';
+    scopeSwitch.style.gridTemplateColumns =
+      authenticated && isCurrentUserAdmin ? 'repeat(3, 1fr)' : 'repeat(2, 1fr)';
 
-    if (!isCurrentUserAdmin && activeScope === 'admin') {
+    if (!authenticated) {
+      activeScope = 'global';
+    } else if (!isCurrentUserAdmin && activeScope === 'admin') {
       activeScope = 'personal';
     }
   }
 
   function syncTabsDOM(): void {
+    const authenticated = isAuthenticated();
+    if (!authenticated && activeScope !== 'global') {
+      activeScope = 'global';
+    }
+
+    const brandTitle = document.getElementById('stats-brand-title');
+    if (brandTitle) {
+      brandTitle.textContent = authenticated ? 'STATISTIQUES' : 'STATISTIQUES GLOBALES';
+    }
+
+    const scopeSwitch = document.getElementById('stats-scope-switch');
+    if (scopeSwitch) {
+      scopeSwitch.classList.toggle('hidden', !authenticated);
+      scopeSwitch.hidden = !authenticated;
+    }
+
+    const personalBtn = document.getElementById('btn-scope-personal');
+    if (personalBtn) {
+      personalBtn.hidden = !authenticated;
+    }
+
     const scopeGlider = document.getElementById('stats-scope-glider');
     if (scopeGlider) {
       scopeGlider.style.width = isCurrentUserAdmin ? '33.3333%' : '50%';
@@ -1198,18 +1223,18 @@ export function initStats(): void {
 
     const tacticalTabs = document.getElementById('stats-tactical-tabs');
     if (tacticalTabs) {
-      tacticalTabs.classList.toggle('is-hidden-tabs', activeScope !== 'personal');
+      tacticalTabs.classList.toggle('is-hidden-tabs', !authenticated || activeScope !== 'personal');
     }
 
     const tabBtns = rootEl.querySelectorAll<HTMLButtonElement>('[data-tab]');
     tabBtns.forEach((btn) => {
       btn.classList.toggle(
         'is-active',
-        activeScope === 'personal' && btn.dataset.tab === activeTab
+        authenticated && activeScope === 'personal' && btn.dataset.tab === activeTab
       );
     });
 
-    const targetPanel = activeScope === 'personal' ? activeTab : activeScope;
+    const targetPanel = !authenticated ? 'global' : activeScope === 'personal' ? activeTab : activeScope;
     const panels = rootEl.querySelectorAll<HTMLElement>('[data-panel]');
     panels.forEach((panel) => {
       panel.classList.toggle('is-active', panel.dataset.panel === targetPanel);
@@ -1249,6 +1274,7 @@ export function initStats(): void {
   }
 
   function switchTab(targetTab: StatsTabId): void {
+    if (!isAuthenticated()) return;
     if (activeScope === 'personal' && activeTab === targetTab && activeMatchId === null) return;
 
     activeScope = 'personal';
@@ -1272,6 +1298,13 @@ export function initStats(): void {
   }
 
   function switchScope(targetScope: StatsScope): void {
+    if (!isAuthenticated()) {
+      activeScope = 'global';
+      syncTabsDOM();
+      updateHeaderBackLabel();
+      return;
+    }
+
     if (targetScope === 'admin' && !isCurrentUserAdmin) {
       activeScope = 'personal';
       syncTabsDOM();
@@ -1538,7 +1571,6 @@ export function initStats(): void {
   }
 
   async function loadGlobalStats(forceRefresh = false): Promise<void> {
-    if (!isAuthenticated()) return;
     if (!forceRefresh && cachedGlobalPayload) {
       populateGlobalStats(cachedGlobalPayload);
     }
@@ -1728,14 +1760,15 @@ export function initStats(): void {
     }
   }
 
-  // Réinitialise systématiquement sur l'onglet principal Vue d'ensemble à l'ouverture
+  // Réinitialise systématiquement sur la vue par défaut à l'ouverture
   function resetViewToDefault(): void {
-    activeScope = 'personal';
+    activeScope = isAuthenticated() ? 'personal' : 'global';
     activeTab = 'overview';
     activeRoleCamp = 'HIDER';
     activeArchiveFilter = 'ALL';
     activeMatchId = null;
 
+    syncAdminScopeButton();
     syncTabsDOM();
     syncRoleDOM();
     closeMatchReport();
@@ -1756,13 +1789,37 @@ export function initStats(): void {
     const contentRoot = document.getElementById('stats-content-root');
 
     if (!isAuthenticated()) {
-      if (contentRoot) contentRoot.classList.add('hidden');
+      activeScope = 'global';
+      syncAdminScopeButton();
+      syncTabsDOM();
+      updateHeaderBackLabel();
+
+      if (contentRoot) {
+        contentRoot.classList.remove('hidden');
+        contentRoot.classList.toggle('is-loading', !cachedGlobalPayload);
+      }
       if (stateBanner) {
-        stateBanner.classList.remove('hidden');
-        stateBanner.innerHTML = `
-          <p class="stats-state-text">Connectez-vous à votre compte pour débloquer vos statistiques et rapports de combat.</p>
-          <button type="button" class="btn primary stats-auth-cta" data-action="go-auth">SE CONNECTER</button>
-        `;
+        if (!cachedGlobalPayload) {
+          stateBanner.classList.remove('hidden');
+          stateBanner.innerHTML = `<span class="stats-loading-indicator">Chargement des statistiques...</span>`;
+        } else {
+          stateBanner.classList.add('hidden');
+          stateBanner.innerHTML = '';
+        }
+      }
+
+      isStatsLoading = true;
+      try {
+        await loadGlobalStats(false);
+        if (stateBanner) {
+          stateBanner.classList.add('hidden');
+          stateBanner.innerHTML = '';
+        }
+      } finally {
+        isStatsLoading = false;
+        if (contentRoot) {
+          contentRoot.classList.remove('is-loading');
+        }
       }
       return;
     }
@@ -1917,11 +1974,16 @@ export function initStats(): void {
   });
   observer.observe(viewStats, { attributes: true, attributeFilter: ['class'] });
 
+  syncAdminScopeButton();
+  syncTabsDOM();
+
   onAuthChange(() => {
     invalidateGlobalStatsCache();
+    cachedPayload = null;
     cachedGlobalPayload = null;
     cachedAdminPayload = null;
     isCurrentUserAdmin = false;
+    activeScope = isAuthenticated() ? 'personal' : 'global';
     syncAdminScopeButton();
     syncTabsDOM();
     if (!viewStats.classList.contains('hidden')) {
