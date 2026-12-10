@@ -3,6 +3,7 @@ import cors from 'cors';
 import dotenv from 'dotenv';
 import { GAME_NAME } from '@prop-hunt/shared';
 import authRoutes from './routes/auth.js';
+import adminRoutes from './routes/admin.js';
 import friendsRoutes from './routes/friends.js';
 import achievementsRoutes from './routes/achievements.js';
 import internalRoutes from './routes/internal.js';
@@ -45,6 +46,7 @@ app.disable('x-powered-by');
 app.use(securityHeaders);
 app.use(cors({ origin: allowedOrigins }));
 app.use(express.json({ limit: '1mb' }));
+app.use('/api/admin', adminRoutes);
 
 // Activation des routes d'authentification (/auth et /api/auth pour compatibilité)
 app.use('/auth', authRoutes);

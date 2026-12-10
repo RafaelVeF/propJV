@@ -1,0 +1,83 @@
+import '../style.css';
+import './admin.css';
+import { API_ORIGIN, getToken, onAuthChange } from '../services/authService';
+
+const sections = ['Supervision', 'Contenu', 'Données'] as const;
+
+export function initAdmin(): void {
+  document.title = 'PropJV — Administration';
+  const root = document.getElementById('ui-layer')!;
+  root.classList.add('admin-root');
+  let generation = 0;
+  let selected = 0;
+
+  function showMessage(message: string, retry = false): void {
+    root.innerHTML = `<main class="admin-message"><p class="admin-eyebrow">PROPJV / ADMINISTRATION</p>
+      <h1>Accès administrateur</h1><p role="status"></p>
+      ${retry ? '<button type="button">Réessayer</button>' : ''}<a href="/">Retour au jeu</a></main>`;
+    root.querySelector('[role="status"]')!.textContent = message;
+    root.querySelector('button')?.addEventListener('click', () => void checkAccess());
+  }
+
+  function showPanel(username: string): void {
+    root.innerHTML = `<div class="admin-shell"><aside class="admin-sidebar">
+      <div><p class="admin-eyebrow">PROPJV</p><h1>Administration</h1><p id="admin-user"></p></div>
+      <nav aria-label="Sections administrateur">${sections.map((name, i) =>
+        `<button type="button" data-section="${i}" aria-current="${i === selected ? 'page' : 'false'}">${name}</button>`).join('')}</nav>
+      <a class="admin-return" href="/">← Retour au jeu</a></aside>
+      <main class="admin-content"><p class="admin-eyebrow">ESPACE ADMINISTRATEUR</p>
+      <h2 tabindex="-1">${sections[selected]}</h2><div class="admin-empty"><p>Cette section sera disponible prochainement.</p></div></main></div>`;
+    root.querySelector('#admin-user')!.textContent = username;
+    root.querySelectorAll<HTMLButtonElement>('[data-section]').forEach(button => {
+      button.addEventListener('click', () => {
+        selected = Number(button.dataset.section);
+        root.querySelectorAll('[data-section]').forEach(item => item.setAttribute('aria-current', item === button ? 'page' : 'false'));
+        const heading = root.querySelector<HTMLHeadingElement>('h2')!;
+        heading.textContent = sections[selected]!;
+        heading.focus();
+      });
+    });
+  }
+
+  async function checkAccess(): Promise<void> {
+    const request = ++generation;
+    showMessage('Vérification de votre session…');
+    const token = getToken();
+    if (!token) {
+      showMessage('Connectez-vous depuis le jeu avec un compte administrateur, puis revenez sur /admin.');
+      return;
+    }
+    try {
+      const response = await fetch(`${API_ORIGIN}/api/admin/session`, {
+        headers: { Authorization: `Bearer ${token}` },
+        cache: 'no-store', signal: AbortSignal.timeout(10000),
+      });
+      if (request !== generation) return;
+      if (response.status === 401) {
+        showMessage('Votre session est invalide ou expirée. Reconnectez-vous depuis le jeu.');
+        return;
+      }
+      if (response.status === 403) {
+        showMessage('Accès refusé : ce compte ne dispose pas des droits administrateur.');
+        return;
+      }
+      if (!response.ok) throw new Error('Unavailable');
+      const data = await response.json();
+      if (request !== generation) return;
+      if (data?.success !== true || typeof data?.user?.username !== 'string') throw new Error('Invalid response');
+      showPanel(data.user.username);
+    } catch {
+      if (request === generation) showMessage('La vérification est indisponible. Réessayez dans quelques instants.', true);
+    }
+  }
+
+  onAuthChange(() => void checkAccess());
+  window.addEventListener('storage', () => void checkAccess());
+  window.addEventListener('pageshow', () => void checkAccess());
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) void checkAccess();
+  });
+  // Recheck revoked sessions/roles even while this empty panel stays open.
+  window.setInterval(() => { if (!document.hidden) void checkAccess(); }, 60000);
+  void checkAccess();
+}
