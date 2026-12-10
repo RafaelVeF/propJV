@@ -1,4 +1,5 @@
 export const GAME_NAME = "PropJV - Games";
+export * from './monitoring.js';
 
 export enum MessageType {
   // Les États
@@ -1624,6 +1625,7 @@ export interface MatchReportPayload {
 }
 
 export interface ServerHeartbeatPayload {
+  metrics?: import('./monitoring.js').InstanceMetrics;
   serverId: string;
   name: string;
   host: string;

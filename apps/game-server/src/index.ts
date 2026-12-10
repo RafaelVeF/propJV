@@ -77,6 +77,8 @@ import {
     type SpawnPoint
 } from '@prop-hunt/shared';
 import { GameLoop } from './GameLoop.js';
+import { InstanceMonitor } from './systems/instanceMonitor.js';
+const instanceMonitor = new InstanceMonitor();
 import { handleChatMessage } from './systems/chat.js';
 import { updatePlayerPosition } from './systems/movement.js';
 import { findFittingVariant } from './systems/propFit.js';
@@ -1592,6 +1594,7 @@ for (const { id, name } of PLAYABLE_MAPS) {
 }
 
 wss.on('connection', (ws) => {
+    instanceMonitor.attach(ws);
     const playerId = randomUUID();
     // Le jeton n'est plus passé dans l'URL (il finissait dans les journaux nginx) :
     // il arrive dans CREATE_ROOM / JOIN_ROOM et l'API le vérifie en base.
@@ -2100,6 +2103,7 @@ wss.on('connection', (ws) => {
 
 // Boucle de jeu principale (indépendante pour chaque salon actif)
 const gameLoop = new GameLoop((deltaTime: number) => {
+    const monitorTickStart = performance.now();
     const now = Date.now();
 
     rooms.forEach((room) => {
@@ -2187,6 +2191,7 @@ const gameLoop = new GameLoop((deltaTime: number) => {
             });
         }
     });
+    instanceMonitor.recordTick(performance.now() - monitorTickStart);
 });
 
 gameLoop.start();
@@ -2206,6 +2211,10 @@ function emitHeartbeat(): void {
         playersCount >= MAX_PLAYERS ? 'FULL' : anyInGame ? 'IN_GAME' : 'WAITING';
 
     void sendServerHeartbeat({
+        metrics: instanceMonitor.sample(Array.from(rooms.values()).slice(0, 200).map(room => ({
+            id: room.key, name: room.roomName, map: room.mapId,
+            phase: room.roundManager.getPhase(), players: room.players.size, capacity: room.maxPlayers,
+        }))),
         serverId: SERVER_ID,
         name: SERVER_NAME,
         host: SERVER_HOST,

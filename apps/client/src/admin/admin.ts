@@ -1,5 +1,5 @@
-import '../style.css';
 import './admin.css';
+import { mountSupervision } from './supervision';
 import { API_ORIGIN, getToken, onAuthChange } from '../services/authService';
 
 const sections = ['Supervision', 'Contenu', 'Données'] as const;
@@ -10,8 +10,17 @@ export function initAdmin(): void {
   root.classList.add('admin-root');
   let generation = 0;
   let selected = 0;
+  let disposeSection: (() => void) | undefined;
+
+  function mountSection(): void {
+    disposeSection?.();
+    const content = root.querySelector<HTMLElement>('.admin-section')!;
+    if (selected === 0) disposeSection = mountSupervision(content, () => void checkAccess());
+    else content.innerHTML = '<div class="admin-empty">Cette section sera disponible prochainement.</div>';
+  }
 
   function showMessage(message: string, retry = false): void {
+    disposeSection?.();
     root.innerHTML = `<main class="admin-message"><p class="admin-eyebrow">PROPJV / ADMINISTRATION</p>
       <h1>Accès administrateur</h1><p role="status"></p>
       ${retry ? '<button type="button">Réessayer</button>' : ''}<a href="/">Retour au jeu</a></main>`;
@@ -26,7 +35,7 @@ export function initAdmin(): void {
         `<button type="button" data-section="${i}" aria-current="${i === selected ? 'page' : 'false'}">${name}</button>`).join('')}</nav>
       <a class="admin-return" href="/">← Retour au jeu</a></aside>
       <main class="admin-content"><p class="admin-eyebrow">ESPACE ADMINISTRATEUR</p>
-      <h2 tabindex="-1">${sections[selected]}</h2><div class="admin-empty"><p>Cette section sera disponible prochainement.</p></div></main></div>`;
+      <h2 tabindex="-1">${sections[selected]}</h2><div class="admin-section"></div></main></div>`;
     root.querySelector('#admin-user')!.textContent = username;
     root.querySelectorAll<HTMLButtonElement>('[data-section]').forEach(button => {
       button.addEventListener('click', () => {
@@ -35,8 +44,10 @@ export function initAdmin(): void {
         const heading = root.querySelector<HTMLHeadingElement>('h2')!;
         heading.textContent = sections[selected]!;
         heading.focus();
+        mountSection();
       });
     });
+    mountSection();
   }
 
   async function checkAccess(): Promise<void> {
@@ -78,6 +89,6 @@ export function initAdmin(): void {
     if (!document.hidden) void checkAccess();
   });
   // Recheck revoked sessions/roles even while this empty panel stays open.
-  window.setInterval(() => { if (!document.hidden) void checkAccess(); }, 60000);
+  window.setInterval(() => { if (!document.hidden && selected !== 0) void checkAccess(); }, 60000);
   void checkAccess();
 }
