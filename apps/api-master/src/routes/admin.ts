@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { requireAdmin, type AuthRequest } from '../middlewares/requireAuth.js';
 import { getMongoDb } from '../mongo.js';
 import { toAdminInstance } from '../services/instanceMonitoring.js';
-import { browseAdminTable, listAdminTables } from '../services/adminData.js';
+import { AdminDataError, browseAdminTable, createAdminRow, deleteAdminRow, listAdminTables, updateAdminRow } from '../services/adminData.js';
 
 const router: Router = Router();
 
@@ -37,6 +37,31 @@ router.get('/data/tables/:table', async (req, res) => {
     if (!data) { res.status(404).json({ message: 'Table indisponible.' }); return; }
     res.json(data);
   } catch { res.status(503).json({ message: 'Lecture des données indisponible.' }); }
+});
+
+const dataFailure = (res: import('express').Response, error: unknown) => {
+  if (error instanceof AdminDataError) { res.status(error.status).json({ message: error.message }); return; }
+  const code = (error as { code?: string })?.code;
+  if (code === 'ER_DUP_ENTRY') { res.status(409).json({ message: 'Cette valeur existe déjà.' }); return; }
+  if (code === 'ER_NO_REFERENCED_ROW_2' || code === 'ER_ROW_IS_REFERENCED_2') {
+    res.status(409).json({ message: 'Cette opération contredit une référence existante.' }); return;
+  }
+  res.status(503).json({ message: 'Opération indisponible. Aucune autre action nécessaire.' });
+};
+
+router.post('/data/tables/:table/rows', async (req: AuthRequest, res) => {
+  try { res.status(201).json(await createAdminRow(String(req.params.table), req.body?.fields, req.user!.userId)); }
+  catch (error) { dataFailure(res, error); }
+});
+
+router.patch('/data/tables/:table/rows', async (req: AuthRequest, res) => {
+  try { res.json(await updateAdminRow(String(req.params.table), req.body?.key, req.body?.fields, req.user!.userId, req.body?.version)); }
+  catch (error) { dataFailure(res, error); }
+});
+
+router.delete('/data/tables/:table/rows', async (req: AuthRequest, res) => {
+  try { res.json(await deleteAdminRow(String(req.params.table), req.body?.key, req.body?.version, req.user!.userId)); }
+  catch (error) { dataFailure(res, error); }
 });
 
 export default router;

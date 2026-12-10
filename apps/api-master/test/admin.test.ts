@@ -33,11 +33,13 @@ it('admin endpoints enforce database-backed authorization and fail closed', asyn
   assert.equal((await request()).status, 401);
   assert.equal((await request(undefined, '/instances')).status, 401);
   assert.equal((await request(undefined, '/data/tables')).status, 401);
+  assert.equal((await fetch(`http://127.0.0.1:${address.port}/api/admin/data/tables/taunts/rows`, { method: 'DELETE' })).status, 401);
   assert.equal((await request('Bearer invalid')).status, 401);
   assert.equal((await request(`Bearer ${token}`)).status, 401);
   rows = [{ user_id: 1, username: '<admin>', admin_flag: 0 }];
   assert.equal((await request(`Bearer ${token}`, '/instances')).status, 403);
   assert.equal((await request(`Bearer ${token}`, '/data/tables')).status, 403);
+  assert.equal((await fetch(`http://127.0.0.1:${address.port}/api/admin/data/tables/taunts/rows`, { method: 'POST', headers: { Authorization: `Bearer ${token}` } })).status, 403);
   assert.equal((await request(`Bearer ${token}`)).status, 403);
   rows = [{ user_id: 1, username: '<admin>', admin_flag: 1 }];
   const allowed = await request(`Bearer ${token}`);

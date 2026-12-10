@@ -1,5 +1,7 @@
 import type { RowDataPacket } from 'mysql2';
 import { pool } from '../db.js';
+import type { ResultSetHeader } from 'mysql2';
+import { createHash } from 'node:crypto';
 
 // Review new tables before exposing them through the admin browser.
 const TABLES = new Set([
@@ -12,12 +14,20 @@ const TABLES = new Set([
 ]);
 const HIDDEN_COLUMNS = new Set(['password_hash', 'email', 'settings', 'admin_flag', 'session_hash', 'user_agent']);
 const HIDDEN_NAME = /password|secret|token|credential|private_key|session_hash/i;
+const EDITABLE = new Set([
+  'languages', 'achievements_translations', 'taunts', 'taunts_translations',
+  'weapons_translations', 'seeker_classes_translations', 'maps_translations',
+  'props_translations', 'users', 'maps', 'props', 'maps_props', 'seeker_classes'
+]);
 
 export interface AdminColumn {
   name: string;
   type: string;
   nullable: boolean;
   primary: boolean;
+  required: boolean;
+  generated: boolean;
+  defaultValue: string | null;
 }
 interface ColumnRow extends RowDataPacket {
   COLUMN_NAME: string;
@@ -25,10 +35,14 @@ interface ColumnRow extends RowDataPacket {
   IS_NULLABLE: string;
   COLUMN_KEY: string;
   DATA_TYPE: string;
+  COLUMN_DEFAULT: string | null;
+  EXTRA: string;
 }
 interface TableRow extends RowDataPacket { TABLE_NAME: string }
 
 const identifier = (name: string): string => `\`${name.replaceAll('`', '``')}\``;
+const versionOf = (row: Record<string, unknown>, columns: AdminColumn[]): string => createHash('sha256')
+  .update(JSON.stringify(columns.map(column => row[column.name] ?? null))).digest('hex');
 const visible = (name: string): boolean => !HIDDEN_COLUMNS.has(name.toLowerCase()) && !HIDDEN_NAME.test(name);
 
 export async function listAdminTables(): Promise<string[]> {
@@ -41,7 +55,7 @@ export async function listAdminTables(): Promise<string[]> {
 async function columnsFor(table: string): Promise<ColumnRow[] | null> {
   if (!TABLES.has(table) || !(await listAdminTables()).includes(table)) return null;
   const [rows] = await pool.query<ColumnRow[]>(
-    'SELECT COLUMN_NAME, COLUMN_TYPE, IS_NULLABLE, COLUMN_KEY, DATA_TYPE FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? ORDER BY ORDINAL_POSITION',
+    'SELECT COLUMN_NAME, COLUMN_TYPE, IS_NULLABLE, COLUMN_KEY, DATA_TYPE, COLUMN_DEFAULT, EXTRA FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? ORDER BY ORDINAL_POSITION',
     [table]
   );
   return rows.filter(row => visible(row.COLUMN_NAME));
@@ -53,8 +67,11 @@ export async function browseAdminTable(table: string, input: { search: string; s
   const columns: AdminColumn[] = metadata.map(row => ({
     name: row.COLUMN_NAME, type: row.COLUMN_TYPE,
     nullable: row.IS_NULLABLE === 'YES', primary: row.COLUMN_KEY === 'PRI',
+    generated: /auto_increment|generated/i.test(row.EXTRA ?? ''),
+    required: row.IS_NULLABLE === 'NO' && row.COLUMN_DEFAULT == null && !/auto_increment|generated/i.test(row.EXTRA ?? ''),
+    defaultValue: row.COLUMN_DEFAULT ?? null,
   }));
-  if (!columns.length) return { columns, rows: [], page: 1, hasMore: false, searchedColumns: [] as string[] };
+  if (!columns.length) return { columns, rows: [], versions: [] as string[], page: 1, hasMore: false, searchedColumns: [] as string[], total: 0, editable: false };
   const sort = columns.some(column => column.name === input.sort)
     ? input.sort : columns.find(column => column.primary)?.name ?? columns[0]!.name;
   const searchable = metadata.filter(row => /char|text|enum|set|int|decimal|float|double|date|time/i.test(row.DATA_TYPE)).slice(0, 20);
@@ -64,6 +81,7 @@ export async function browseAdminTable(table: string, input: { search: string; s
     : '';
   const escaped = term.replace(/[!%_]/g, '!$&');
   const params = term && searchable.length ? searchable.map(() => `%${escaped}%`) : [];
+  const [counts] = await pool.query<RowDataPacket[]>(`SELECT COUNT(*) AS total FROM ${identifier(table)}${where}`, params);
   const direction = input.direction === 'asc' ? 'ASC' : 'DESC';
   const tie = columns.find(column => column.primary && column.name !== sort)?.name;
   const order = `${identifier(sort)} ${direction}${tie ? `, ${identifier(tie)} ASC` : ''}`;
@@ -72,6 +90,159 @@ export async function browseAdminTable(table: string, input: { search: string; s
     `SELECT ${columns.map(column => identifier(column.name)).join(', ')} FROM ${identifier(table)}${where} ORDER BY ${order} LIMIT ? OFFSET ?`,
     [...params, limit + 1, (input.page - 1) * limit]
   );
-  return { columns, rows: rows.slice(0, limit), page: input.page, hasMore: rows.length > limit,
-    searchedColumns: searchable.map(row => row.COLUMN_NAME) };
+  return {
+    columns, rows: rows.slice(0, limit), page: input.page, hasMore: rows.length > limit,
+    versions: rows.slice(0, limit).map(row => versionOf(row, columns)),
+    searchedColumns: searchable.map(row => row.COLUMN_NAME), total: Number(counts[0]?.total ?? 0), editable: EDITABLE.has(table) && columns.some(column => column.primary)
+  };
+}
+
+export class AdminDataError extends Error {
+  constructor(public status: number, message: string) { super(message); }
+}
+
+function parseValue(column: AdminColumn, value: unknown): string | number | null {
+  if (value === null) {
+    if (!column.nullable) throw new AdminDataError(400, `${column.name} est obligatoire.`);
+    return null;
+  }
+  if (typeof value !== 'string' && typeof value !== 'number' && typeof value !== 'boolean')
+    throw new AdminDataError(400, `${column.name} a une valeur invalide.`);
+  const text = String(value);
+  if (text.length > 5000) throw new AdminDataError(400, `${column.name} est trop long.`);
+  if (/^(?:tinyint\(1\)|boolean|bool)$/i.test(column.type)) {
+    if (text !== '0' && text !== '1' && text !== 'true' && text !== 'false') throw new AdminDataError(400, `${column.name} attend un booléen.`);
+    return text === '1' || text === 'true' ? 1 : 0;
+  }
+  if (/^(?:tinyint|smallint|mediumint|int|bigint)/i.test(column.type)) {
+    if (!/^-?\d+$/.test(text) || !Number.isSafeInteger(Number(text))) throw new AdminDataError(400, `${column.name} attend un entier.`);
+    if (column.name === 'price' && Number(text) < 0) throw new AdminDataError(400, 'Le prix ne peut pas être négatif.');
+    return Number(text);
+  }
+  if (/^(?:float|double|decimal)/i.test(column.type)) {
+    if (!/^-?\d+(?:\.\d+)?$/.test(text) || !Number.isFinite(Number(text))) throw new AdminDataError(400, `${column.name} attend un nombre.`);
+    if (column.name === 'cooldown' && Number(text) < 0) throw new AdminDataError(400, 'Le délai ne peut pas être négatif.');
+    return text;
+  }
+  const size = /^(?:varchar|char)\((\d+)\)/i.exec(column.type);
+  if (size && text.length > Number(size[1])) throw new AdminDataError(400, `${column.name} dépasse ${size[1]} caractères.`);
+  if (column.name === 'asset_path' && (!/^\/assets\/audio\/[a-zA-Z0-9_./-]+\.(?:ogg|mp3|wav)$/.test(text) || text.includes('..')))
+    throw new AdminDataError(400, 'Le fichier audio doit être un chemin local sous /assets/audio/.');
+  if (/^enum\(/i.test(column.type)) {
+    const choices = [...column.type.matchAll(/'((?:[^']|'')*)'/g)].map(match => match[1]!.replaceAll("''", "'"));
+    if (!choices.includes(text)) throw new AdminDataError(400, `${column.name} attend une valeur de la liste.`);
+  }
+  if (/^json$/i.test(column.type)) {
+    try { JSON.parse(text); } catch { throw new AdminDataError(400, `${column.name} attend un JSON valide.`); }
+  }
+  if (/^(?:date|datetime|timestamp)/i.test(column.type) && !/^\d{4}-\d{2}-\d{2}(?:[ T]\d{2}:\d{2}(?::\d{2})?)?$/.test(text))
+    throw new AdminDataError(400, `${column.name} attend une date valide.`);
+  return text;
+}
+
+async function editableColumns(table: string): Promise<AdminColumn[]> {
+  if (!EDITABLE.has(table)) throw new AdminDataError(403, 'Cette table est en lecture seule.');
+  const metadata = await columnsFor(table);
+  if (!metadata) throw new AdminDataError(404, 'Table introuvable.');
+  const columns = metadata.map(row => ({
+    name: row.COLUMN_NAME, type: row.COLUMN_TYPE, nullable: row.IS_NULLABLE === 'YES',
+    primary: row.COLUMN_KEY === 'PRI', generated: /auto_increment|generated/i.test(row.EXTRA ?? ''),
+    required: row.IS_NULLABLE === 'NO' && row.COLUMN_DEFAULT == null && !/auto_increment|generated/i.test(row.EXTRA ?? ''),
+    defaultValue: row.COLUMN_DEFAULT ?? null,
+  }));
+  if (!columns.some(column => column.primary)) throw new AdminDataError(403, 'Clé primaire requise.');
+  return columns;
+}
+
+function valuesFor(columns: AdminColumn[], input: unknown, create: boolean): Array<[AdminColumn, string | number | null]> {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) throw new AdminDataError(400, 'Champs invalides.');
+  const record = input as Record<string, unknown>;
+  const allowed = columns.filter(column => !column.generated && !column.primary && !['created_by', 'modified_by', 'creation_date', 'modification_date'].includes(column.name));
+  if (Object.keys(record).some(key => !allowed.some(column => column.name === key))) throw new AdminDataError(400, 'Champ non autorisé.');
+  if (allowed.some(column => column.required && (record[column.name] === '' || (create && record[column.name] === undefined))))
+    throw new AdminDataError(400, 'Un champ obligatoire est manquant.');
+  return allowed.filter(column => record[column.name] !== undefined && record[column.name] !== '').map(column => [column, parseValue(column, record[column.name])]);
+}
+
+function keyFor(columns: AdminColumn[], input: unknown): Array<[AdminColumn, string | number | null]> {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) throw new AdminDataError(400, 'Clé invalide.');
+  const record = input as Record<string, unknown>;
+  const keys = columns.filter(column => column.primary);
+  if (Object.keys(record).length !== keys.length || keys.some(column => record[column.name] === undefined || record[column.name] === null))
+    throw new AdminDataError(400, 'Clé primaire incomplète.');
+  return keys.map(column => [column, parseValue(column, record[column.name])]);
+}
+
+export async function createAdminRow(table: string, fields: unknown, actor: number) {
+  const columns = await editableColumns(table);
+  const values = valuesFor(columns, fields, true);
+  if (columns.some(column => column.name === 'created_by')) values.push([columns.find(column => column.name === 'created_by')!, actor]);
+  if (!values.length) throw new AdminDataError(400, 'Aucune valeur à enregistrer.');
+  const [result] = await pool.execute<ResultSetHeader>(
+    `INSERT INTO ${identifier(table)} (${values.map(([column]) => identifier(column.name)).join(', ')}) VALUES (${values.map(() => '?').join(', ')})`,
+    values.map(([, value]) => value)
+  );
+  console.info('[AdminData] INSERT', { actor, table, insertId: result.insertId });
+  return { affectedRows: result.affectedRows, insertId: result.insertId };
+}
+
+export async function updateAdminRow(table: string, key: unknown, fields: unknown, actor: number, version: unknown) {
+  const columns = await editableColumns(table);
+  const keys = keyFor(columns, key);
+  const values = valuesFor(columns, fields, false);
+  if (!values.length) throw new AdminDataError(400, 'Aucune valeur à modifier.');
+  if (typeof version !== 'string' || !/^[a-f0-9]{64}$/.test(version)) throw new AdminDataError(400, 'Version de ligne manquante.');
+  if (columns.some(column => column.name === 'modified_by')) values.push([columns.find(column => column.name === 'modified_by')!, actor]);
+  const connection = await pool.getConnection();
+  try {
+    await connection.beginTransaction();
+    const [existing] = await connection.query<RowDataPacket[]>(
+      `SELECT ${columns.map(column => identifier(column.name)).join(', ')} FROM ${identifier(table)} WHERE ${keys.map(([column]) => `${identifier(column.name)} = ?`).join(' AND ')} LIMIT 1 FOR UPDATE`, keys.map(([, value]) => value)
+    );
+    if (!existing.length) throw new AdminDataError(404, 'Ligne introuvable.');
+    if (versionOf(existing[0]!, columns) !== version) throw new AdminDataError(409, 'Cette ligne a changé. Rechargez-la avant de modifier.');
+    const [result] = await connection.execute<ResultSetHeader>(
+      `UPDATE ${identifier(table)} SET ${values.map(([column]) => `${identifier(column.name)} = ?`).join(', ')} WHERE ${keys.map(([column]) => `${identifier(column.name)} = ?`).join(' AND ')} LIMIT 1`,
+      [...values.map(([, value]) => value), ...keys.map(([, value]) => value)]
+    );
+    await connection.commit();
+    console.info('[AdminData] UPDATE', { actor, table, key: Object.fromEntries(keys.map(([column, value]) => [column.name, value])) });
+    return { affectedRows: result.affectedRows };
+  } catch (error) { await connection.rollback(); throw error; }
+  finally { connection.release(); }
+}
+
+export async function deleteAdminRow(table: string, key: unknown, version: unknown, actor: number) {
+  const columns = await editableColumns(table);
+  const keys = keyFor(columns, key);
+  if (typeof version !== 'string' || !/^[a-f0-9]{64}$/.test(version)) throw new AdminDataError(400, 'Version de ligne manquante.');
+  // Refuse a delete that would trigger foreign-key cascades or invalidate linked content.
+  const [references] = await pool.query<RowDataPacket[]>(
+    'SELECT TABLE_NAME, COLUMN_NAME, REFERENCED_COLUMN_NAME FROM INFORMATION_SCHEMA.KEY_COLUMN_USAGE WHERE REFERENCED_TABLE_SCHEMA = DATABASE() AND REFERENCED_TABLE_NAME = ?', [table]
+  );
+  const connection = await pool.getConnection();
+  try {
+    await connection.beginTransaction();
+    const [existing] = await connection.query<RowDataPacket[]>(
+      `SELECT ${columns.map(column => identifier(column.name)).join(', ')} FROM ${identifier(table)} WHERE ${keys.map(([column]) => `${identifier(column.name)} = ?`).join(' AND ')} LIMIT 1 FOR UPDATE`, keys.map(([, value]) => value)
+    );
+    if (!existing.length) throw new AdminDataError(404, 'Ligne introuvable.');
+    if (versionOf(existing[0]!, columns) !== version) throw new AdminDataError(409, 'Cette ligne a changé. Rechargez-la avant de supprimer.');
+    for (const ref of references) {
+      if (!TABLES.has(ref.TABLE_NAME)) throw new AdminDataError(409, 'Cette ligne peut avoir des dépendances non consultables.');
+      const target = keys.find(([column]) => column.name === ref.REFERENCED_COLUMN_NAME);
+      if (!target) throw new AdminDataError(409, 'Dépendance complexe : suppression refusée.');
+      const [linked] = await connection.query<RowDataPacket[]>(
+        `SELECT 1 FROM ${identifier(ref.TABLE_NAME)} WHERE ${identifier(ref.COLUMN_NAME)} = ? LIMIT 1`, [target[1]]
+      );
+      if (linked.length) throw new AdminDataError(409, `Suppression impossible : ligne référencée par ${ref.TABLE_NAME}.`);
+    }
+    const [result] = await connection.execute<ResultSetHeader>(
+      `DELETE FROM ${identifier(table)} WHERE ${keys.map(([column]) => `${identifier(column.name)} = ?`).join(' AND ')} LIMIT 1`, keys.map(([, value]) => value)
+    );
+    await connection.commit();
+    console.info('[AdminData] DELETE', { actor, table, key: Object.fromEntries(keys.map(([column, value]) => [column.name, value])) });
+    return { affectedRows: result.affectedRows };
+  } catch (error) { await connection.rollback(); throw error; }
+  finally { connection.release(); }
 }
