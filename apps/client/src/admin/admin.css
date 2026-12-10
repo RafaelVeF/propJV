@@ -43,5 +43,21 @@ body { margin: 0; }
 .room-list article { display: grid; gap: 4px; padding: 12px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
 .room-list span { color: var(--muted); font-size: 12px; }
 .monitor-warning { color: #f0cb87; font-size: 13px; }
+.data-toolbar { display: flex; flex-wrap: wrap; gap: 16px; margin: 20px 0; }
+.data-toolbar label { display: grid; gap: 6px; min-width: min(100%, 240px); color: var(--muted); font-size: 13px; }
+.data-toolbar input, .data-toolbar select { color: #e5e9f0; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 10px; font: inherit; }
+.data-search { min-width: min(80vw, 360px); }
+.data-status { color: var(--muted); min-height: 24px; }
+.data-columns { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px; margin: 16px 0; }
+.data-columns > div { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+.data-column { border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; overflow-wrap: anywhere; }
+.data-column small { color: var(--muted); }
+.data-scroll { overflow: auto; max-height: 65vh; border: 1px solid var(--line); border-radius: 10px; }
+.data-grid { width: 100%; border-collapse: collapse; background: var(--panel); font-size: 13px; }
+.data-grid th { position: sticky; top: 0; background: #25334a; text-align: left; }
+.data-grid th, .data-grid td { padding: 8px 12px; border-bottom: 1px solid var(--line); max-width: 280px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.admin-root .data-grid th button { border: 0; min-height: 0; padding: 6px 0; font-size: 13px; }
+.data-pages { display: flex; align-items: center; gap: 12px; margin-top: 16px; }
+.data-pages button:disabled { opacity: .4; cursor: default; }
 @media (max-width: 1100px) { .monitor-layout { grid-template-columns: 1fr; } .instance-list { grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); } }
 @media (max-width: 700px) { .admin-shell { grid-template-columns: 1fr; } .admin-sidebar { gap: 16px; border-right: 0; border-bottom: 1px solid var(--line); } .admin-sidebar nav { grid-template-columns: repeat(3, 1fr); } .admin-sidebar nav button { padding: 12px 8px; font-size: 13px; } .admin-message { margin: 24px; } .instance-detail { padding: 16px; } }

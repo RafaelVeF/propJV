@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { requireAdmin, type AuthRequest } from '../middlewares/requireAuth.js';
 import { getMongoDb } from '../mongo.js';
 import { toAdminInstance } from '../services/instanceMonitoring.js';
+import { browseAdminTable, listAdminTables } from '../services/adminData.js';
 
 const router: Router = Router();
 
@@ -14,6 +15,28 @@ router.use(requireAdmin);
 
 router.get('/session', (req: AuthRequest, res) => {
   res.json({ success: true, user: { username: req.user!.username } });
+});
+
+router.get('/data/tables', async (_req, res) => {
+  try { res.json({ tables: await listAdminTables() }); }
+  catch { res.status(503).json({ message: 'Lecture des tables indisponible.' }); }
+});
+
+router.get('/data/tables/:table', async (req, res) => {
+  const table = String(req.params.table ?? '');
+  const search = typeof req.query.search === 'string' ? req.query.search : '';
+  const sort = typeof req.query.sort === 'string' ? req.query.sort : '';
+  const direction = typeof req.query.direction === 'string' ? req.query.direction : 'desc';
+  const page = Number(req.query.page ?? 1);
+  if (search.length > 100 || sort.length > 100 || !['asc', 'desc'].includes(direction) ||
+      !Number.isSafeInteger(page) || page < 1 || page > 2000) {
+    res.status(400).json({ message: 'Filtres invalides.' }); return;
+  }
+  try {
+    const data = await browseAdminTable(table, { search, sort, direction, page });
+    if (!data) { res.status(404).json({ message: 'Table indisponible.' }); return; }
+    res.json(data);
+  } catch { res.status(503).json({ message: 'Lecture des données indisponible.' }); }
 });
 
 export default router;

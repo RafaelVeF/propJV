@@ -1,5 +1,6 @@
 import './admin.css';
 import { mountSupervision } from './supervision';
+import { mountDataBrowser } from './dataBrowser';
 import { API_ORIGIN, getToken, onAuthChange } from '../services/authService';
 
 const sections = ['Supervision', 'Contenu', 'Données'] as const;
@@ -16,6 +17,7 @@ export function initAdmin(): void {
     disposeSection?.();
     const content = root.querySelector<HTMLElement>('.admin-section')!;
     if (selected === 0) disposeSection = mountSupervision(content, () => void checkAccess());
+    else if (selected === 2) disposeSection = mountDataBrowser(content, () => void checkAccess());
     else content.innerHTML = '<div class="admin-empty">Cette section sera disponible prochainement.</div>';
   }
 
