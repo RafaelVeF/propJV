@@ -1,0 +1,45 @@
+{
+  "success": true,
+  "isAdmin": false,
+  "stats": {
+    "total_score": 1200,
+    "hider_wins": 7,
+    "seeker_wins": 5,
+    "matches_played": 20,
+    "total_playtime_seconds": 5400,
+    "total_eliminations": 18,
+    "taunts_used_total": 40,
+    "props_transformed_total": 55,
+    "props_destroyed_total": 30,
+    "damage_dealt_total": 900,
+    "damage_taken_total": 450,
+    "win_streak_current": 2,
+    "win_streak_best": 4
+  },
+  "recentMatches": [
+    {
+      "match_id": 1001,
+      "role": "HIDER",
+      "score_earned": 120,
+      "is_survivor": true,
+      "eliminations": 0,
+      "duration_seconds": 240,
+      "winning_team": "HIDER",
+      "start_time": "2026-12-01T18:30:00.000Z",
+      "map_name": "iut_map"
+    },
+    {
+      "match_id": 1002,
+      "role": "SEEKER",
+      "score_earned": 40,
+      "is_survivor": null,
+      "eliminations": 1,
+      "duration_seconds": 240,
+      "winning_team": "HIDER",
+      "start_time": "2026-12-02T18:30:00.000Z",
+      "map_name": "iut_map"
+    }
+  ],
+  "telemetry": null,
+  "favoriteSeekerClass": null
+}
