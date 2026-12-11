@@ -1,5 +1,6 @@
 import express from 'express';
 import cors from 'cors';
+import rateLimit from 'express-rate-limit';
 import dotenv from 'dotenv';
 import { GAME_NAME } from '@prop-hunt/shared';
 import authRoutes from './routes/auth.js';
@@ -45,6 +46,18 @@ app.disable('x-powered-by');
 app.use(securityHeaders);
 app.use(cors({ origin: allowedOrigins }));
 app.use(express.json({ limit: '1mb' }));
+
+// Limite générale par adresse IP sur toute l'API (en plus des limites plus strictes de
+// connexion / inscription / amis) : empêche un script de marteler la base de données.
+// Les routes internes (serveur de jeu, protégées par secret) et la supervision n'en ont pas.
+app.use(rateLimit({
+  windowMs: 60 * 1000,
+  limit: 300,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  skip: (req) => req.path.startsWith('/api/internal') || req.path === '/health' || req.path === '/api/health',
+  message: { success: false, message: 'Trop de requêtes, réessayez dans une minute.' }
+}));
 
 // Activation des routes d'authentification (/auth et /api/auth pour compatibilité)
 app.use('/auth', authRoutes);
