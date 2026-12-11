@@ -3,6 +3,7 @@ import { requireAdmin, type AuthRequest } from '../middlewares/requireAuth.js';
 import { getMongoDb } from '../mongo.js';
 import { toAdminInstance } from '../services/instanceMonitoring.js';
 import { AdminDataError, browseAdminTable, createAdminRow, deleteAdminRow, getUserDeletionPreview, listAdminAudit, listAdminAuditTables, listAdminTables, updateAdminRow } from '../services/adminData.js';
+import { AdminPaletteError, archiveAdminColorSkin, createAdminColorSkin, listAdminColorSkins, updateAdminColorSkin } from '../services/adminColorSkins.js';
 
 const router: Router = Router();
 
@@ -16,6 +17,37 @@ router.use(requireAdmin);
 router.get('/session', (req: AuthRequest, res) => {
   res.json({ success: true, user: { username: req.user!.username } });
 });
+
+router.get('/palettes', async (_req, res) => {
+  try { res.json({ palettes: await listAdminColorSkins() }); }
+  catch { res.status(503).json({ message: 'Catalogue de palettes indisponible. Appliquez la migration 005_dynamic_color_palettes.sql.' }); }
+});
+
+router.post('/palettes', async (req: AuthRequest, res) => {
+  try { res.status(201).json(await createAdminColorSkin(req.body, req.user!.userId)); }
+  catch (error) { paletteFailure(res, error); }
+});
+
+router.put('/palettes/:id', async (req: AuthRequest, res) => {
+  try { res.json(await updateAdminColorSkin(Number(req.params.id), req.body, req.user!.userId)); }
+  catch (error) { paletteFailure(res, error); }
+});
+
+router.delete('/palettes/:id', async (req: AuthRequest, res) => {
+  try { res.json(await archiveAdminColorSkin(Number(req.params.id), req.user!.userId)); }
+  catch (error) { paletteFailure(res, error); }
+});
+
+const paletteFailure = (res: import('express').Response, error: unknown) => {
+  if (error instanceof AdminPaletteError) { res.status(error.status).json({ message: error.message }); return; }
+  const code = (error as { code?: string })?.code;
+  if (code === 'ER_DUP_ENTRY') { res.status(409).json({ message: 'Ce nom technique existe déjà.' }); return; }
+  if (code === 'ER_NO_SUCH_TABLE' || code === 'ER_BAD_FIELD_ERROR') { res.status(503).json({ message: 'Appliquez la migration 005_dynamic_color_palettes.sql pour activer le gestionnaire de palettes.' }); return; }
+  if (code === 'ER_ROW_IS_REFERENCED_2' || code === 'ER_NO_REFERENCED_ROW_2') {
+    res.status(409).json({ message: 'Cette palette est encore référencée par des données de jeu.' }); return;
+  }
+  res.status(503).json({ message: 'Enregistrement de la palette indisponible.' });
+};
 
 router.get('/data/tables', async (_req, res) => {
   try { res.json({ tables: await listAdminTables() }); }

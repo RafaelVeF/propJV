@@ -2,10 +2,11 @@ import './admin.css';
 import { mountSupervision } from './supervision';
 import { mountDataBrowser } from './dataBrowser';
 import { mountAudit } from './audit';
+import { mountSkins } from './skins';
 import { API_ORIGIN, getToken, onAuthChange } from '../services/authService';
 import { adminIcon } from './icons';
 
-const sections = ['Supervision', 'Traçabilité', 'Données'] as const;
+const sections = ['Supervision', 'Traçabilité', 'Données', 'Skins'] as const;
 
 export function initAdmin(): void {
   document.title = 'PropJV — Administration';
@@ -21,6 +22,7 @@ export function initAdmin(): void {
     if (selected === 0) disposeSection = mountSupervision(content, () => void checkAccess());
     else if (selected === 1) disposeSection = mountAudit(content, () => void checkAccess());
     else if (selected === 2) disposeSection = mountDataBrowser(content, () => void checkAccess());
+    else if (selected === 3) disposeSection = mountSkins(content, () => void checkAccess());
     else content.innerHTML = '<div class="admin-empty">Cette section sera disponible prochainement.</div>';
   }
 
@@ -37,7 +39,7 @@ export function initAdmin(): void {
     root.innerHTML = `<div class="admin-shell"><aside class="admin-sidebar">
       <div><p class="admin-eyebrow">PROPJV</p><h1>Administration</h1><p id="admin-user"></p></div>
       <nav aria-label="Sections administrateur">${sections.map((name, i) =>
-        `<button type="button" data-section="${i}" aria-current="${i === selected ? 'page' : 'false'}">${adminIcon((['supervision', 'audit', 'database'] as const)[i]!)}<span>${name}</span></button>`).join('')}</nav>
+        `<button type="button" data-section="${i}" aria-current="${i === selected ? 'page' : 'false'}">${adminIcon((['supervision', 'audit', 'database', 'skins'] as const)[i]!)}<span>${name}</span></button>`).join('')}</nav>
       <a class="admin-return" href="/">← Retour au jeu</a></aside>
       <main class="admin-content"><p class="admin-eyebrow">ESPACE ADMINISTRATEUR</p>
       <h2 tabindex="-1">${sections[selected]}</h2><div class="admin-section"></div></main></div>`;
@@ -57,9 +59,11 @@ export function initAdmin(): void {
 
   async function checkAccess(): Promise<void> {
     const request = ++generation;
-    showMessage('Vérification de votre session…');
+    const panelIsMounted = root.querySelector('.admin-shell') !== null;
+    if (!panelIsMounted) showMessage('Vérification de votre session…');
     const token = getToken();
     if (!token) {
+      disposeSection?.();
       showMessage('Connectez-vous depuis le jeu avec un compte administrateur, puis revenez sur /admin.');
       return;
     }
@@ -70,10 +74,12 @@ export function initAdmin(): void {
       });
       if (request !== generation) return;
       if (response.status === 401) {
+        disposeSection?.();
         showMessage('Votre session est invalide ou expirée. Reconnectez-vous depuis le jeu.');
         return;
       }
       if (response.status === 403) {
+        disposeSection?.();
         showMessage('Accès refusé : ce compte ne dispose pas des droits administrateur.');
         return;
       }
@@ -81,19 +87,23 @@ export function initAdmin(): void {
       const data = await response.json();
       if (request !== generation) return;
       if (data?.success !== true || typeof data?.user?.username !== 'string') throw new Error('Invalid response');
-      showPanel(data.user.username);
+      const currentUsername = root.querySelector<HTMLElement>('#admin-user')?.textContent;
+      if (!panelIsMounted || currentUsername !== data.user.username) showPanel(data.user.username);
     } catch {
-      if (request === generation) showMessage('La vérification est indisponible. Réessayez dans quelques instants.', true);
+      // A transient network issue must not discard a form or unsaved edits.
+      if (request === generation && !panelIsMounted) showMessage('La vérification est indisponible. Réessayez dans quelques instants.', true);
     }
   }
 
-  onAuthChange(() => void checkAccess());
+  onAuthChange((_session, reason) => {
+    if (reason !== 'session-refreshed') void checkAccess();
+  });
   window.addEventListener('storage', () => void checkAccess());
   window.addEventListener('pageshow', () => void checkAccess());
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden) void checkAccess();
   });
-  // Recheck revoked sessions/roles even while this empty panel stays open.
-  window.setInterval(() => { if (!document.hidden && selected !== 0) void checkAccess(); }, 60000);
+  // Recheck revoked sessions/roles while the administration panel stays open.
+  window.setInterval(() => { if (!document.hidden) void checkAccess(); }, 60000);
   void checkAccess();
 }

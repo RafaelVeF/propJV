@@ -8,7 +8,6 @@ import {
 export interface AuthenticatedPlayerIdentity {
     userId: number;
     username: string;
-    skinId?: number;
     hunterColor?: CharacterColorId;
     propColor?: CharacterColorId;
     droneColor?: CharacterColorId;
@@ -26,7 +25,6 @@ interface AuthMeResponse {
 }
 
 interface RawUserSettings {
-    activeSeekerClassId?: unknown;
     hunterColor?: unknown;
     propColor?: unknown;
     droneColor?: unknown;
@@ -77,8 +75,6 @@ export async function fetchAuthenticatedPlayerIdentity(
 
         const identity: AuthenticatedPlayerIdentity = { userId, username };
         if (parsedSettings) {
-            const id = Number(parsedSettings.activeSeekerClassId);
-            if (Number.isInteger(id) && id > 0) identity.skinId = id;
             if (isValidCharacterColorId(parsedSettings.hunterColor)) {
                 identity.hunterColor = parsedSettings.hunterColor;
             }

@@ -10,6 +10,7 @@ const TABLES = new Set([
   'achievements', 'achievements_translations', 'users_achievements', 'taunts',
   'taunts_translations', 'users_taunts', 'weapons', 'weapons_translations',
   'seeker_classes', 'seeker_classes_translations', 'users_seeker_classes',
+  'shop_color_skins', 'shop_color_skins_translations', 'users_color_skins',
   'maps', 'maps_translations', 'props', 'props_translations', 'maps_props',
   'matches', 'matches_users', 'users_visit_progress',
 ]);

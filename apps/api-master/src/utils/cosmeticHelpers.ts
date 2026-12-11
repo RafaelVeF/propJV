@@ -3,6 +3,7 @@ import type { Pool, PoolConnection, RowDataPacket } from 'mysql2/promise';
 import type { AuthRequest } from '../middlewares/requireAuth.js';
 import {
   parseUserSettingsJson,
+  isValidCharacterColorId,
   resolveUnlockedColors,
   resolveUnlockedHats,
   type CharacterColorId,
@@ -48,11 +49,29 @@ export async function loadUserCosmeticState(
 
   const isAdmin = Boolean(Number(rows[0].admin_flag) === 1 || rows[0].admin_flag === true);
   const parsedSettings = parseUserSettingsJson(rows[0].settings);
+  const [colorRows] = await conn.query<Array<RowDataPacket & { color_id: string }>>(
+    `SELECT DISTINCT cs.color_id
+     FROM users_color_skins ucs
+     JOIN shop_color_skins cs ON cs.color_skin_id = ucs.color_skin_id
+     WHERE ucs.user_id = ?`, [userId]
+  );
+  const unlockedColors = new Set(resolveUnlockedColors(parsedSettings, isAdmin));
+  colorRows.forEach(row => {
+    if (isValidCharacterColorId(row.color_id)) unlockedColors.add(row.color_id);
+  });
+  if (isAdmin) {
+    const [activeRows] = await conn.query<Array<RowDataPacket & { color_id: string }>>(
+      'SELECT color_id FROM shop_color_skins WHERE is_active = 1'
+    );
+    activeRows.forEach(row => {
+      if (isValidCharacterColorId(row.color_id)) unlockedColors.add(row.color_id);
+    });
+  }
   return {
     balance: Number(rows[0].currency_balance ?? 0),
     isAdmin,
     parsedSettings,
-    unlockedColors: resolveUnlockedColors(parsedSettings, isAdmin),
+    unlockedColors: Array.from(unlockedColors),
     unlockedHats: resolveUnlockedHats(parsedSettings, isAdmin)
   };
 }

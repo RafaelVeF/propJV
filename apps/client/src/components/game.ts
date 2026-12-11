@@ -21,7 +21,9 @@ import {
 import { getSession } from '../services/authService';
 import { fetchLockerOverview, loadGuestCharacterColors, loadGuestTauntSlots } from '../services/lockerService';
 import { createGameState, VISION_RADIUS, type GameState } from '../game/state';
-import { loadDroneImages, loadEmoteImages, loadHunterSprites, loadMineGroundImage, loadPropImages, loadWeaponImages, preloadPropImages } from '../game/assets';
+import { loadHunterSprites, loadDroneImages, loadEmoteImages, loadMineGroundImage, loadPropImages, loadWeaponImages, preloadPropImages } from '../game/assets';
+import { fetchPaletteCatalog } from '../services/paletteService';
+import { setPaletteCatalog } from '../game/render/paletteSwap';
 import { syncDecor } from '../game/map/decorSync';
 import { musicManager } from '../audio/MusicManager';
 import { MapRenderer } from '../game/map/mapRenderer';
@@ -99,7 +101,12 @@ export function initGame(): void {
   const weaponImages = loadWeaponImages();
   const mineGroundImage = loadMineGroundImage();
   const droneImages = loadDroneImages();
-  const hunterSprites = loadHunterSprites('Hunter');
+  const hunterSprites = loadHunterSprites();
+  const refreshPalettes = () => { void fetchPaletteCatalog().then(setPaletteCatalog).catch(() => undefined); };
+  refreshPalettes();
+  window.setInterval(() => {
+    if (document.visibilityState === 'visible') refreshPalettes();
+  }, 60_000);
   const emoteImages = loadEmoteImages();
   const hunterAnimator = new HunterAnimator();
   const map = new MapRenderer();
@@ -128,7 +135,6 @@ export function initGame(): void {
   const emoteWheel = new EmoteWheel({
     emotesList: DEFAULT_HUNTER_EMOTES,
     emoteImages,
-    getSkinId: () => state.player.skinId,
     getHunterColor: () => state.player.hunterColor,
     onSelectEmote: (emote) => {
       if (!networkManager.localPlayerId) return;
@@ -167,9 +173,6 @@ export function initGame(): void {
     void fetchLockerOverview()
       .then((overview) => {
         if (!overview?.success) return;
-        if (overview.activeClassId) {
-          state.player.skinId = overview.activeClassId;
-        }
         state.player.hunterColor = normalizeCharacterColorId(overview.hunterColor);
         state.player.propColor = normalizeCharacterColorId(overview.propColor);
         state.player.droneColor = normalizeCharacterColorId(overview.droneColor);

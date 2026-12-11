@@ -3,16 +3,19 @@ import { fetchShopCatalog, buyShopItem } from '../services/shopService';
 import { getSession, onAuthChange } from '../services/authService';
 import {
   DEFAULT_HUNTER_EMOTES,
-  SHOP_COLOR_CATALOG,
   SHOP_HAT_CATALOG,
   type CharacterColorId,
   type CharacterHatId,
+  type CharacterPaletteDefinition,
   type ShopItem,
   type ShopItemCategory
 } from '@prop-hunt/shared';
 import { CharacterPodium, type PodiumCharacterMode } from './characterPodium';
 import { getEquipmentHatCanvas } from '../game/render/hatOverlay';
 import { getRecoloredSpriteSource } from '../game/render/paletteSwap';
+import { setPaletteCatalog } from '../game/render/paletteSwap';
+import { fetchPaletteCatalog } from '../services/paletteService';
+import { escapeHtml } from '../utils/html';
 import {
   iconPalette,
   iconHat,
@@ -59,6 +62,7 @@ let currentAudioInstance: HTMLAudioElement | null = null;
 let toastTimeout: number | null = null;
 let shopHunterPreviewImg: HTMLImageElement | null = null;
 let shopDuckPreviewImg: HTMLImageElement | null = null;
+let fetchPaletteCatalogCache: CharacterPaletteDefinition[] = [];
 
 function ensureShopPreviewImages(): {
   hunterImg: HTMLImageElement;
@@ -78,7 +82,7 @@ function ensureShopPreviewImages(): {
 }
 
 function buildGuestPreviewCatalog(): ShopItem[] {
-  const colorItems: ShopItem[] = SHOP_COLOR_CATALOG.map((c) => ({
+  const colorItems: ShopItem[] = fetchPaletteCatalogCache.filter(c => c.isActive && c.unlockSource === 'shop').map((c) => ({
     id: `color_${c.colorId}`,
     numericId: c.numericId,
     category: 'COLOR',
@@ -291,6 +295,14 @@ function getShopCategoryLabel(category: ShopItemCategory): string {
 function hydrateShopCardCanvases(): void {
   const { hunterImg, duckImg } = ensureShopPreviewImages();
 
+  state.items.filter(item => item.category === 'COLOR').forEach(item => {
+    const swatch = document.querySelector<HTMLElement>(`[data-shop-swatch-id="${item.colorId}"]`);
+    if (!swatch) return;
+    const gradient = item.swatchGradient;
+    const isSafeGradient = Boolean(gradient && /^linear-gradient\(\s*(?:360|3[0-5]\d|[12]\d\d|\d?\d)deg\s*,\s*(?:#[0-9a-f]{6}\s+(?:100|[1-9]?\d)%\s*,\s*){1,4}#[0-9a-f]{6}\s+(?:100|[1-9]?\d)%\s*\)$/i.test(gradient));
+    swatch.style.background = isSafeGradient ? gradient! : (/^#[0-9a-f]{6}$/i.test(item.swatchHex || '') ? item.swatchHex! : '#dc2626');
+  });
+
   document.querySelectorAll<HTMLCanvasElement>('[data-shop-color-role]').forEach((canvas) => {
     const role = canvas.dataset.shopColorRole === 'duck' ? 'duck' : 'hunter';
     const colorId = (canvas.dataset.shopColorId || 'base') as CharacterColorId;
@@ -340,10 +352,9 @@ function hydrateShopCardCanvases(): void {
 // -------------------------------------------------------------------------
 function renderCardVisualHtml(item: ShopItem): string {
   if (item.category === 'COLOR' && item.colorId) {
-    const bgStyle = item.swatchGradient || item.swatchHex || '#dc2626';
     return `
       <div class="fn-shop-color-visual" aria-hidden="true">
-        <div class="fn-shop-color-swatch-glow" style="background: ${bgStyle};"></div>
+        <div class="fn-shop-color-swatch-glow" data-shop-swatch-id="${escapeHtml(item.colorId)}"></div>
         <div class="fn-shop-color-duo">
           <canvas class="fn-shop-mini-canvas" width="66" height="66" data-shop-color-role="hunter" data-shop-color-id="${item.colorId}"></canvas>
           <canvas class="fn-shop-mini-canvas" width="62" height="62" data-shop-color-role="duck" data-shop-color-id="${item.colorId}"></canvas>
@@ -523,7 +534,7 @@ function openItemInspection(item: ShopItem): void {
         <button type="button" class="fn-inspect-btn btn-buy-primary" id="btn-inspect-buy"
                 data-buy-category="${item.category}"
                 data-buy-id="${item.numericId}"
-                data-item-name="${item.name}">
+                data-item-name="${escapeHtml(item.name)}">
           <span>ACHETER POUR ${item.price}</span> ${COIN_ICON_HTML}
         </button>
       `;
@@ -603,8 +614,8 @@ function renderShopCatalog(): void {
              data-shop-id="${item.id}"
              data-shop-cat="${item.category}"
              data-shop-num="${item.numericId}"
-             data-preview-path="${item.assetPath || ''}"
-             title="${item.name} — Clic gauche : inspecter${item.category === 'TAUNT' ? ' • Clic droit : écouter' : ''}">
+             data-preview-path="${escapeHtml(item.assetPath || '')}"
+             title="${escapeHtml(item.name)} — Clic gauche : inspecter${item.category === 'TAUNT' ? ' • Clic droit : écouter' : ''}">
           
           <div class="fn-shop-card-badge-row fn-shop-badge-right">
             ${priceHtml}
@@ -618,7 +629,7 @@ function renderShopCatalog(): void {
             !isPureVisual
               ? `
                 <div class="fn-shop-card-info">
-                  <h4 class="fn-shop-card-title">${item.name}</h4>
+                  <h4 class="fn-shop-card-title">${escapeHtml(item.name)}</h4>
                   <span class="fn-shop-card-category">${categoryLabel}</span>
                 </div>
               `
@@ -634,7 +645,7 @@ function renderShopCatalog(): void {
                 ? `
                   <button type="button" class="btn-quick-listen ${isPlaying ? 'playing' : ''}"
                           data-preview-id="${item.id}"
-                          data-preview-path="${item.assetPath || ''}"
+                          data-preview-path="${escapeHtml(item.assetPath || '')}"
                           title="Écouter l'audio">
                     ${isPlaying ? iconAudioLines(15) : iconPlay(14)}
                   </button>
@@ -797,6 +808,12 @@ export function renderShop(): string {
 // -------------------------------------------------------------------------
 export async function loadShopData(): Promise<void> {
   const session = getSession();
+  try {
+    fetchPaletteCatalogCache = await fetchPaletteCatalog();
+    setPaletteCatalog(fetchPaletteCatalogCache);
+  } catch (error) {
+    console.warn('[Boutique] Catalogue palettes indisponible', error);
+  }
   if (!session) {
     state.balance = 0;
     state.items = buildGuestPreviewCatalog();

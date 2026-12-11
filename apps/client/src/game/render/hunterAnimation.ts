@@ -198,7 +198,6 @@ export function drawHunterSprite(
   radius: number,
   now = Date.now(),
   emoteImages?: Map<string, HTMLImageElement>,
-  _skinId?: number,
   hunterColor: CharacterColorId = 'base',
   hunterHat: CharacterHatId = 'none'
 ): boolean {

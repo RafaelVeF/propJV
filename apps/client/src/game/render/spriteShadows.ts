@@ -276,7 +276,7 @@ export function drawProjectedShadows(
         let drawH = 0;
 
         if (c.hunterAnim && hunterSprites) {
-            const frame = getHunterCurrentFrame(hunterSprites, c.hunterAnim, now, emoteImages);
+            const frame = hunterSprites ? getHunterCurrentFrame(hunterSprites, c.hunterAnim, now, emoteImages) : null;
             if (frame) {
                 sx = frame.sx;
                 sy = frame.sy;

@@ -477,6 +477,118 @@ CREATE TABLE users_visit_progress (
     CONSTRAINT fk_users_visit_progress_user FOREIGN KEY (user_id) REFERENCES users (user_id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- Catalogue des apparences cosmétiques Hunter, indépendant des classes de jeu.
+CREATE TABLE hunter_skins (
+    skin_id INT AUTO_INCREMENT NOT NULL,
+    internal_name VARCHAR(100) NOT NULL,
+    price INT NOT NULL DEFAULT 0,
+    is_default BOOLEAN NOT NULL DEFAULT FALSE,
+    asset_path VARCHAR(255) NOT NULL,
+    palette_json JSON NULL,
+    sort_order INT NOT NULL DEFAULT 100,
+    created_by INT NULL,
+    creation_date DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    modified_by INT NULL,
+    modification_date DATETIME NULL DEFAULT NULL ON UPDATE CURRENT_TIMESTAMP,
+    CONSTRAINT pk_hunter_skins PRIMARY KEY (skin_id),
+    CONSTRAINT uq_hunter_skins_name UNIQUE (internal_name),
+    CONSTRAINT chk_hunter_skins_price CHECK (price >= 0),
+    CONSTRAINT fk_hunter_skins_created_by FOREIGN KEY (created_by) REFERENCES users (user_id) ON DELETE SET NULL,
+    CONSTRAINT fk_hunter_skins_modified_by FOREIGN KEY (modified_by) REFERENCES users (user_id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE hunter_skins_translations (
+    skin_translation_id INT AUTO_INCREMENT NOT NULL,
+    skin_id INT NOT NULL,
+    language_id INT NOT NULL,
+    display_name VARCHAR(100) NOT NULL,
+    description TEXT NULL,
+    created_by INT NULL,
+    creation_date DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    modified_by INT NULL,
+    modification_date DATETIME NULL DEFAULT NULL ON UPDATE CURRENT_TIMESTAMP,
+    CONSTRAINT pk_hunter_skins_translations PRIMARY KEY (skin_translation_id),
+    CONSTRAINT uq_hunter_skins_trans_entry UNIQUE (skin_id, language_id),
+    CONSTRAINT fk_hst_skin FOREIGN KEY (skin_id) REFERENCES hunter_skins (skin_id) ON DELETE CASCADE,
+    CONSTRAINT fk_hst_language FOREIGN KEY (language_id) REFERENCES languages (language_id) ON DELETE CASCADE,
+    CONSTRAINT fk_hst_created_by FOREIGN KEY (created_by) REFERENCES users (user_id) ON DELETE SET NULL,
+    CONSTRAINT fk_hst_modified_by FOREIGN KEY (modified_by) REFERENCES users (user_id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE users_hunter_skins (
+    user_hunter_skin_id INT AUTO_INCREMENT NOT NULL,
+    user_id INT NOT NULL,
+    skin_id INT NOT NULL,
+    acquisition_source ENUM('SHOP', 'ADMIN', 'ACHIEVEMENT', 'MIGRATION') NOT NULL DEFAULT 'SHOP',
+    created_by INT NULL,
+    creation_date DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT pk_users_hunter_skins PRIMARY KEY (user_hunter_skin_id),
+    CONSTRAINT uq_users_hunter_skins_entry UNIQUE (user_id, skin_id),
+    CONSTRAINT fk_uhs_user FOREIGN KEY (user_id) REFERENCES users (user_id) ON DELETE CASCADE,
+    CONSTRAINT fk_uhs_skin FOREIGN KEY (skin_id) REFERENCES hunter_skins (skin_id) ON DELETE RESTRICT,
+    CONSTRAINT fk_uhs_created_by FOREIGN KEY (created_by) REFERENCES users (user_id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Palettes cosmétiques Hunter/Prop disponibles dans la boutique.
+CREATE TABLE shop_color_skins (
+    color_skin_id INT NOT NULL,
+    color_id VARCHAR(64) NOT NULL,
+    price INT NOT NULL DEFAULT 0,
+    swatch_hex CHAR(7) NOT NULL,
+    swatch_gradient VARCHAR(512) NULL,
+    palette_json JSON NULL,
+    unlock_source VARCHAR(16) NOT NULL DEFAULT 'SHOP',
+    achievement_hint VARCHAR(255) NULL,
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+    sort_order INT NOT NULL DEFAULT 100,
+    created_by INT NULL,
+    creation_date DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    modified_by INT NULL,
+    modification_date DATETIME NULL DEFAULT NULL ON UPDATE CURRENT_TIMESTAMP,
+    CONSTRAINT pk_shop_color_skins PRIMARY KEY (color_skin_id),
+    CONSTRAINT uq_shop_color_skins_color UNIQUE (color_id),
+    CONSTRAINT chk_shop_color_skins_price CHECK (price >= 0),
+    CONSTRAINT fk_shop_color_skins_created_by FOREIGN KEY (created_by) REFERENCES users (user_id) ON DELETE SET NULL,
+    CONSTRAINT fk_shop_color_skins_modified_by FOREIGN KEY (modified_by) REFERENCES users (user_id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE shop_color_skin_id_seq (
+    sequence_id TINYINT NOT NULL PRIMARY KEY,
+    next_id INT NOT NULL
+) ENGINE=InnoDB;
+
+CREATE TABLE shop_color_skins_translations (
+    color_skin_translation_id INT AUTO_INCREMENT NOT NULL,
+    color_skin_id INT NOT NULL,
+    language_id INT NOT NULL,
+    display_name VARCHAR(100) NOT NULL,
+    description TEXT NULL,
+    created_by INT NULL,
+    creation_date DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    modified_by INT NULL,
+    modification_date DATETIME NULL DEFAULT NULL ON UPDATE CURRENT_TIMESTAMP,
+    CONSTRAINT pk_shop_color_skins_translations PRIMARY KEY (color_skin_translation_id),
+    CONSTRAINT uq_shop_color_skins_translation UNIQUE (color_skin_id, language_id),
+    CONSTRAINT fk_scst_skin FOREIGN KEY (color_skin_id) REFERENCES shop_color_skins (color_skin_id) ON DELETE CASCADE,
+    CONSTRAINT fk_scst_language FOREIGN KEY (language_id) REFERENCES languages (language_id) ON DELETE CASCADE,
+    CONSTRAINT fk_scst_created_by FOREIGN KEY (created_by) REFERENCES users (user_id) ON DELETE SET NULL,
+    CONSTRAINT fk_scst_modified_by FOREIGN KEY (modified_by) REFERENCES users (user_id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE users_color_skins (
+    user_color_skin_id INT AUTO_INCREMENT NOT NULL,
+    user_id INT NOT NULL,
+    color_skin_id INT NOT NULL,
+    acquisition_source ENUM('SHOP', 'ADMIN', 'MIGRATION', 'ACHIEVEMENT') NOT NULL DEFAULT 'SHOP',
+    created_by INT NULL,
+    creation_date DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT pk_users_color_skins PRIMARY KEY (user_color_skin_id),
+    CONSTRAINT uq_users_color_skins_entry UNIQUE (user_id, color_skin_id),
+    CONSTRAINT fk_ucs_user FOREIGN KEY (user_id) REFERENCES users (user_id) ON DELETE CASCADE,
+    CONSTRAINT fk_ucs_skin FOREIGN KEY (color_skin_id) REFERENCES shop_color_skins (color_skin_id) ON DELETE RESTRICT,
+    CONSTRAINT fk_ucs_created_by FOREIGN KEY (created_by) REFERENCES users (user_id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 -- Historique durable des écritures administrateur (voir migrations/002_admin_audit.sql)
 CREATE TABLE admin_audit_log (
     audit_id INT AUTO_INCREMENT NOT NULL,

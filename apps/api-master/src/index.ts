@@ -12,6 +12,7 @@ import serversRoutes from './routes/servers.js';
 import visitRoutes from './routes/visit.js';
 import shopRoutes from './routes/shop.js';
 import lockerRoutes from './routes/locker.js';
+import paletteRoutes from './routes/palettes.js';
 import { pool } from './db.js';
 import { initMongo } from './mongo.js';
 import { getInternalApiSecret, getJwtSecret, MissingSecretError } from './config/secrets.js';
@@ -47,6 +48,7 @@ app.use(securityHeaders);
 app.use(cors({ origin: allowedOrigins }));
 app.use(express.json({ limit: '1mb' }));
 app.use('/api/admin', adminRoutes);
+app.use('/api/palettes', paletteRoutes);
 
 // Activation des routes d'authentification (/auth et /api/auth pour compatibilité)
 app.use('/auth', authRoutes);

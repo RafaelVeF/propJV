@@ -59,8 +59,12 @@ router.put('/progress', requireAuth, async (req: AuthRequest, res: Response): Pr
     res.status(400).json({ success: false, message: 'Progression de visite invalide.' });
     return;
   }
+  let newlyUnlockedColors: VisitProgressSaveResponse['newlyUnlockedColors'] = [];
   try {
-    await pool.query(
+    const connection = await pool.getConnection();
+    try {
+    await connection.beginTransaction();
+    await connection.query(
       `INSERT INTO users_visit_progress (user_id, progress) VALUES (?, ?)
        ON DUPLICATE KEY UPDATE progress = VALUES(progress)`,
       [userId, JSON.stringify(progress)]
@@ -68,17 +72,28 @@ router.put('/progress', requireAuth, async (req: AuthRequest, res: Response): Pr
 
     // Canards trouvés -> skins de même matière dans le casier (définitivement, même après une
     // remise à zéro de la visite)
-    const [rows] = await pool.query<SettingsRow[]>('SELECT settings FROM users WHERE user_id = ? LIMIT 1', [userId]);
+    const [rows] = await connection.query<SettingsRow[]>('SELECT settings FROM users WHERE user_id = ? LIMIT 1', [userId]);
     const { list, added } = mergeVisitColorUnlocks(rows[0]?.settings, progress.flags);
+    newlyUnlockedColors = added;
     if (added.length > 0) {
-      await pool.query(
+      await connection.query(
         `UPDATE users
          SET settings = JSON_SET(COALESCE(settings, '{}'), '$.unlockedAchievementColors', CAST(? AS JSON))
          WHERE user_id = ?`,
         [JSON.stringify(list), userId]
       );
+      for (const colorId of added) {
+        await connection.query(
+          `INSERT IGNORE INTO users_color_skins (user_id,color_skin_id,acquisition_source,created_by)
+           SELECT ?,color_skin_id,'ACHIEVEMENT',? FROM shop_color_skins WHERE color_id=? AND unlock_source='ACHIEVEMENT'`,
+          [userId,userId,colorId]
+        );
+      }
     }
-    const response: VisitProgressSaveResponse = { success: true, newlyUnlockedColors: added };
+    await connection.commit();
+    } catch (error) { await connection.rollback(); throw error; }
+    finally { connection.release(); }
+    const response: VisitProgressSaveResponse = { success: true, newlyUnlockedColors };
     res.json(response);
   } catch (error) {
     console.error('Erreur PUT /visit/progress :', error);

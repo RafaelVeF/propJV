@@ -220,7 +220,7 @@ function initDioramaCanvas(viewMain: HTMLElement): void {
   let hunterColor: CharacterColorId = loadGuestCharacterColors().hunterColor;
   let hunterHat: CharacterHatId = loadGuestCharacterColors().hunterHat;
 
-  const syncDioramaHunterSkin = (): void => {
+  const syncDioramaHunterAppearance = (): void => {
     if (!isAuthenticated()) {
       const guest = loadGuestCharacterColors();
       hunterColor = guest.hunterColor;
@@ -653,7 +653,7 @@ function initDioramaCanvas(viewMain: HTMLElement): void {
 
   const observer = new MutationObserver(() => {
     if (isMainMenuVisible()) {
-      syncDioramaHunterSkin();
+      syncDioramaHunterAppearance();
       startLoop();
     } else {
       stopLoop();
@@ -662,10 +662,10 @@ function initDioramaCanvas(viewMain: HTMLElement): void {
   observer.observe(viewMain, { attributes: true, attributeFilter: ['class'] });
 
   onAuthChange(() => {
-    syncDioramaHunterSkin();
+    syncDioramaHunterAppearance();
   });
 
-  syncDioramaHunterSkin();
+  syncDioramaHunterAppearance();
   startLoop();
 }
 
