@@ -288,7 +288,7 @@ export function resolveMeleeHit(
         };
     }
 
-    // Aucun Hider touch? : v?rifie si le coup atteint un objet/prop du d?cor (sans mur devant)
+    // Aucun Hider touché : vérifie si le coup atteint un objet/prop du décor (sans mur devant)
     let bestDecor: { dist: number; point: Point } | null = null;
     for (const decorRect of decorProps) {
         const hit = isRectInMeleeArc(origin, aimAngle, halfArc, weapon.range, decorRect, walls);

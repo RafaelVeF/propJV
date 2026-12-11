@@ -24,7 +24,6 @@ export interface LocalPlayerState {
   health: number;
   maxHealth: number;
   lastHitTimestamp: number;
-  isLocked?: boolean;
   currentProp: PropDefinition;
   variantIndex: number;
   speed: number;

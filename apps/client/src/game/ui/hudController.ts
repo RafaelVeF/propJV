@@ -1,4 +1,4 @@
-import { GamePhase, PlayerRole } from '@prop-hunt/shared';
+import { GamePhase, PlayerRole, isHumanPropName } from '@prop-hunt/shared';
 import { musicManager } from '../../audio/MusicManager';
 import type { GameState } from '../state';
 
@@ -138,18 +138,18 @@ export class HudController {
 
         if (this.gameControlsBar) {
       if (spectator.active) {
-        this.gameControlsBar.textContent = '[? / ?] Cible ? [Espace] Cam?ra libre ? [T] Chat ? [?chap] Menu';
+        this.gameControlsBar.textContent = '[← / →] Cible • [Espace] Caméra libre • [T] Chat • [Échap] Menu';
       } else if (localPlayerRole === PlayerRole.HUNTER) {
-        this.gameControlsBar.textContent = '[ZQSD] Bouger ? [1/2/3] Armes ? [Clic] Tirer ? [T] Chat ? [?chap] Menu';
+        this.gameControlsBar.textContent = '[ZQSD] Bouger • [1/2/3] Armes • [Clic] Tirer • [T] Chat • [Échap] Menu';
       } else if (localPlayerRole === PlayerRole.PROP) {
         const cloneCd = Math.max(0, Math.ceil((state.propCloneState.cooldownEndsAt - performance.now()) / 1000));
-        const human = player.currentProp.internalName.toLowerCase().includes('human');
+        const human = isHumanPropName(player.currentProp.internalName);
         const cloneReady = cloneCd <= 0 && state.propCloneState.deployedCount < state.propCloneState.maxDeployed && player.health > 0 && !human;
         const cloneLabel = cloneCd > 0 ? `[A] Clone ${cloneCd}s` : `[A] Clone (${state.propCloneState.deployedCount}/${state.propCloneState.maxDeployed})`;
-        this.gameControlsBar.textContent = `[ZQSD] Bouger ? [SHIFT] Pr?cision ? [ESPACE] Figer ? ${cloneLabel} ? [E] Props ? [F] Taunts ? [R] Rotation ? [T] Chat ? [?chap] Menu`;
+        this.gameControlsBar.textContent = `[ZQSD] Bouger • [SHIFT] Précision • [ESPACE] Figer • ${cloneLabel} • [C] Récupérer • [E] Props • [F] Taunts • [R] Rotation • [T] Chat • [Échap] Menu`;
         if (this.propActionsHud) {
           this.propActionsHud.innerHTML = `
-            <div class="hud-action"><span class="hud-action-key">SHIFT</span><span class="hud-action-name">Pr?cision</span></div>
+            <div class="hud-action"><span class="hud-action-key">SHIFT</span><span class="hud-action-name">Précision</span></div>
             <div class="hud-action"><span class="hud-action-key">ESPACE</span><span class="hud-action-name">Figer</span></div>
             <div class="hud-action" style="opacity:${cloneReady ? '1' : '0.45'}"><span class="hud-action-key">A</span><span class="hud-action-name">Clone ${state.propCloneState.deployedCount}/${state.propCloneState.maxDeployed}${cloneCd>0 ? ` (${cloneCd}s)` : ''}</span></div>
             <div class="hud-action"><span class="hud-action-key">E</span><span class="hud-action-name">Props</span></div>
@@ -158,7 +158,7 @@ export class HudController {
           `;
         }
       } else {
-        this.gameControlsBar.textContent = '[ZQSD] Bouger ? [E] Emotes ? [T] Chat ? [?chap] Menu';
+        this.gameControlsBar.textContent = '[ZQSD] Bouger • [E] Emotes • [T] Chat • [Échap] Menu';
       }
     }
   }

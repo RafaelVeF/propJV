@@ -283,9 +283,9 @@ interface GameRoom {
     pendingGrenades: PendingGrenade[];
     /** Faisceaux Zap continus actuellement actifs par chasseur */
     activeZaps: Map<string, ActiveZap>;
-    /** Mines pos?es sur la carte */
+    /** Mines posées sur la carte */
     activeMines: ActiveMine[];
-    /** Clones (leurres) pos?s par les Props */
+    /** Clones (leurres) posés par les Props */
     activeClones: Map<string, PropCloneData>;
     /** Cooldown de pose de clone par joueur (timestamp nextAvailableAt) */
     propCloneCooldowns: Map<string, number>;
@@ -940,7 +940,7 @@ function handleHunterAttack(room: GameRoom, hunterId: string, payload: HunterSho
         } else if (result.hitCloneId) {
             destroyPropClone(room, result.hitCloneId, now);
         } else if (result.impactKind === 'decor_prop') {
-            // P?nalit? uniquement lorsqu'un objet/prop du d?cor (non joueur) est touch? (jamais sur mur/sol/vide)
+            // Pénalité uniquement lorsqu'un objet/prop du décor (non joueur) est touché (jamais sur mur/sol/vide)
             applySeekerMissPenalty(room, hunterId, weapon);
         }
     }
@@ -1055,7 +1055,7 @@ function updateMines(room: GameRoom, now: number) {
         if (explosion.hits.length > 0) {
             explosion.hits.forEach(hit => applyDamage(room, hit.playerId, hit.damage, mine.hunterId, WeaponType.MINE));
         }
-        // Mine: pas de p?nalit? de tir manqu? c?t? gameplay existant; clone touch? = pas de p?nalit?.
+        // Mine: pas de pénalité de tir manqué côté gameplay existant; clone touché = pas de pénalité.
     }
 
     affectedHunters.forEach(hunterId => sendWeaponState(room, hunterId, now));
@@ -1575,7 +1575,7 @@ function joinRoom(ws: WebSocket, playerId: string, room: GameRoom, customName?: 
             type: MessageType.DAY_TIME_SET,
             payload: { frozenAt: room.frozenDayTime, speed: room.dayTimeSpeed }
         } satisfies NetworkMessage));
-        // Clones actifs d?j? pos?s (un Hunter rejoignant en cours doit les voir)
+        // Clones actifs déjà posés (un Hunter rejoignant en cours doit les voir)
         room.activeClones.forEach((clone) => {
             const owner = room.players.get(clone.ownerId);
             ws.send(JSON.stringify({

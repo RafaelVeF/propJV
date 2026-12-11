@@ -103,7 +103,7 @@ describe('Système de combat autoritaire', () => {
     assert.ok(blocked.x < 100, 'S\'arrête devant le mur');
   });
 
-  it('8. Grenade : d?g?ts d?gressifs, zone limit?e et murs protecteurs', () => {
+  it('8. Grenade : dégâts dégressifs, zone limitée et murs protecteurs', () => {
     const center = { x: 200, y: 200 };
     const onTop = prop(200, 200, 'onTop');
     const edge = prop(200 + 60, 200, 'edge');
@@ -113,12 +113,12 @@ describe('Système de combat autoritaire', () => {
     assert.deepStrictEqual(explosion.hitCloneIds, []);
     const byId = Object.fromEntries(hits.map(h => [h.playerId, h.damage]));
     assert.strictEqual(byId.onTop, WEAPONS[WeaponType.GRENADE].damage);
-    assert.ok(byId.edge > 0 && byId.edge < byId.onTop, 'Moins de d?g?ts en bordure');
+    assert.ok(byId.edge > 0 && byId.edge < byId.onTop, 'Moins de dégâts en bordure');
     assert.strictEqual(byId.outside, undefined);
 
     const wall: Rectangle = { x: 215, y: 0, width: 10, height: 400 };
     const shielded = resolveExplosion(center, 'hunter', [edge], [wall]).hits;
-    assert.strictEqual(shielded.length, 0, "Le mur prot?ge de l'explosion");
+    assert.strictEqual(shielded.length, 0, "Le mur protège de l'explosion");
   });
 
   it('9. Arsenal : chargeur, délai entre tirs et rechargement automatique', () => {
@@ -329,7 +329,7 @@ describe('Système de combat autoritaire', () => {
 
 
 describe('Clone combat', () => {
-  it('tir pistolet d?truit le clone au premier impact, pas de d?g?t joueur', () => {
+  it('tir pistolet détruit le clone au premier impact, pas de dégât joueur', () => {
     const h = hunter(100, 100);
     const target = prop(200, 100, 'victim');
     const clone: PropCloneData = { id: 'c1', ownerId: 'victim', x: 150, y: 100, prop: target.currentProp!, variantIndex: 0 };
@@ -348,9 +348,9 @@ describe('Clone combat', () => {
     assert.deepStrictEqual(out.hitCloneIds, ['c2']);
 });
 
-  it('tir pistolet : un clone qui chevauche son propri?taire encaisse le tir', () => {
-    // Cas r?el : le clone est pos? exactement sur le prop. Le chasseur vise cette forme :
-    // c'est le leurre qui doit dispara?tre, pas le joueur qui doit ?tre touch?.
+  it('tir pistolet : un clone qui chevauche son propriétaire encaisse le tir', () => {
+    // Cas réel : le clone est posé exactement sur le prop. Le chasseur vise cette forme :
+    // c'est le leurre qui doit disparaître, pas le joueur qui doit être touché.
     const h = hunter(100, 100);
     const target = prop(200, 100, 'victim');
     const clone: PropCloneData = { id: 'overlap', ownerId: 'victim', x: target.x, y: target.y, prop: target.currentProp!, variantIndex: 0 };
@@ -359,7 +359,7 @@ describe('Clone combat', () => {
     assert.deepStrictEqual(result.hits, []);
   });
 
-  it('tir pistolet : un joueur strictement devant le clone reste touch?', () => {
+  it('tir pistolet : un joueur strictement devant le clone reste touché', () => {
     const h = hunter(100, 100);
     const target = prop(150, 100, 'victim');
     const clone: PropCloneData = { id: 'behind', ownerId: 'victim', x: 220, y: 100, prop: target.currentProp!, variantIndex: 0 };
@@ -368,7 +368,7 @@ describe('Clone combat', () => {
     assert.deepStrictEqual(result.hits, [{ playerId: 'victim', damage: WEAPONS[WeaponType.PISTOL].damage }]);
   });
 
-  it('melee : un clone qui chevauche son propri?taire encaisse le coup', () => {
+  it('melee : un clone qui chevauche son propriétaire encaisse le coup', () => {
     const h = hunter(100, 100);
     const target = prop(140, 100, 'victim');
     const clone: PropCloneData = { id: 'overlap-melee', ownerId: 'victim', x: target.x, y: target.y, prop: target.currentProp!, variantIndex: 0 };
@@ -377,7 +377,7 @@ describe('Clone combat', () => {
     assert.deepStrictEqual(result.hits, []);
   });
 
-  it('melee priorise clone si devant, pas de p?nalit? decor', () => {
+  it('melee priorise clone si devant, pas de pénalité decor', () => {
     const h = hunter(100, 100);
     const target = prop(170, 100, 'victim');
     const clone: PropCloneData = { id: 'c3', ownerId: 'victim', x: 140, y: 100, prop: target.currentProp!, variantIndex: 0 };

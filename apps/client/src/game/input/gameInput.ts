@@ -68,7 +68,7 @@ export function registerGameInput(deps: GameInputDeps): void {
 
     // E et F ouvrent ou ferment les roues une seule fois par appui
     const repeatKey = (e.key ?? '').toLowerCase();
-    if ((repeatKey === 'e' || repeatKey === 'f' || repeatKey === 'shift') && e.repeat) {
+    if (['a', 'c', 'e', 'f', 'shift'].includes(repeatKey) && e.repeat) {
       e.preventDefault();
       return;
     }
@@ -139,12 +139,12 @@ export function registerGameInput(deps: GameInputDeps): void {
       }
     }
 
-    // 4. Prop : clone (A), récupération clone (Shift+A), pr?cision (Shift), verrouillage (Espace), roue transformation (E), taunts (F), rotation (R)
-    if (key === 'a' && state.localPlayerRole === PlayerRole.PROP && player.health > 0) {
+    // 4. Prop : clone (A), récupération clone (C), précision (Shift), verrouillage (Espace), roue transformation (E), taunts (F), rotation (R)
+    if ((key === 'a' || key === 'c') && !e.ctrlKey && !e.metaKey && state.localPlayerRole === PlayerRole.PROP && player.health > 0) {
       const myId = networkManager.localPlayerId;
       const reachableClone = myId ? findPickupableClone(state.clones.values(), myId, player) : null;
-      // Shift+A : près d'un de ses clones, on le reprend (la charge est rendue), comme la mine au F du chasseur.
-      if (e.shiftKey) {
+      // C : près d'un de ses clones, on le reprend et la charge est rendue.
+      if (key === 'c') {
         e.preventDefault();
         if (reachableClone) {
           networkManager.send(MessageType.PROP_CLONE_PICKUP, {});

@@ -54,7 +54,7 @@ export enum MessageType {
   HUNTER_EMOTE = 'HUNTER_EMOTE',
   CHAT_MESSAGE = 'CHAT_MESSAGE',
   HITBOX_TOGGLE = 'HITBOX_TOGGLE',
-  /** Moment de la journ?e fig? par l'h?te (/daytime), ou cycle normal r?tabli */
+  /** Moment de la journée figé par l'hôte (/daytime), ou cycle normal rétabli */
   DAY_TIME_SET = 'DAY_TIME_SET',
   PROP_PRECISION_MODE = 'PROP_PRECISION_MODE',
 
@@ -517,7 +517,6 @@ export function findDefaultPropByName(propName: string | null | undefined): Prop
 
 // Joueur Prop
 export interface PropPlayer extends BasePlayer {
-  isPrecisionMode?: boolean;
   role: PlayerRole.PROP;
   isLocked: boolean;
   isPrecisionMode?: boolean;
