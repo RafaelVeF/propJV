@@ -147,7 +147,7 @@ export class CombatEffects {
     ctx.restore();
   }
 
-  /** Indication « Shift+A : reprendre » au-dessus du clone que le prop local peut récupérer */
+  /** Indication « C : reprendre » au-dessus du clone que le prop local peut récupérer */
   public drawClonePickupHint(
     ctx: CanvasRenderingContext2D,
     clones: Iterable<PropCloneData>,
@@ -165,7 +165,7 @@ export class CombatEffects {
     ctx.font = 'bold 7px "Segoe UI", sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    const label = 'Shift+A : reprendre';
+    const label = 'C : reprendre';
     const w = ctx.measureText(label).width + 8;
     const bx = clone.x - w / 2;
     const by = top - 14;
