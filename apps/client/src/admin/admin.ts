@@ -1,9 +1,11 @@
 import './admin.css';
 import { mountSupervision } from './supervision';
 import { mountDataBrowser } from './dataBrowser';
+import { mountAudit } from './audit';
 import { API_ORIGIN, getToken, onAuthChange } from '../services/authService';
+import { adminIcon } from './icons';
 
-const sections = ['Supervision', 'Contenu', 'Données'] as const;
+const sections = ['Supervision', 'Traçabilité', 'Données'] as const;
 
 export function initAdmin(): void {
   document.title = 'PropJV — Administration';
@@ -17,6 +19,7 @@ export function initAdmin(): void {
     disposeSection?.();
     const content = root.querySelector<HTMLElement>('.admin-section')!;
     if (selected === 0) disposeSection = mountSupervision(content, () => void checkAccess());
+    else if (selected === 1) disposeSection = mountAudit(content, () => void checkAccess());
     else if (selected === 2) disposeSection = mountDataBrowser(content, () => void checkAccess());
     else content.innerHTML = '<div class="admin-empty">Cette section sera disponible prochainement.</div>';
   }
@@ -34,7 +37,7 @@ export function initAdmin(): void {
     root.innerHTML = `<div class="admin-shell"><aside class="admin-sidebar">
       <div><p class="admin-eyebrow">PROPJV</p><h1>Administration</h1><p id="admin-user"></p></div>
       <nav aria-label="Sections administrateur">${sections.map((name, i) =>
-        `<button type="button" data-section="${i}" aria-current="${i === selected ? 'page' : 'false'}">${name}</button>`).join('')}</nav>
+        `<button type="button" data-section="${i}" aria-current="${i === selected ? 'page' : 'false'}">${adminIcon((['supervision', 'audit', 'database'] as const)[i]!)}<span>${name}</span></button>`).join('')}</nav>
       <a class="admin-return" href="/">← Retour au jeu</a></aside>
       <main class="admin-content"><p class="admin-eyebrow">ESPACE ADMINISTRATEUR</p>
       <h2 tabindex="-1">${sections[selected]}</h2><div class="admin-section"></div></main></div>`;

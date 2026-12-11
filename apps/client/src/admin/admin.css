@@ -11,6 +11,8 @@ body { margin: 0; }
 .admin-root h4 { margin: 24px 0 12px; font-size: 15px; }
 #admin-user { color: var(--muted); overflow-wrap: anywhere; font-size: 13px; }
 .admin-sidebar nav { display: grid; gap: 8px; }
+.admin-sidebar nav button { display: inline-flex; align-items: center; gap: 12px; }
+.admin-icon { width: 19px; height: 19px; flex: none; }
 .admin-root button, .admin-root a { font: inherit; color: inherit; border: 1px solid var(--line); border-radius: 8px; padding: 12px 16px; background: transparent; text-align: left; cursor: pointer; min-height: 48px; text-decoration: none; }
 .admin-root button:hover, .admin-root a:hover { background: #202936; border-color: #667b98; }
 .admin-root button[aria-current="page"] { border-color: #546b8f; background: #25334a; color: #d7e6ff; font-weight: 600; }
@@ -70,6 +72,22 @@ body { margin: 0; }
 .data-form input, .data-form select, .data-form textarea { width: 100%; color: #e5e9f0; background: #101318; border: 1px solid var(--line); border-radius: 6px; padding: 9px; font: inherit; }
 .data-form textarea { min-height: 90px; }
 .data-actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; }
+.admin-root .data-button-create { color: #b4f1cc; border-color: #427957; background: #193d2b; display: inline-flex; align-items: center; gap: 9px; }
+.admin-root .data-button-create:hover { background: #24583a; border-color: #79c692; }
+.admin-root .data-button-edit { color: #ffcf94; border-color: #956338; background: #493016; display: inline-flex; align-items: center; gap: 9px; }
+.admin-root .data-button-edit:hover { background: #62401c; border-color: #e2a35a; }
+.admin-root .data-button-delete { color: #ffc0c1; border-color: #9c4a4b; background: #4a2227; display: inline-flex; align-items: center; gap: 9px; }
+.admin-root .data-button-delete:hover { background: #682b32; border-color: #e78286; }
+.admin-root .data-button-create:disabled, .admin-root .data-button-edit:disabled, .admin-root .data-button-delete:disabled { opacity: .5; cursor: default; }
+.data-deletion-list { list-style: none; padding: 0; margin: 16px 0; display: grid; gap: 7px; }
+.data-deletion-list li { display: flex; justify-content: space-between; gap: 20px; padding: 7px 10px; border: 1px solid var(--line); border-radius: 6px; }
 .data-form-status { color: #f0cb87; }
+.audit-list { display: grid; gap: 12px; margin: 18px 0; }
+.audit-entry { padding: 18px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); overflow-wrap: anywhere; }
+.audit-entry header { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; }
+.audit-entry header span, .audit-status { color: var(--muted); font-size: 13px; }
+.audit-entry details summary { cursor: pointer; }
+.audit-snapshots { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 12px; }
+.audit-snapshots pre { max-height: 360px; overflow: auto; padding: 12px; border: 1px solid var(--line); border-radius: 8px; background: #101318; white-space: pre-wrap; overflow-wrap: anywhere; }
 @media (max-width: 1100px) { .monitor-layout { grid-template-columns: 1fr; } .instance-list { grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); } }
 @media (max-width: 700px) { .admin-shell { grid-template-columns: 1fr; } .admin-sidebar { gap: 16px; border-right: 0; border-bottom: 1px solid var(--line); } .admin-sidebar nav { grid-template-columns: repeat(3, 1fr); } .admin-sidebar nav button { padding: 12px 8px; font-size: 13px; } .admin-message { margin: 24px; } .instance-detail { padding: 16px; } }

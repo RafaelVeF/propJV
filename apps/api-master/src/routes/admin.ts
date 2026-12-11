@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { requireAdmin, type AuthRequest } from '../middlewares/requireAuth.js';
 import { getMongoDb } from '../mongo.js';
 import { toAdminInstance } from '../services/instanceMonitoring.js';
-import { AdminDataError, browseAdminTable, createAdminRow, deleteAdminRow, listAdminTables, updateAdminRow } from '../services/adminData.js';
+import { AdminDataError, browseAdminTable, createAdminRow, deleteAdminRow, getUserDeletionPreview, listAdminAudit, listAdminAuditTables, listAdminTables, updateAdminRow } from '../services/adminData.js';
 
 const router: Router = Router();
 
@@ -20,6 +20,19 @@ router.get('/session', (req: AuthRequest, res) => {
 router.get('/data/tables', async (_req, res) => {
   try { res.json({ tables: await listAdminTables() }); }
   catch { res.status(503).json({ message: 'Lecture des tables indisponible.' }); }
+});
+
+router.get('/audit/tables', async (_req, res) => {
+  try { res.json({ tables: await listAdminAuditTables() }); }
+  catch { res.status(503).json({ message: 'Liste des tables indisponible.' }); }
+});
+
+router.get('/audit', async (req, res) => {
+  try {
+    res.json(await listAdminAudit(Number(req.query.page ?? 1),
+      typeof req.query.table === 'string' ? req.query.table : '',
+      typeof req.query.action === 'string' ? req.query.action : ''));
+  } catch (error) { dataFailure(res, error); }
 });
 
 router.get('/data/tables/:table', async (req, res) => {
@@ -42,6 +55,9 @@ router.get('/data/tables/:table', async (req, res) => {
 const dataFailure = (res: import('express').Response, error: unknown) => {
   if (error instanceof AdminDataError) { res.status(error.status).json({ message: error.message }); return; }
   const code = (error as { code?: string })?.code;
+  if (code === 'ER_NO_SUCH_TABLE' || code === 'ER_TABLEACCESS_DENIED_ERROR') {
+    res.status(503).json({ message: 'Journal d’audit indisponible : appliquez la migration 002 et vérifiez les droits TiDB.' }); return;
+  }
   if (code === 'ER_DUP_ENTRY') { res.status(409).json({ message: 'Cette valeur existe déjà.' }); return; }
   if (code === 'ER_NO_REFERENCED_ROW_2' || code === 'ER_ROW_IS_REFERENCED_2') {
     res.status(409).json({ message: 'Cette opération contredit une référence existante.' }); return;
@@ -50,17 +66,22 @@ const dataFailure = (res: import('express').Response, error: unknown) => {
 };
 
 router.post('/data/tables/:table/rows', async (req: AuthRequest, res) => {
-  try { res.status(201).json(await createAdminRow(String(req.params.table), req.body?.fields, req.user!.userId)); }
+  try { res.status(201).json(await createAdminRow(String(req.params.table), req.body?.fields, req.user!)); }
   catch (error) { dataFailure(res, error); }
 });
 
 router.patch('/data/tables/:table/rows', async (req: AuthRequest, res) => {
-  try { res.json(await updateAdminRow(String(req.params.table), req.body?.key, req.body?.fields, req.user!.userId, req.body?.version)); }
+  try { res.json(await updateAdminRow(String(req.params.table), req.body?.key, req.body?.fields, req.user!, req.body?.version)); }
+  catch (error) { dataFailure(res, error); }
+});
+
+router.post('/data/tables/users/rows/deletion-preview', async (req: AuthRequest, res) => {
+  try { res.json(await getUserDeletionPreview(req.body?.key, req.body?.version, req.user!)); }
   catch (error) { dataFailure(res, error); }
 });
 
 router.delete('/data/tables/:table/rows', async (req: AuthRequest, res) => {
-  try { res.json(await deleteAdminRow(String(req.params.table), req.body?.key, req.body?.version, req.user!.userId)); }
+  try { res.json(await deleteAdminRow(String(req.params.table), req.body?.key, req.body?.version, req.user!)); }
   catch (error) { dataFailure(res, error); }
 });
 
