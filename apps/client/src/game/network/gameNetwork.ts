@@ -4,6 +4,7 @@ import {
   GamePhase,
   MessageType,
   PlayerRole,
+  PROP_CLONE_MAX_DEPLOYED,
   WeaponType,
   getPlayerHurtbox,
   resolveTauntAudioPath,
@@ -17,6 +18,9 @@ import {
   type Player,
   type PlayerDiedPayload,
   type PlayerHitPayload,
+  type PropCloneDestroyedPayload,
+  type PropCloneSpawnedPayload,
+  type PropCloneStatePayload,
   type PropDefinition,
   type PropWhistlePayload,
   type RoundEndPayload,
@@ -396,7 +400,33 @@ export function registerGameNetworkHandlers(deps: GameNetworkDeps): void {
     }
   });
 
-  networkManager.on<PlayerDiedPayload>(MessageType.PLAYER_DIED, (payload) => {
+    networkManager.on<PropCloneSpawnedPayload>(MessageType.PROP_CLONE_SPAWNED, (payload) => {
+    state.clones.set(payload.clone.id, payload.clone);
+    if (payload.clone.ownerId === networkManager.localPlayerId) {
+      state.player.health = payload.ownerHealth;
+      state.player.maxHealth = payload.ownerMaxHealth;
+      state.player.lastHitTimestamp = Date.now();
+      vfx.spawnTransformPoof(payload.clone.x, payload.clone.y);
+    }
+  });
+
+  networkManager.on<PropCloneDestroyedPayload>(MessageType.PROP_CLONE_DESTROYED, (payload) => {
+    state.clones.delete(payload.cloneId);
+    vfx.spawnTransformPoof(payload.x, payload.y);
+  });
+
+  networkManager.on<PropCloneStatePayload>(MessageType.PROP_CLONE_STATE, (payload) => {
+    state.propCloneState = {
+      deployedCount: payload.deployedCount,
+      maxDeployed: payload.maxDeployed,
+      cooldownEndsAt: performance.now() + Math.max(0, payload.cooldownRemainingMs)
+    };
+  });
+
+networkManager.on<PlayerDiedPayload>(MessageType.PLAYER_DIED, (payload) => {
+    for (const [id, clone] of state.clones) {
+      if (clone.ownerId === payload.playerId) state.clones.delete(id);
+    }
     effects.spawnDeathEffect(payload.x, payload.y, payload.playerName);
     drones.delete(payload.playerId);
     console.log(`[MORT] ${payload.playerName} est mort${payload.killerName ? ` (tué par ${payload.killerName})` : ''}`);
@@ -465,6 +495,8 @@ export function registerGameNetworkHandlers(deps: GameNetworkDeps): void {
 
   networkManager.on<RoundEndPayload>(MessageType.ROUND_END, (payload) => {
     state.currentPhase = GamePhase.ROUND_END;
+    state.clones.clear();
+    state.propCloneState = { deployedCount: 0, maxDeployed: PROP_CLONE_MAX_DEPLOYED, cooldownEndsAt: 0 };
     weapons.updateHud();
     effects.resetRound();
     roundHud.showRoundEnd(payload);
@@ -475,6 +507,8 @@ export function registerGameNetworkHandlers(deps: GameNetworkDeps): void {
       state.localPlayerRole = PlayerRole.PROP;
       state.currentPhase = GamePhase.LOBBY;
       roundHud.showFreeplay();
+      state.clones.clear();
+      state.propCloneState = { deployedCount: 0, maxDeployed: PROP_CLONE_MAX_DEPLOYED, cooldownEndsAt: 0 };
     }
   });
 }
