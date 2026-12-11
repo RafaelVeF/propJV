@@ -12,3 +12,10 @@ beforeEach(() => {
   cy.intercept('https://fonts.googleapis.com/**', { statusCode: 200, body: '' });
   cy.intercept('https://fonts.gstatic.com/**', { statusCode: 200, body: '' });
 });
+
+// Les aperçus audio (taunts, musique) ne doivent pas échouer à cause des règles d'autoplay du navigateur de test.
+Cypress.on('window:before:load', (win) => {
+  win.HTMLMediaElement.prototype.play = function play() {
+    return Promise.resolve();
+  };
+});
