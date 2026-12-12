@@ -356,6 +356,20 @@ router.post('/:id/claim', requireAuth, async (req: AuthRequest, res: Response): 
     // 4. Transaction SQL pour attribuer les pièces et enregistrer la transaction
     await connection.beginTransaction();
 
+    // Verrou sur la ligne du joueur : deux réclamations envoyées en même temps passent
+    // l'une après l'autre. Sans ce verrou, toutes deux voyaient « pas encore réclamée »
+    // et la récompense était versée deux fois.
+    await connection.query('SELECT user_id FROM users WHERE user_id = ? FOR UPDATE', [userId]);
+    const [claimedInTx] = await connection.query<ClaimedRow[]>(
+      "SELECT currency_transaction_id FROM currency_transactions WHERE user_id = ? AND transaction_reference = 'ACHIEVEMENT_REWARD' AND reference_id = ? LIMIT 1",
+      [userId, achievementId]
+    );
+    if (claimedInTx.length > 0) {
+      await connection.rollback();
+      res.status(400).json({ success: false, message: 'Cette récompense a déjà été réclamée.' });
+      return;
+    }
+
     await connection.query<ResultSetHeader>(
       `INSERT INTO currency_transactions (user_id, amount, transaction_reference, reference_id, created_by)
        VALUES (?, ?, 'ACHIEVEMENT_REWARD', ?, ?)`,

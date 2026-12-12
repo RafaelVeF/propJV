@@ -33,6 +33,8 @@ import { fetchPaletteCatalog } from '../services/paletteService';
 import { getTauntCanvasIcon } from '../game/ui/TauntWheel';
 import { iconLock, renderItemSvgIcon } from './icons';
 import { switchView } from './viewManager';
+// Échappe aussi les guillemets : plusieurs valeurs sont placées dans des attributs (data-*, title)
+import { escapeHtml } from '../utils/html';
 
 export type LockerRoleTab = 'hunter' | 'prop';
 export type HunterSubTab = 'color' | 'equipment' | 'drone' | 'emotes';
@@ -231,12 +233,6 @@ function getEmoteImage(assetPath: string): HTMLImageElement {
     emoteImgCache.set(assetPath, img);
   }
   return img;
-}
-
-function escapeHtml(text: string): string {
-  const div = document.createElement('div');
-  div.textContent = text;
-  return div.innerHTML;
 }
 
 function showNotification(msg: string): void {
