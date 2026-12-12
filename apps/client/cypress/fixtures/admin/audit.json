@@ -1,0 +1,39 @@
+{
+  "total": 3,
+  "page": 1,
+  "entries": [
+    {
+      "audit_id": 3,
+      "actor_user_id": 1,
+      "actor_username": "AdminDuck",
+      "action": "UPDATE",
+      "table_name": "shop_taunts",
+      "row_key": "{\"taunt_id\":4}",
+      "before_row": "{\"price\":100}",
+      "after_row": "{\"price\":150}",
+      "occurred_at": "2026-12-11T14:00:00.000Z"
+    },
+    {
+      "audit_id": 2,
+      "actor_user_id": 1,
+      "actor_username": "AdminDuck",
+      "action": "INSERT",
+      "table_name": "shop_taunts",
+      "row_key": "{\"taunt_id\":9}",
+      "before_row": null,
+      "after_row": "{\"price\":300}",
+      "occurred_at": "2026-12-10T14:00:00.000Z"
+    },
+    {
+      "audit_id": 1,
+      "actor_user_id": 1,
+      "actor_username": "AdminDuck",
+      "action": "DELETE",
+      "table_name": "maps",
+      "row_key": "{\"map_id\":2}",
+      "before_row": "{\"name\":\"old_map\"}",
+      "after_row": null,
+      "occurred_at": "2026-12-09T14:00:00.000Z"
+    }
+  ]
+}

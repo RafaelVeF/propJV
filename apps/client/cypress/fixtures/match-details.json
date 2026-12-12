@@ -1,0 +1,53 @@
+{
+  "success": true,
+  "match": {
+    "match_id": 1001,
+    "server_id": "srv-1",
+    "start_time": "2026-12-01T18:30:00.000Z",
+    "end_time": "2026-12-01T18:34:00.000Z",
+    "duration_seconds": 240,
+    "winning_team": "HIDER",
+    "map_name": "iut_map"
+  },
+  "participants": [
+    {
+      "user_id": 42,
+      "username": "CypressDuck",
+      "role": "HIDER",
+      "score_earned": 120,
+      "currency_earned": 30,
+      "is_survivor": true,
+      "survival_time_seconds": 240,
+      "eliminations": 0,
+      "transformations_count": 4,
+      "taunts_used": 3,
+      "props_destroyed": 0,
+      "damage_dealt": 0,
+      "damage_taken": 20,
+      "shots_fired": 0,
+      "shots_hit": 0,
+      "final_prop_name": null,
+      "seeker_class_name": null
+    },
+    {
+      "user_id": 8,
+      "username": "EagleEye",
+      "role": "SEEKER",
+      "score_earned": 40,
+      "currency_earned": 10,
+      "is_survivor": null,
+      "survival_time_seconds": 240,
+      "eliminations": 0,
+      "transformations_count": 0,
+      "taunts_used": 0,
+      "props_destroyed": 5,
+      "damage_dealt": 20,
+      "damage_taken": 0,
+      "shots_fired": 30,
+      "shots_hit": 6,
+      "final_prop_name": null,
+      "seeker_class_name": "sniper"
+    }
+  ],
+  "telemetry": null
+}

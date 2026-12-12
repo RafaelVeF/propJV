@@ -1,0 +1,15 @@
+{
+  "columns": [
+    { "name": "match_id", "type": "int", "nullable": false, "primary": true, "required": false, "generated": true, "defaultValue": null },
+    { "name": "winning_team", "type": "varchar(10)", "nullable": true, "primary": false, "required": false, "generated": false, "defaultValue": null }
+  ],
+  "rows": [
+    { "match_id": 1001, "winning_team": "HIDER" }
+  ],
+  "versions": ["v-1001"],
+  "page": 1,
+  "hasMore": false,
+  "searchedColumns": [],
+  "total": 1,
+  "editable": false
+}

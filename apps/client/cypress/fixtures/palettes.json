@@ -1,0 +1,45 @@
+{
+  "palettes": [
+    {
+      "numericId": 1,
+      "colorId": "red",
+      "name": "Rouge",
+      "description": "Une couleur rouge vif.",
+      "price": 100,
+      "swatchHex": "#dc2626",
+      "mode": "SOLID",
+      "primaryHex": "#dc2626",
+      "eyeHex": "#22d3ee",
+      "unlockSource": "shop",
+      "isActive": true
+    },
+    {
+      "numericId": 2,
+      "colorId": "black",
+      "name": "Noir",
+      "description": "Une couleur sombre.",
+      "price": 150,
+      "swatchHex": "#111827",
+      "mode": "SOLID",
+      "primaryHex": "#111827",
+      "eyeHex": "#22d3ee",
+      "unlockSource": "shop",
+      "isActive": true
+    },
+    {
+      "numericId": 3,
+      "colorId": "violet",
+      "name": "Violet",
+      "description": "Un dégradé violet.",
+      "price": 200,
+      "swatchHex": "#7c3aed",
+      "swatchGradient": "linear-gradient(135deg, #7c3aed 0%, #38bdf8 100%)",
+      "mode": "GRADIENT",
+      "primaryHex": "#7c3aed",
+      "secondaryHex": "#38bdf8",
+      "eyeHex": "#22d3ee",
+      "unlockSource": "shop",
+      "isActive": true
+    }
+  ]
+}

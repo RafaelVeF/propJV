@@ -1,0 +1,15 @@
+{
+  "columns": [
+    { "name": "user_id", "type": "int", "nullable": false, "primary": true, "required": false, "generated": true, "defaultValue": null },
+    { "name": "username", "type": "varchar(30)", "nullable": false, "primary": false, "required": true, "generated": false, "defaultValue": null }
+  ],
+  "rows": [
+    { "user_id": 77, "username": "TrollDuck" }
+  ],
+  "versions": ["v-77"],
+  "page": 1,
+  "hasMore": false,
+  "searchedColumns": ["username"],
+  "total": 1,
+  "editable": true
+}

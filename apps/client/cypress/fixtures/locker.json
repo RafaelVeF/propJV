@@ -1,0 +1,16 @@
+{
+  "success": true,
+  "balance": 1500,
+  "equippedTauntSlots": [null, null, null, null, null, null],
+  "ownedTaunts": [],
+  "ownedClasses": [],
+  "ownedEmotes": [],
+  "activeClassId": 1,
+  "hunterColor": "base",
+  "propColor": "base",
+  "droneColor": "base",
+  "hunterHat": "none",
+  "propHat": "none",
+  "unlockedColors": ["base", "red"],
+  "unlockedHats": ["none", "cowboy"]
+}

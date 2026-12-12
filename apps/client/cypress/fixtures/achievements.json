@@ -1,0 +1,54 @@
+{
+  "success": true,
+  "unclaimedCount": 1,
+  "totalUnlocked": 2,
+  "totalAchievements": 3,
+  "userCurrencyBalance": 1500,
+  "achievements": [
+    {
+      "id": 1,
+      "internalName": "first_win",
+      "displayName": "Première victoire",
+      "description": "Gagner une partie.",
+      "reward": 50,
+      "targetValue": 1,
+      "progress": 1,
+      "progressPercent": 100,
+      "isUnlocked": true,
+      "unlockedAt": "2026-11-01T10:00:00.000Z",
+      "isClaimed": true,
+      "category": "general",
+      "icon": "🏆"
+    },
+    {
+      "id": 2,
+      "internalName": "hunter_10_kills",
+      "displayName": "Chasseur aguerri",
+      "description": "Éliminer 10 props.",
+      "reward": 100,
+      "targetValue": 10,
+      "progress": 10,
+      "progressPercent": 100,
+      "isUnlocked": true,
+      "unlockedAt": "2026-11-20T10:00:00.000Z",
+      "isClaimed": false,
+      "category": "hunter",
+      "icon": "🎯"
+    },
+    {
+      "id": 3,
+      "internalName": "prop_survivor",
+      "displayName": "Maître du camouflage",
+      "description": "Survivre à 25 parties.",
+      "reward": 200,
+      "targetValue": 25,
+      "progress": 5,
+      "progressPercent": 20,
+      "isUnlocked": false,
+      "unlockedAt": null,
+      "isClaimed": false,
+      "category": "prop",
+      "icon": "🦆"
+    }
+  ]
+}

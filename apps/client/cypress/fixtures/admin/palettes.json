@@ -1,0 +1,23 @@
+{
+  "palettes": [
+    {
+      "id": 1, "colorId": "red", "price": 100, "swatchHex": "#dc2626", "swatchGradient": "",
+      "mode": "SOLID", "primaryHex": "#dc2626", "secondaryHex": "", "eyeHex": "#22d3ee",
+      "unlockSource": "SHOP", "isActive": true, "achievementHint": "",
+      "displayNameFr": "Rouge", "descriptionFr": "Une couleur rouge vif.", "displayNameEn": "Red", "descriptionEn": "A bright red."
+    },
+    {
+      "id": 3, "colorId": "violet", "price": 200, "swatchHex": "#7c3aed",
+      "swatchGradient": "linear-gradient(135deg, #7c3aed 0%, #38bdf8 100%)",
+      "mode": "GRADIENT", "primaryHex": "#7c3aed", "secondaryHex": "#38bdf8", "eyeHex": "#22d3ee",
+      "unlockSource": "SHOP", "isActive": true, "achievementHint": "",
+      "displayNameFr": "Violet", "descriptionFr": "", "displayNameEn": "Purple", "descriptionEn": ""
+    },
+    {
+      "id": 5, "colorId": "emerald", "price": 0, "swatchHex": "#10b981", "swatchGradient": "",
+      "mode": "SOLID", "primaryHex": "#10b981", "secondaryHex": "", "eyeHex": "#22d3ee",
+      "unlockSource": "ACHIEVEMENT", "isActive": false, "achievementHint": "Gagner 10 parties",
+      "displayNameFr": "Émeraude", "descriptionFr": "Récompense de succès.", "displayNameEn": "Emerald", "descriptionEn": "Achievement reward."
+    }
+  ]
+}
