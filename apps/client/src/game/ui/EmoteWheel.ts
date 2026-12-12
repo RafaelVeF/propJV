@@ -6,7 +6,6 @@ import { RadialMenu } from './RadialMenu';
 export interface EmoteWheelConfig {
   emotesList: HunterEmoteDefinition[];
   emoteImages: Map<string, HTMLImageElement>;
-  getSkinId?: () => number | undefined;
   getHunterColor?: () => CharacterColorId | undefined;
   onSelectEmote: (emote: HunterEmoteDefinition) => void;
 }

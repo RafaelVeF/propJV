@@ -84,6 +84,8 @@ import {
     type SpawnPoint
 } from '@prop-hunt/shared';
 import { GameLoop } from './GameLoop.js';
+import { InstanceMonitor } from './systems/instanceMonitor.js';
+const instanceMonitor = new InstanceMonitor();
 import { handleChatMessage } from './systems/chat.js';
 import { updatePlayerPosition } from './systems/movement.js';
 import { findFittingVariant } from './systems/propFit.js';
@@ -193,7 +195,6 @@ const clients = new Map<WebSocket, string>();            // ws -> playerId
 const clientRooms = new Map<WebSocket, string>();        // ws -> roomKey (uniquement si dans un salon)
 const clientNames = new Map<string, string>();           // playerId -> name
 const clientUserIds = new Map<string, number | null>();         // playerId -> userId SQL (null si invité)
-const clientSkinIds = new Map<string, number>();                // playerId -> skinId / activeSeekerClassId
 const clientHunterColors = new Map<string, CharacterColorId>(); // playerId -> couleur Hunter active
 const clientPropColors = new Map<string, CharacterColorId>();   // playerId -> couleur Prop (Canard) active
 const clientDroneColors = new Map<string, CharacterColorId>();  // playerId -> couleur Drone Hunter active
@@ -212,7 +213,6 @@ async function resolvePlayerAuth(
 ): Promise<{
     userId: number | null;
     username?: string;
-    skinId?: number;
     hunterColor?: CharacterColorId;
     propColor?: CharacterColorId;
     droneColor?: CharacterColorId;
@@ -235,7 +235,6 @@ async function refreshClientIdentity(
     const auth = await resolvePlayerAuth(token);
     clientUserIds.set(playerId, auth.userId);
     clientNames.set(playerId, auth.username || `Player_${playerId.substring(0, 4)}`);
-    clientSkinIds.set(playerId, auth.skinId ?? 1);
     const useAccountPrefs = auth.userId !== null;
     // Les invités n'ont accès qu'aux couleurs de base et sans équipement.
     clientHunterColors.set(playerId, useAccountPrefs ? (auth.hunterColor ?? 'base') : 'base');
@@ -442,7 +441,6 @@ function buildRoundPlayer(
         x: spawn.x,
         y: spawn.y,
         lastHitTimestamp: 0,
-        skinId: previous.skinId ?? clientSkinIds.get(previous.id) ?? 1,
         hunterColor: previous.hunterColor ?? clientHunterColors.get(previous.id) ?? 'base',
         propColor: previous.propColor ?? clientPropColors.get(previous.id) ?? 'base',
         droneColor: previous.droneColor ?? clientDroneColors.get(previous.id) ?? 'base',
@@ -1554,7 +1552,6 @@ function joinRoom(ws: WebSocket, playerId: string, room: GameRoom, customName?: 
         currentProp: defaultProp,
         variantIndex: 0,
         currentSpriteKey: defaultProp.internalName,
-        skinId: clientSkinIds.get(playerId) ?? 1,
         hunterColor: clientHunterColors.get(playerId) ?? 'base',
         propColor: clientPropColors.get(playerId) ?? 'base',
         droneColor: clientDroneColors.get(playerId) ?? 'base',
@@ -1599,7 +1596,6 @@ function joinRoom(ws: WebSocket, playerId: string, room: GameRoom, customName?: 
     room.roundManager.addPlayer(
         playerId,
         playerName,
-        clientSkinIds.get(playerId) ?? 1,
         clientHunterColors.get(playerId) ?? 'base',
         clientPropColors.get(playerId) ?? 'base',
         clientHunterHats.get(playerId) ?? 'none',
@@ -1685,6 +1681,7 @@ for (const { id, name } of PLAYABLE_MAPS) {
 }
 
 wss.on('connection', (ws) => {
+    instanceMonitor.attach(ws);
     const playerId = randomUUID();
     // Le jeton n'est plus passé dans l'URL (il finissait dans les journaux nginx) :
     // il arrive dans CREATE_ROOM / JOIN_ROOM et l'API le vérifie en base.
@@ -1696,7 +1693,6 @@ wss.on('connection', (ws) => {
     clients.set(ws, playerId);
     clientNames.set(playerId, defaultName);
     clientUserIds.set(playerId, null);
-    clientSkinIds.set(playerId, 1);
     clientHunterColors.set(playerId, 'base');
     clientPropColors.set(playerId, 'base');
     clientDroneColors.set(playerId, 'base');
@@ -2254,13 +2250,13 @@ wss.on('connection', (ws) => {
         clients.delete(ws);
         clientNames.delete(playerId);
         clientUserIds.delete(playerId);
-        clientSkinIds.delete(playerId);
         lastSpeedAnomalyLog.delete(playerId);
     });
 });
 
 // Boucle de jeu principale (indépendante pour chaque salon actif)
 const gameLoop = new GameLoop((deltaTime: number) => {
+    const monitorTickStart = performance.now();
     const now = Date.now();
 
     rooms.forEach((room) => {
@@ -2348,6 +2344,7 @@ const gameLoop = new GameLoop((deltaTime: number) => {
             });
         }
     });
+    instanceMonitor.recordTick(performance.now() - monitorTickStart);
 });
 
 gameLoop.start();
@@ -2367,6 +2364,10 @@ function emitHeartbeat(): void {
         playersCount >= MAX_PLAYERS ? 'FULL' : anyInGame ? 'IN_GAME' : 'WAITING';
 
     void sendServerHeartbeat({
+        metrics: instanceMonitor.sample(Array.from(rooms.values()).slice(0, 200).map(room => ({
+            id: room.key, name: room.roomName, map: room.mapId,
+            phase: room.roundManager.getPhase(), players: room.players.size, capacity: room.maxPlayers,
+        }))),
         serverId: SERVER_ID,
         name: SERVER_NAME,
         host: SERVER_HOST,

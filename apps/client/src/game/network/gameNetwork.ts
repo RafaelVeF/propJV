@@ -104,7 +104,6 @@ export function registerGameNetworkHandlers(deps: GameNetworkDeps): void {
     player.health = payload.player.health ?? player.currentProp.health;
     player.maxHealth = payload.player.maxHealth ?? player.currentProp.health;
     player.lastHitTimestamp = payload.player.lastHitTimestamp ?? 0;
-    player.skinId = payload.player.skinId;
     if (payload.player.hunterColor) player.hunterColor = payload.player.hunterColor;
     if (payload.player.propColor) player.propColor = payload.player.propColor;
     if (payload.player.droneColor) player.droneColor = payload.player.droneColor;
@@ -128,7 +127,6 @@ export function registerGameNetworkHandlers(deps: GameNetworkDeps): void {
       currentProp: propDef,
       variantIndex: ('variantIndex' in newP && newP.variantIndex !== undefined) ? newP.variantIndex : 0,
       role: newP.role,
-      skinId: newP.skinId,
       hunterColor: newP.hunterColor,
       propColor: newP.propColor,
       droneColor: newP.droneColor,
@@ -239,7 +237,6 @@ export function registerGameNetworkHandlers(deps: GameNetworkDeps): void {
         player.targetX = p.x;
         player.targetY = p.y;
         if (p.name) state.localPlayerName = p.name;
-        if (p.skinId !== undefined) player.skinId = p.skinId;
         if (p.hunterColor !== undefined) player.hunterColor = p.hunterColor;
         if (p.propColor !== undefined) player.propColor = p.propColor;
         if (p.droneColor !== undefined) player.droneColor = p.droneColor;
@@ -281,7 +278,6 @@ export function registerGameNetworkHandlers(deps: GameNetworkDeps): void {
           op.currentProp = propDef;
           op.variantIndex = pVariantIndex;
           op.role = p.role;
-          if (p.skinId !== undefined) op.skinId = p.skinId;
           if (p.hunterColor !== undefined) op.hunterColor = p.hunterColor;
           if (p.propColor !== undefined) op.propColor = p.propColor;
           if (p.droneColor !== undefined) op.droneColor = p.droneColor;
@@ -300,7 +296,6 @@ export function registerGameNetworkHandlers(deps: GameNetworkDeps): void {
             currentProp: propDef,
             variantIndex: pVariantIndex,
             role: p.role,
-            skinId: p.skinId,
             hunterColor: p.hunterColor,
             propColor: p.propColor,
             droneColor: p.droneColor,

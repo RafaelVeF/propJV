@@ -1896,6 +1896,9 @@
   display: block;
 }
 
+.fn-skin-choice-preview { height: 88px; }
+.fn-skin-choice-preview canvas { display: block; width: 64px; height: 64px; image-rendering: pixelated; }
+
 .fn-hat-none-glyph {
   font-size: 1.25rem;
   color: #94a3b8;

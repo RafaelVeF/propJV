@@ -29,7 +29,6 @@ export interface LocalPlayerState {
   speed: number;
   isPrecisionMode?: boolean;
   isLocked: boolean;
-  skinId?: number;
   hunterColor?: CharacterColorId;
   propColor?: CharacterColorId;
   droneColor?: CharacterColorId;
@@ -49,7 +48,6 @@ export interface RemotePlayerState {
   currentProp?: PropDefinition;
   variantIndex?: number;
   role?: PlayerRole;
-  skinId?: number;
   hunterColor?: CharacterColorId;
   propColor?: CharacterColorId;
   droneColor?: CharacterColorId;

@@ -3,6 +3,7 @@ import cors from 'cors';
 import dotenv from 'dotenv';
 import { GAME_NAME } from '@prop-hunt/shared';
 import authRoutes from './routes/auth.js';
+import adminRoutes from './routes/admin.js';
 import friendsRoutes from './routes/friends.js';
 import achievementsRoutes from './routes/achievements.js';
 import internalRoutes from './routes/internal.js';
@@ -11,6 +12,7 @@ import serversRoutes from './routes/servers.js';
 import visitRoutes from './routes/visit.js';
 import shopRoutes from './routes/shop.js';
 import lockerRoutes from './routes/locker.js';
+import paletteRoutes from './routes/palettes.js';
 import { pool } from './db.js';
 import { initMongo } from './mongo.js';
 import { getInternalApiSecret, getJwtSecret, MissingSecretError } from './config/secrets.js';
@@ -45,6 +47,8 @@ app.disable('x-powered-by');
 app.use(securityHeaders);
 app.use(cors({ origin: allowedOrigins }));
 app.use(express.json({ limit: '1mb' }));
+app.use('/api/admin', adminRoutes);
+app.use('/api/palettes', paletteRoutes);
 
 // Activation des routes d'authentification (/auth et /api/auth pour compatibilité)
 app.use('/auth', authRoutes);
