@@ -30,7 +30,7 @@ router.get('/', async (_req, res) => {
   try {
     const [rows] = await pool.query<PaletteRow[]>(
       `SELECT cs.color_skin_id AS numeric_id, cs.color_id, COALESCE(t.display_name,cs.color_id) AS name, t.description,
-        cs.price, cs.swatch_hex, cs.swatch_gradient, cs.palette_json, cs.unlock_source, cs.achievement_hint
+        cs.price, cs.swatch_hex, cs.swatch_gradient, cs.palette_json, cs.unlock_source, cs.achievement_hint, cs.is_active
        FROM shop_color_skins cs
        LEFT JOIN shop_color_skins_translations t ON t.color_skin_id=cs.color_skin_id
        LEFT JOIN languages l ON l.language_id=t.language_id AND l.language_code='fr'

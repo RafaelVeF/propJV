@@ -4,6 +4,7 @@ import { getMongoDb } from '../mongo.js';
 import { toAdminInstance } from '../services/instanceMonitoring.js';
 import { AdminDataError, browseAdminTable, createAdminRow, deleteAdminRow, getUserDeletionPreview, listAdminAudit, listAdminAuditTables, listAdminTables, updateAdminRow } from '../services/adminData.js';
 import { AdminPaletteError, archiveAdminColorSkin, createAdminColorSkin, listAdminColorSkins, updateAdminColorSkin } from '../services/adminColorSkins.js';
+import { getAdminDiagnostics } from '../services/adminDiagnostics.js';
 
 const router: Router = Router();
 
@@ -16,6 +17,10 @@ router.use(requireAdmin);
 
 router.get('/session', (req: AuthRequest, res) => {
   res.json({ success: true, user: { username: req.user!.username } });
+});
+
+router.get('/diagnostics', async (_req, res) => {
+  res.json(await getAdminDiagnostics());
 });
 
 router.get('/palettes', async (_req, res) => {

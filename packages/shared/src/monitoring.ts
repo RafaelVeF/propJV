@@ -29,3 +29,16 @@ export interface InstancesResponse {
   generatedAt: string;
   truncated: boolean;
 }
+
+export type DiagnosticHealth = 'online' | 'degraded' | 'offline';
+export interface DiagnosticDependency {
+  name: 'TiDB' | 'MongoDB';
+  health: DiagnosticHealth;
+  latencyMs: number | null;
+  message: string;
+}
+export interface AdminDiagnosticsResponse {
+  checkedAt: string;
+  api: { health: 'online'; uptimeSec: number };
+  dependencies: DiagnosticDependency[];
+}
