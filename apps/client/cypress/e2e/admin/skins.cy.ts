@@ -165,11 +165,20 @@ describe('Dashboard admin — Skins', () => {
 
     it('archive une palette après confirmation', () => {
       cy.on('window:confirm', () => true);
+      cy.fixture('admin/palettes.json').then((data) => {
+        const palettes = data.palettes.map((p: { id: number }) => (p.id === 1 ? { ...p, isActive: false } : p));
+        cy.mockApi('GET', '/admin/palettes', { palettes }, 'palettesAfterArchive');
+      });
 
       skinCard('Rouge').find('[data-color-archive]').click();
 
-      cy.wait('@archivePalette');
-      cy.wait('@palettesAdmin');
+      cy.wait('@archivePalette').then(({ request }) => {
+        expect(request.method).to.equal('DELETE');
+        expect(request.headers.authorization).to.match(/^Bearer /);
+      });
+      cy.wait('@palettesAfterArchive');
+      skinCard('Rouge').should('have.class', 'is-archived').find('[data-color-archive]').should('not.exist');
+      cy.get('.skin-color-status').should('have.text', '1 palettes actives · Hunter, Prop et Drone.');
     });
   });
 

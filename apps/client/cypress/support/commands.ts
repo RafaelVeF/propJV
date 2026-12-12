@@ -16,7 +16,8 @@ const TOKEN_STORAGE_KEY = 'propjv:auth:token';
 const USER_STORAGE_KEY = 'propjv:auth:user';
 
 function base64Url(value: string): string {
-  return btoa(value).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  // En base64, « = » n'apparaît qu'en remplissage final : on peut tous les retirer sans regex.
+  return btoa(value).replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '');
 }
 
 /** Faux JWT non signé, valide côté client (exp en 2100) : suffisant puisque l'API est mockée. */
