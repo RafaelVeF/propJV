@@ -2276,6 +2276,7 @@ const gameLoop = new GameLoop((deltaTime: number) => {
     const now = Date.now();
 
     rooms.forEach((room) => {
+        const roomStart = performance.now();
         let collisionChecks = 0;
         updateGrenades(room, now);
         updateZaps(room, now, deltaTime);
@@ -2360,7 +2361,7 @@ const gameLoop = new GameLoop((deltaTime: number) => {
         });
 
         room.lastTickCollisionChecks = collisionChecks;
-        const tickMs = Number((performance.now() - tickStart).toFixed(2));
+        const tickMs = Number((performance.now() - roomStart).toFixed(2));
 
         const playersList = Array.from(room.players.values());
         if (playersList.length > 0) {
