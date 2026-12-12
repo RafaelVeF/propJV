@@ -106,7 +106,8 @@ describe('Dashboard admin — navigation', () => {
     cy.mockApi('GET', '/admin/data/tables', { statusCode: 403, body: {} });
     cy.mockApi('GET', '/admin/session', { statusCode: 403, body: {} }, 'adminSessionRevoked');
 
-    cy.openAdminSection('Données');
+    // Clic direct : le panneau disparaît aussitôt, on n'attend pas le titre de la section.
+    cy.get('.admin-sidebar nav').contains('button', 'Données').click();
 
     cy.wait('@adminSessionRevoked');
     accessMessage().should('have.text', 'Accès refusé : ce compte ne dispose pas des droits administrateur.');
