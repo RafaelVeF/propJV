@@ -1,4 +1,4 @@
--- Référentiel statique essentiel de PropJV (idempotent, compatible MySQL 8+ et TiDB Cloud).
+-- Référentiel statique de base. Appliquer les migrations 003 à 005 après ce fichier.
 -- Les textes écrits dans ce fichier sont comparés aux colonnes utf8mb4_unicode_ci des tables :
 -- la connexion doit utiliser la même collation, sinon « Illegal mix of collations » (TiDB Cloud).
 SET NAMES utf8mb4 COLLATE utf8mb4_unicode_ci;
@@ -100,6 +100,8 @@ INNER JOIN languages l ON l.language_code = v.lang_code
 ON DUPLICATE KEY UPDATE
     display_name = VALUES(display_name),
     description = VALUES(description);
+
+-- Les catalogues Hunter et palettes sont créés et alimentés par les migrations 003 à 005.
 
 -- 4. Catalogue des taunts (fichiers audio dans apps/client/public/assets/audio/)
 INSERT INTO taunts (internal_name, price, is_default, cooldown, asset_path) VALUES

@@ -21,7 +21,6 @@ export interface PlayerSession {
   maxHealth: number;
   score: number;
   kills: number;
-  skinId?: number;
   hunterColor?: CharacterColorId;
   propColor?: CharacterColorId;
   droneColor?: CharacterColorId;
@@ -111,7 +110,7 @@ export class RoundManager {
       name: p.name,
       isReady: p.isReady,
       isHost: p.isHost,
-      ...(p.skinId !== undefined ? { skinId: p.skinId } : {}),
+      score: p.score,
       ...(p.hunterColor !== undefined ? { hunterColor: p.hunterColor } : {}),
       ...(p.propColor !== undefined ? { propColor: p.propColor } : {}),
       ...(p.droneColor !== undefined ? { droneColor: p.droneColor } : {}),
@@ -121,7 +120,8 @@ export class RoundManager {
 
     return {
       players: playerInfos,
-      canStart: this.canStartGame()
+      canStart: this.canStartGame(),
+      roundNumber: this.roundNumber
     };
   }
 
@@ -130,7 +130,6 @@ export class RoundManager {
   public addPlayer(
     id: string,
     name: string,
-    skinId?: number,
     hunterColor?: CharacterColorId,
     propColor?: CharacterColorId,
     hunterHat?: CharacterHatId,
@@ -148,7 +147,6 @@ export class RoundManager {
       maxHealth: 100,
       score: 0,
       kills: 0,
-      ...(skinId !== undefined ? { skinId } : {}),
       ...(hunterColor !== undefined ? { hunterColor } : {}),
       ...(propColor !== undefined ? { propColor } : {}),
       ...(droneColor !== undefined ? { droneColor } : {}),
@@ -316,6 +314,7 @@ export class RoundManager {
 
     this.events.onRoundStarted?.(assignments);
     this.events.onPhaseChanged?.(GamePhase.HIDING, this.timeRemaining);
+    this.events.onLobbyStateChanged?.(this.getLobbyState());
   }
 
   public endRound(winner: PlayerRole.HUNTER | PlayerRole.PROP, reason: RoundEndReason): RoundEndPayload {
@@ -330,6 +329,7 @@ export class RoundManager {
         p.score += 250;
       }
     });
+    this.events.onLobbyStateChanged?.(this.getLobbyState());
 
     const scores: RoundScoreItem[] = Array.from(this.players.values()).map(p => ({
       playerId: p.id,
@@ -446,6 +446,7 @@ export class RoundManager {
       const attacker = this.players.get(attackerId)!;
       attacker.kills += 1;
       attacker.score += 100;
+      this.events.onLobbyStateChanged?.(this.getLobbyState());
     }
 
     if (this.phase !== GamePhase.HUNTING && this.phase !== GamePhase.HIDING) {

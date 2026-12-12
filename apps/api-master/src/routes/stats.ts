@@ -531,42 +531,42 @@ async function fetchMongoGlobalTelemetry(logContext: string): Promise<GlobalTele
     }
 }
 
-// GET /api/stats/global : Statistiques communautaires (Top 10 Hiders/Seekers, Objet Star, Classe Seeker Star)
-router.get('/global', requireAuth, async (_req: AuthRequest, res: Response): Promise<void> => {
+async function fetchRoleLeaderboard(role: 'HIDER' | 'SEEKER'): Promise<LeaderboardRow[]> {
+    const [rows] = await pool.query<LeaderboardRow[]>(
+        `SELECT
+            u.user_id,
+            u.username,
+            SUM(CASE WHEN m.winning_team = ? THEN 1 ELSE 0 END) AS wins,
+            COUNT(*) AS matches_played,
+            ROUND(
+                (SUM(CASE WHEN m.winning_team = ? THEN 1 ELSE 0 END) * 100.0) / COUNT(*),
+                1
+            ) AS winrate
+         FROM matches_users mu
+         INNER JOIN matches m ON mu.match_id = m.match_id
+         INNER JOIN users u ON mu.user_id = u.user_id
+         WHERE mu.role = ?
+         GROUP BY u.user_id, u.username
+         HAVING COUNT(*) >= 1
+         ORDER BY winrate DESC, wins DESC, SUM(mu.score_earned) DESC
+         LIMIT 10`,
+        [role, role, role]
+    );
+    return rows;
+}
+
+// GET /api/stats/global : Statistiques communautaires (accès public : Top 10 Hiders/Seekers, Objet Star, Classe Seeker Star)
+router.get('/global', async (_req, res: Response): Promise<void> => {
     try {
         const [
-            [topHidersRows],
-            [topSeekersRows],
+            topHidersRows,
+            topSeekersRows,
             [starClassRows],
             [totalSeekerClassRows],
             mongoTelemetry,
         ] = await Promise.all([
-            pool.query<LeaderboardRow[]>(
-                `SELECT
-                    u.user_id,
-                    u.username,
-                    us.hider_wins AS wins,
-                    us.matches_played,
-                    ROUND((us.hider_wins * 100.0) / us.matches_played, 1) AS winrate
-                 FROM users_stats us
-                 INNER JOIN users u ON us.user_id = u.user_id
-                 WHERE us.matches_played >= 1
-                 ORDER BY winrate DESC, us.hider_wins DESC, us.total_score DESC
-                 LIMIT 10`
-            ),
-            pool.query<LeaderboardRow[]>(
-                `SELECT
-                    u.user_id,
-                    u.username,
-                    us.seeker_wins AS wins,
-                    us.matches_played,
-                    ROUND((us.seeker_wins * 100.0) / us.matches_played, 1) AS winrate
-                 FROM users_stats us
-                 INNER JOIN users u ON us.user_id = u.user_id
-                 WHERE us.matches_played >= 1
-                 ORDER BY winrate DESC, us.seeker_wins DESC, us.total_score DESC
-                 LIMIT 10`
-            ),
+            fetchRoleLeaderboard('HIDER'),
+            fetchRoleLeaderboard('SEEKER'),
             pool.query<SeekerClassFreqRow[]>(
                 `SELECT
                     sc.internal_name AS class_internal_name,

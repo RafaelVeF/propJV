@@ -9,11 +9,10 @@ import {
   ShopPurchaseResponse,
   DEFAULT_HUNTER_EMOTES,
   HunterEmoteDefinition,
-  SHOP_COLOR_CATALOG,
   SHOP_HAT_CATALOG,
-  getClassIcon,
   getTauntIcon
 } from '@prop-hunt/shared';
+import type { CharacterColorId } from '@prop-hunt/shared';
 
 const router: Router = Router();
 
@@ -28,14 +27,13 @@ interface TauntRow extends RowDataPacket {
   is_owned: number;
 }
 
-interface ClassRow extends RowDataPacket {
-  seeker_class_id: number;
-  internal_name: string;
+interface ColorSkinRow extends RowDataPacket {
+  color_skin_id: number;
+  color_id: string;
   price: number;
-  is_default: number;
-  health: number;
-  asset_path: string;
-  display_name: string | null;
+  swatch_hex: string;
+  swatch_gradient: string | null;
+  display_name: string;
   description: string | null;
   is_owned: number;
 }
@@ -47,6 +45,11 @@ interface OwnedItemCheckRow extends RowDataPacket {
 interface ItemPriceRow extends RowDataPacket {
   price: number;
   internal_name: string;
+}
+interface PalettePurchaseRow extends RowDataPacket {
+  price: number;
+  color_id: string;
+  display_name: string;
 }
 
 async function recordPurchaseTransaction(
@@ -150,19 +153,30 @@ router.get('/', requireAuth, async (req: AuthRequest, res: Response): Promise<vo
     const unlockedColors = new Set(userState.unlockedColors);
     const unlockedHats = new Set(userState.unlockedHats);
 
-    // 2. Couleurs Méthode 2 (Hunter, Drone & Prop)
-    const colorItems: ShopItem[] = SHOP_COLOR_CATALOG.map((c) => ({
-      id: `color_${c.colorId}`,
-      numericId: c.numericId,
+    // 2. Palettes cosmétiques Hunter/Drone/Prop chargées depuis le catalogue administrable.
+    const [colorRows] = await pool.query<ColorSkinRow[]>(
+      `SELECT cs.color_skin_id, cs.color_id, cs.price, cs.swatch_hex, cs.swatch_gradient,
+        COALESCE(cst.display_name, cs.color_id) AS display_name, cst.description,
+        CASE WHEN ucs.user_color_skin_id IS NOT NULL THEN 1 ELSE 0 END AS is_owned
+       FROM shop_color_skins cs
+       LEFT JOIN shop_color_skins_translations cst ON cst.color_skin_id = cs.color_skin_id
+       LEFT JOIN languages l ON l.language_id = cst.language_id AND l.language_code = 'fr'
+       LEFT JOIN users_color_skins ucs ON ucs.color_skin_id = cs.color_skin_id AND ucs.user_id = ?
+      WHERE cs.is_active = 1 AND cs.unlock_source = 'SHOP' AND (cst.language_id IS NULL OR l.language_id IS NOT NULL)
+       ORDER BY cs.sort_order ASC, cs.color_skin_id ASC`, [userId]
+    );
+    const colorItems: ShopItem[] = colorRows.map((c) => ({
+      id: `color_${c.color_id}`,
+      numericId: Number(c.color_skin_id),
       category: 'COLOR',
-      name: c.name,
-      description: c.description,
-      price: c.price,
+      name: c.display_name,
+      description: c.description || 'Coloris cosmétique pour votre Hunter, votre Drone et votre Prop.',
+      price: Number(c.price),
       icon: 'palette',
-      colorId: c.colorId,
-      swatchHex: c.swatchHex,
-      swatchGradient: c.swatchGradient,
-      isOwned: unlockedColors.has(c.colorId),
+      colorId: c.color_id as ShopItem['colorId'],
+      swatchHex: c.swatch_hex,
+      swatchGradient: c.swatch_gradient || undefined,
+      isOwned: isAdmin || Boolean(c.is_owned) || unlockedColors.has(c.color_id as CharacterColorId),
       isDefault: false,
       role: 'Hunter & Prop'
     }));
@@ -271,7 +285,7 @@ router.post('/buy', requireAuth, async (req: AuthRequest, res: Response): Promis
       return;
     }
 
-    if (category !== 'TAUNT' && category !== 'SEEKER_CLASS' && category !== 'COLOR' && category !== 'HAT') {
+    if (category !== 'TAUNT' && category !== 'COLOR' && category !== 'HAT') {
       res.status(400).json({ success: false, message: 'Catégorie d’achat non prise en charge.' });
       return;
     }
@@ -306,28 +320,63 @@ router.post('/buy', requireAuth, async (req: AuthRequest, res: Response): Promis
       return;
     }
 
-    if (category === 'SEEKER_CLASS') {
-      await executeDbCatalogPurchase(connection, res, {
-        userId,
-        itemId,
-        isAdmin,
-        currentBalance,
-        alreadyOwnedMsg: 'Vous possédez déjà cette classe de chasseur.',
-        notFoundMsg: 'Classe de chasseur introuvable.',
-        ownedCheckSql: `SELECT user_seeker_class_id AS id FROM users_seeker_classes WHERE user_id = ? AND seeker_class_id = ? LIMIT 1`,
-        priceLookupSql: `SELECT price, internal_name FROM seeker_classes WHERE seeker_class_id = ? LIMIT 1`,
-        grantOwnershipSql: `INSERT INTO users_seeker_classes (user_id, seeker_class_id, created_by) VALUES (?, ?, ?)`,
-        txRef: 'SHOP_PURCHASE_SKIN',
-        formatSuccessMsg: (name) => `Classe « ${name} » débloquée avec succès !`
-      });
+    if (category === 'COLOR') {
+      if (isAdmin) {
+        await connection.rollback();
+        res.status(400).json({ success: false, message: 'Les administrateurs possèdent déjà cette palette.' });
+        return;
+      }
+      const [owned] = await connection.query<OwnedItemCheckRow[]>(
+        'SELECT user_color_skin_id AS id FROM users_color_skins WHERE user_id = ? AND color_skin_id = ? LIMIT 1',
+        [userId, itemId]
+      );
+      if (owned.length) {
+        await connection.rollback();
+        res.status(400).json({ success: false, message: 'Vous possédez déjà cette palette.' });
+        return;
+      }
+      const [paletteRows] = await connection.query<PalettePurchaseRow[]>(
+        `SELECT cs.price, cs.color_id, COALESCE(cst.display_name, cs.color_id) AS display_name
+         FROM shop_color_skins cs
+         LEFT JOIN shop_color_skins_translations cst ON cst.color_skin_id = cs.color_skin_id
+         LEFT JOIN languages l ON l.language_id = cst.language_id AND l.language_code = 'fr'
+         WHERE cs.color_skin_id = ? AND cs.is_active = 1 AND cs.unlock_source = 'SHOP'
+           AND (cst.language_id IS NULL OR l.language_id IS NOT NULL) LIMIT 1`, [itemId]
+      );
+      if (!paletteRows[0]) {
+        await connection.rollback();
+        res.status(404).json({ success: false, message: 'Palette introuvable dans le catalogue.' });
+        return;
+      }
+      const price = Number(paletteRows[0].price);
+      if (currentBalance < price) {
+        await connection.rollback();
+        res.status(400).json({ success: false, message: `Solde insuffisant : ${price} pièces requises (${currentBalance} en banque).` });
+        return;
+      }
+      await connection.query(
+        `UPDATE users SET currency_balance = currency_balance - ?,
+          settings = JSON_SET(COALESCE(settings, JSON_OBJECT()), '$.unlockedColors',
+            JSON_ARRAY_APPEND(CASE WHEN JSON_TYPE(JSON_EXTRACT(settings, '$.unlockedColors')) = 'ARRAY'
+              THEN JSON_EXTRACT(settings, '$.unlockedColors') ELSE JSON_ARRAY() END, '$', ?))
+         WHERE user_id = ?`, [price, paletteRows[0].color_id, userId]
+      );
+      await connection.query(
+        `INSERT INTO users_color_skins (user_id, color_skin_id, acquisition_source, created_by)
+         VALUES (?, ?, 'SHOP', ?)`, [userId, itemId, userId]
+      );
+      await recordPurchaseTransaction(connection, userId, price, 'SHOP_PURCHASE_COLOR', itemId);
+      await connection.commit();
+      res.json({
+        success: true,
+        message: `Palette « ${paletteRows[0].display_name} » débloquée pour votre Hunter, Drone et Prop.`,
+        newBalance: currentBalance - price
+      } satisfies ShopPurchaseResponse);
       return;
     }
 
-    if (category === 'COLOR' || category === 'HAT') {
-      const isColor = category === 'COLOR';
-      const catalogItem = isColor
-        ? SHOP_COLOR_CATALOG.find((c) => c.numericId === itemId)
-        : SHOP_HAT_CATALOG.find((h) => h.numericId === itemId);
+    if (category === 'HAT') {
+      const catalogItem = SHOP_HAT_CATALOG.find((h) => h.numericId === itemId);
 
       if (!catalogItem) {
         await connection.rollback();
@@ -335,10 +384,8 @@ router.post('/buy', requireAuth, async (req: AuthRequest, res: Response): Promis
         return;
       }
 
-      const unlockedList = isColor ? userState.unlockedColors : userState.unlockedHats;
-      const itemKey = isColor
-        ? (catalogItem as (typeof SHOP_COLOR_CATALOG)[number]).colorId
-        : (catalogItem as (typeof SHOP_HAT_CATALOG)[number]).hatId;
+      const unlockedList = userState.unlockedHats;
+      const itemKey = catalogItem.hatId;
 
       if ((unlockedList as string[]).includes(itemKey)) {
         await connection.rollback();
@@ -356,8 +403,8 @@ router.post('/buy', requireAuth, async (req: AuthRequest, res: Response): Promis
       }
 
       const nextList = Array.from(new Set([...unlockedList, itemKey]));
-      const jsonPath = isColor ? '$.unlockedColors' : '$.unlockedHats';
-      const txRef = isColor ? 'SHOP_PURCHASE_COLOR' : 'SHOP_PURCHASE_HAT';
+      const jsonPath = '$.unlockedHats';
+      const txRef = 'SHOP_PURCHASE_HAT';
 
       await connection.query(
         `UPDATE users

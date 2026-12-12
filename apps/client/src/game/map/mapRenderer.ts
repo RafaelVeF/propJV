@@ -41,6 +41,16 @@ export class MapRenderer {
 
   private mapId = DEFAULT_MAP_ID;
 
+  /**
+   * Sol et calque de nuit précalculés en une seule image chacun. Dessiner les ~9 000 tuiles
+   * une par une avec un zoom non entier laissait des traits fins entre les tuiles (bords
+   * tombant sur des demi-pixels), visibles ou non selon la position de la caméra.
+   */
+  private groundCache: HTMLCanvasElement | null = null;
+  private groundCacheKey: string | null = null;
+  private nightCache: HTMLCanvasElement | null = null;
+  private nightCacheBuilt = false;
+
   constructor(tilesetUrl = TILESET_URL) {
     this.tilesetImg.src = tilesetUrl;
   }
@@ -60,6 +70,7 @@ export class MapRenderer {
     this.solidGrid = null;
     this.lightSources = null;
     this.lightWallGrid = null;
+    this.clearLayerCaches();
     this.load();
   }
 
@@ -74,6 +85,7 @@ export class MapRenderer {
         if (requestedId !== this.mapId) return; // Une autre carte a été demandée entre-temps
         this.isLoading = false;
         this.mapData = data;
+        this.clearLayerCaches();
         // Décor, props transformables et sous-cartes : même lecture que le serveur
         this.decorLayout = layout;
         this.decorLayout.warnings.forEach(w => console.warn(`[MAP] ${w}`));
@@ -125,28 +137,75 @@ export class MapRenderer {
     ctx.drawImage(this.tilesetImg, sx, sy, tileW, tileH, dx, dy, tileW, tileH);
   }
 
-  /** Sol et murs (tout sauf le calque "above"), plus les murs de fermeture de la sous-carte jouée */
-  public drawGround(ctx: CanvasRenderingContext2D, subMap: SubMap | null = null): void {
-    if (!this.isReady()) return;
+  private clearLayerCaches(): void {
+    this.groundCache = null;
+    this.groundCacheKey = null;
+    this.nightCache = null;
+    this.nightCacheBuilt = false;
+  }
+
+  /** Image vide à la taille de la carte (null si le navigateur refuse le canvas) */
+  private createLayerCanvas(): { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D } | null {
+    const { width, height } = this.getMapDimensions();
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+    ctx.imageSmoothingEnabled = false;
+    return { canvas, ctx };
+  }
+
+  /** Dessine tuile par tuile les calques retenus par `keep` (à l'échelle 1, donc sans jointure) */
+  private drawTileLayers(ctx: CanvasRenderingContext2D, keep: (layerName: string) => boolean): void {
     this.mapData.layers.forEach((layer: any) => {
-      if (layer.type !== 'tilelayer' || layer.name === ABOVE_LAYER_NAME || layer.name === NIGHT_LAYER_NAME) return;
+      if (layer.type !== 'tilelayer' || !keep(layer.name)) return;
       for (let i = 0; i < layer.data.length; i++) {
         if (layer.data[i] !== 0) this.drawTile(ctx, layer.data[i], i, layer.width);
       }
     });
+  }
+
+  /** Sol et murs (tout sauf le calque "above"), plus les murs de fermeture de la sous-carte jouée */
+  public drawGround(ctx: CanvasRenderingContext2D, subMap: SubMap | null = null): void {
+    if (!this.isReady()) return;
+    const keepGround = (name: string) => name !== ABOVE_LAYER_NAME && name !== NIGHT_LAYER_NAME;
+    // Les murs de fermeture changent avec la sous-carte : l'image est refaite à ce moment-là
+    const key = subMap ? `${subMap.name}:${subMap.closureTiles.length}` : '';
+    if (!this.groundCache || this.groundCacheKey !== key) {
+      const layer = this.createLayerCanvas();
+      if (layer) {
+        this.drawTileLayers(layer.ctx, keepGround);
+        subMap?.closureTiles.forEach(t => this.drawTile(layer.ctx, t.gid, t.index, this.mapData.width));
+        this.groundCache = layer.canvas;
+        this.groundCacheKey = key;
+      }
+    }
+    if (this.groundCache) {
+      ctx.drawImage(this.groundCache, 0, 0);
+      return;
+    }
+    // Secours : dessin tuile par tuile
+    this.drawTileLayers(ctx, keepGround);
     subMap?.closureTiles.forEach(t => this.drawTile(ctx, t.gid, t.index, this.mapData.width));
   }
 
   public drawNightLayer(ctx: CanvasRenderingContext2D, nightFactor: number): void {
     if (!this.isReady() || nightFactor <= 0.01) return;
+    const keepNight = (name: string) => name === NIGHT_LAYER_NAME;
+    if (!this.nightCacheBuilt) {
+      this.nightCacheBuilt = true;
+      const hasNightLayer = this.mapData.layers.some((l: any) => l.type === 'tilelayer' && l.name === NIGHT_LAYER_NAME);
+      const layer = hasNightLayer ? this.createLayerCanvas() : null;
+      if (layer) {
+        this.drawTileLayers(layer.ctx, keepNight);
+        this.nightCache = layer.canvas;
+      }
+    }
     ctx.save();
     ctx.globalAlpha = Math.max(0, Math.min(1, nightFactor));
-    this.mapData.layers.forEach((layer: any) => {
-      if (layer.type !== 'tilelayer' || layer.name !== NIGHT_LAYER_NAME) return;
-      for (let i = 0; i < layer.data.length; i++) {
-        if (layer.data[i] !== 0) this.drawTile(ctx, layer.data[i], i, layer.width);
-      }
-    });
+    if (this.nightCache) ctx.drawImage(this.nightCache, 0, 0);
+    else this.drawTileLayers(ctx, keepNight);
     ctx.restore();
   }
 

@@ -251,8 +251,9 @@
             "name": "Kévin (Paumé)",
             "kind": "npc",
             "position": {
-                "x": 2370,
-                "y": 1362
+                "x": 2500,
+                "y": 1770
+
             },
             "facing": "WEST",
             "defaultDialogue": "dlg_reserve"
@@ -872,8 +873,8 @@
             "name": "Canard doré",
             "kind": "object",
             "position": {
-                "x": 3204,
-                "y": 486
+                "x": 3469,
+                "y": 467
             },
             "interactionRadius": 80,
             "sprite": "/assets/interactibles/canard_dore.png",
@@ -1089,13 +1090,13 @@
         },
         {
             "id": "pnj_reset",
-            "name": "Mme Lambert (Scolarité)",
+            "name": "Mme Fares (Cheffe du département)",
             "kind": "npc",
             "position": {
-                "x": 2000,
-                "y": 2470
+                "x": 1980,
+                "y": 2560
             },
-            "facing": "SOUTH",
+            "facing": "EAST",
             "ambientBubbles": {
                 "lines": [
                     "Un dossier à remettre à zéro ?",
