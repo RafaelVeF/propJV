@@ -1345,13 +1345,12 @@ export function parseUserSettingsJson(raw: unknown): Record<string, unknown> {
 }
 
 export function resolveUnlockedColors(
-  settings: Record<string, unknown>,
-  _isAdmin = false
+  settings: Record<string, unknown>
 ): CharacterColorId[] {
   const owned = new Set<CharacterColorId>(['base']);
   if (Array.isArray(settings.unlockedColors)) {
     settings.unlockedColors.forEach((entry) => {
-      if (isValidCharacterColorId(entry)) owned.add(entry);
+      if (isValidCharacterColorId(entry) && !isAchievementColorId(entry)) owned.add(entry);
     });
   }
   if (Array.isArray(settings.unlockedAchievementColors)) {

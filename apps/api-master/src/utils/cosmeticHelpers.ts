@@ -55,7 +55,7 @@ export async function loadUserCosmeticState(
      JOIN shop_color_skins cs ON cs.color_skin_id = ucs.color_skin_id
      WHERE ucs.user_id = ?`, [userId]
   );
-  const unlockedColors = new Set(resolveUnlockedColors(parsedSettings, isAdmin));
+  const unlockedColors = new Set(resolveUnlockedColors(parsedSettings));
   colorRows.forEach(row => {
     if (isValidCharacterColorId(row.color_id)) unlockedColors.add(row.color_id);
   });

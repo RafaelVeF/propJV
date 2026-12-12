@@ -6,7 +6,6 @@ import {
   DEFAULT_HUNTER_EMOTES,
   CHARACTER_COLOR_OPTIONS,
   CHARACTER_HAT_OPTIONS,
-  SHOP_COLOR_CATALOG,
   SHOP_HAT_CATALOG,
   normalizeCharacterColorId,
   normalizeCharacterHatId,
@@ -99,11 +98,7 @@ describe('Shop & Locker - Tests de la Logique Métier', () => {
     assert.strictEqual(normalizeCharacterHatId('invalid-hat'), 'none');
   });
 
-  it('8. Catalogue Boutique (couleurs et chapeaux) et couleurs succès réservées', () => {
-    assert.deepStrictEqual(
-      SHOP_COLOR_CATALOG.map((c) => c.colorId),
-      ['red', 'black', 'violet', 'cowboy', 'emerald', 'sunset']
-    );
+  it('8. Catalogue Boutique des chapeaux et déblocages de palettes dynamiques', () => {
     assert.deepStrictEqual(
       SHOP_HAT_CATALOG.map((h) => h.hatId),
       ['cowboy', 'crown', 'cap', 'wizard']
@@ -112,29 +107,15 @@ describe('Shop & Locker - Tests de la Logique Métier', () => {
     assert.deepStrictEqual(resolveUnlockedColors({}, false), ['base']);
     // Les récompenses de succès ne sont pas débloquées via unlockedColors
     assert.deepStrictEqual(
-      resolveUnlockedColors({ unlockedColors: ['red', 'cowboy', 'gold', 'diamond'] }, false),
-      ['base', 'red', 'cowboy']
+      resolveUnlockedColors({ unlockedColors: ['red', 'cowboy', 'gold', 'diamond', 'custom_teal'] }, false),
+      ['base', 'red', 'cowboy', 'custom_teal']
     );
     assert.deepStrictEqual(
       resolveUnlockedColors({ unlockedAchievementColors: ['iron', 'diamond'] }, false),
       ['base', 'iron', 'diamond']
     );
-    assert.deepStrictEqual(resolveUnlockedColors({}, true), [
-      'base',
-      'red',
-      'black',
-      'violet',
-      'cowboy',
-      'emerald',
-      'sunset',
-      'iron',
-      'bronze',
-      'silver',
-      'gold',
-      'platinum',
-      'crystal',
-      'diamond'
-    ]);
+    // L’accès admin à toutes les palettes actives est ajouté par loadUserCosmeticState depuis la DB.
+    assert.deepStrictEqual(resolveUnlockedColors({}), ['base']);
 
     assert.deepStrictEqual(resolveUnlockedHats({}, false), ['none']);
     assert.deepStrictEqual(resolveUnlockedHats({ unlockedHats: ['cowboy', 'crown'] }, false), [
