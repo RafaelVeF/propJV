@@ -1,0 +1,8 @@
+{
+  "checkedAt": "2026-12-12T10:00:00.000Z",
+  "api": { "health": "online", "uptimeSec": 93780 },
+  "dependencies": [
+    { "name": "TiDB", "health": "online", "latencyMs": 12.4, "message": "Base relationnelle joignable." },
+    { "name": "MongoDB", "health": "degraded", "latencyMs": 850, "message": "Temps de réponse élevé." }
+  ]
+}
