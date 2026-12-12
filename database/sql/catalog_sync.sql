@@ -2,7 +2,7 @@
 -- FICHIER GÉNÉRÉ AUTOMATIQUEMENT PAR `pnpm sync:catalog` (scripts/sync-catalog.ts)
 -- NE PAS MODIFIER MANUELLEMENT : relancer `pnpm sync:catalog` après toute édition Tiled.
 -- Idempotent (ON DUPLICATE KEY UPDATE / INSERT IGNORE) — aucun DELETE ni TRUNCATE.
--- Compatible MySQL 8+ et TiDB Cloud. Prérequis : exécuter schema.sql puis seed.sql avant.
+-- Compatible MySQL 8+ et TiDB Cloud. Prérequis : exécuter schema.sql, seed.sql et les migrations 003 à 005 avant.
 -- ============================================================================
 
 SET NAMES utf8mb4 COLLATE utf8mb4_unicode_ci;
