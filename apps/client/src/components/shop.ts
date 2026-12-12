@@ -16,7 +16,6 @@ import { getEquipmentHatCanvas } from '../game/render/hatOverlay';
 import { getRecoloredSpriteSource } from '../game/render/paletteSwap';
 import { setPaletteCatalog } from '../game/render/paletteSwap';
 import { fetchPaletteCatalog } from '../services/paletteService';
-import { escapeHtml } from '../utils/html';
 import {
   iconPalette,
   iconHat,
