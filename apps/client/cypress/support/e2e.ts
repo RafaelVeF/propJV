@@ -8,6 +8,9 @@ beforeEach(() => {
     body: { success: false, message: 'API non mockée dans ce test.' },
   }).as('unmockedApi');
 
+  // Catalogue public des palettes (chargé par le jeu, la boutique et le casier, même en invité).
+  cy.intercept('GET', `${Cypress.expose('apiUrl')}/api/palettes`, { fixture: 'palettes.json' }).as('palettes');
+
   // Polices Google : inutiles pour les tests et source de lenteur en CI.
   cy.intercept('https://fonts.googleapis.com/**', { statusCode: 200, body: '' });
   cy.intercept('https://fonts.gstatic.com/**', { statusCode: 200, body: '' });

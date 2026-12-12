@@ -59,25 +59,39 @@ Cypress.Commands.add('mockApi', (method, path, response, alias) => {
   return alias ? chain.as(alias) : chain;
 });
 
+/**
+ * bootstrap.ts charge le jeu via un import() dynamique et initMainMenu() remet la classe
+ * `active` sur le menu après 100 ms : on attend la fin de cette initialisation avant d'interagir,
+ * sinon un clic trop rapide laisse le menu à la fois `active` et `hidden`.
+ */
+function waitForMainMenuReady(): void {
+  cy.get('#view-main', { timeout: 15000 }).should('have.class', 'active');
+  cy.wait(250);
+}
+
 Cypress.Commands.add('visitAsGuest', () => {
-  return cy.visit('/', {
+  cy.visit('/', {
     onBeforeLoad(win) {
       win.localStorage.clear();
     },
   });
+  waitForMainMenuReady();
+  return cy.window();
 });
 
 Cypress.Commands.add('visitAsUser', (overrides = {}) => {
   return cy.fixture<MockUser>('user.json').then((fixtureUser) => {
     const user = { ...fixtureUser, ...overrides };
     cy.mockApi('GET', '/auth/me', { success: true, message: 'OK', user }, 'authMe');
-    return cy.visit('/', {
+    cy.visit('/', {
       onBeforeLoad(win) {
         win.localStorage.clear();
         win.localStorage.setItem(TOKEN_STORAGE_KEY, fakeJwt(user.userId));
         win.localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(user));
       },
     });
+    waitForMainMenuReady();
+    return cy.window();
   });
 });
 
