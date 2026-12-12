@@ -1,7 +1,8 @@
 /// <reference types="cypress" />
 import type { StaticResponse } from 'cypress/types/net-stubbing';
 
-type HttpMethod = 'GET' | 'POST' | 'PUT' | 'DELETE';
+type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
+type AdminSection = 'Supervision' | 'Traçabilité' | 'Données' | 'Skins' | 'Diagnostic';
 
 export interface MockUser {
   userId: number;
@@ -44,6 +45,13 @@ declare global {
       openFromMainMenu(nav: string): Chainable<JQuery<HTMLElement>>;
       /** Vérifie qu'une vue (id DOM) est affichée et active. */
       shouldBeOnView(viewId: string): Chainable<JQuery<HTMLElement>>;
+      /**
+       * Ouvre le dashboard /admin avec une session administrateur mockée.
+       * La section Supervision (ouverte par défaut) reçoit `instances` (fixture par défaut).
+       */
+      visitAdmin(options?: { username?: string; instances?: Partial<StaticResponse> }): Chainable<AUTWindow>;
+      /** Clique sur une section de la barre latérale du dashboard (ex. « Données »). */
+      openAdminSection(name: AdminSection): Chainable<JQuery<HTMLElement>>;
     }
   }
 }
@@ -102,6 +110,26 @@ Cypress.Commands.add('openFromMainMenu', (nav) => {
 
 Cypress.Commands.add('shouldBeOnView', (viewId) => {
   return cy.get(`#${viewId}`).should('have.class', 'active').and('not.have.class', 'hidden');
+});
+
+Cypress.Commands.add('visitAdmin', (options = {}) => {
+  const { username = 'AdminDuck', instances = { fixture: 'admin/instances.json' } } = options;
+  cy.mockApi('GET', '/admin/session', { success: true, user: { username } }, 'adminSession');
+  cy.mockApi('GET', '/admin/instances', instances, 'adminInstances');
+  cy.visit('/admin', {
+    onBeforeLoad(win) {
+      win.localStorage.clear();
+      win.localStorage.setItem(TOKEN_STORAGE_KEY, fakeJwt(1));
+    },
+  });
+  cy.wait('@adminSession');
+  cy.get('.admin-shell').should('be.visible');
+  return cy.window();
+});
+
+Cypress.Commands.add('openAdminSection', (name) => {
+  cy.get('.admin-sidebar nav').contains('button', name).click();
+  return cy.get('.admin-content h2').should('have.text', name);
 });
 
 export {};

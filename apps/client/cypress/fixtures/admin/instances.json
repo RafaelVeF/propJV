@@ -1,0 +1,44 @@
+{
+  "generatedAt": "2026-12-12T10:00:00.000Z",
+  "truncated": false,
+  "instances": [
+    {
+      "id": "srv-paris-1",
+      "name": "Paris #1",
+      "status": "RUNNING",
+      "health": "online",
+      "connections": 12,
+      "lastSeen": "2026-12-12T09:59:55.000Z",
+      "metrics": {
+        "uptimeSec": 3600,
+        "memoryBytes": 104857600,
+        "cpuPercent": 23.5,
+        "tickMeanMs": 4.2,
+        "tickMaxMs": 11.8,
+        "rxBytesPerSec": 20480,
+        "txBytesPerSec": 51200,
+        "rttMeanMs": 42,
+        "rttSamples": 10,
+        "rooms": [
+          { "id": "room-a", "name": "Salon des canards", "map": "iut_map", "phase": "HUNTING", "players": 6, "capacity": 10 },
+          { "id": "room-b", "name": "", "map": "iut_map", "phase": "LOBBY", "players": 2, "capacity": 8 }
+        ]
+      },
+      "history": [
+        { "at": "2026-12-12T09:59:39.000Z", "metrics": { "uptimeSec": 3584, "memoryBytes": 104857600, "cpuPercent": 20, "tickMeanMs": 4, "tickMaxMs": 10, "rxBytesPerSec": 20000, "txBytesPerSec": 50000, "rttMeanMs": 38, "rttSamples": 9, "rooms": [] } },
+        { "at": "2026-12-12T09:59:47.000Z", "metrics": { "uptimeSec": 3592, "memoryBytes": 104857600, "cpuPercent": 22, "tickMeanMs": 4, "tickMaxMs": 11, "rxBytesPerSec": 20200, "txBytesPerSec": 50500, "rttMeanMs": 45, "rttSamples": 10, "rooms": [] } },
+        { "at": "2026-12-12T09:59:55.000Z", "metrics": { "uptimeSec": 3600, "memoryBytes": 104857600, "cpuPercent": 23.5, "tickMeanMs": 4.2, "tickMaxMs": 11.8, "rxBytesPerSec": 20480, "txBytesPerSec": 51200, "rttMeanMs": 42, "rttSamples": 10, "rooms": [] } }
+      ]
+    },
+    {
+      "id": "srv-lyon-1",
+      "name": "Lyon #1",
+      "status": "STOPPED",
+      "health": "offline",
+      "connections": 0,
+      "lastSeen": "2026-12-12T08:00:00.000Z",
+      "metrics": null,
+      "history": []
+    }
+  ]
+}
