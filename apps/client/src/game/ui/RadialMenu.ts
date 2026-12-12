@@ -137,6 +137,7 @@ export class RadialMenu<T> {
     if (!this.isOpen) return false;
 
     const key = (e.key ?? '').toLowerCase();
+    if (key === 'a' || key === 'c') return true;
 
     if (this.config.hasPagination) {
       if (key === 'q' || key === 'arrowleft') {

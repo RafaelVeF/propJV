@@ -21,7 +21,9 @@ import {
 import { getSession } from '../services/authService';
 import { fetchLockerOverview, loadGuestCharacterColors, loadGuestTauntSlots } from '../services/lockerService';
 import { createGameState, VISION_RADIUS, type GameState } from '../game/state';
-import { loadDroneImages, loadEmoteImages, loadHunterSprites, loadMineGroundImage, loadPropImages, loadWeaponImages, preloadPropImages } from '../game/assets';
+import { loadHunterSprites, loadDroneImages, loadEmoteImages, loadMineGroundImage, loadPropImages, loadWeaponImages, preloadPropImages } from '../game/assets';
+import { fetchPaletteCatalog } from '../services/paletteService';
+import { setPaletteCatalog } from '../game/render/paletteSwap';
 import { syncDecor } from '../game/map/decorSync';
 import { musicManager } from '../audio/MusicManager';
 import { MapRenderer } from '../game/map/mapRenderer';
@@ -99,7 +101,12 @@ export function initGame(): void {
   const weaponImages = loadWeaponImages();
   const mineGroundImage = loadMineGroundImage();
   const droneImages = loadDroneImages();
-  const hunterSprites = loadHunterSprites('Hunter');
+  const hunterSprites = loadHunterSprites();
+  const refreshPalettes = () => { void fetchPaletteCatalog().then(setPaletteCatalog).catch(() => undefined); };
+  refreshPalettes();
+  window.setInterval(() => {
+    if (document.visibilityState === 'visible') refreshPalettes();
+  }, 60_000);
   const emoteImages = loadEmoteImages();
   const hunterAnimator = new HunterAnimator();
   const map = new MapRenderer();
@@ -128,7 +135,6 @@ export function initGame(): void {
   const emoteWheel = new EmoteWheel({
     emotesList: DEFAULT_HUNTER_EMOTES,
     emoteImages,
-    getSkinId: () => state.player.skinId,
     getHunterColor: () => state.player.hunterColor,
     onSelectEmote: (emote) => {
       if (!networkManager.localPlayerId) return;
@@ -167,9 +173,6 @@ export function initGame(): void {
     void fetchLockerOverview()
       .then((overview) => {
         if (!overview?.success) return;
-        if (overview.activeClassId) {
-          state.player.skinId = overview.activeClassId;
-        }
         state.player.hunterColor = normalizeCharacterColorId(overview.hunterColor);
         state.player.propColor = normalizeCharacterColorId(overview.propColor);
         state.player.droneColor = normalizeCharacterColorId(overview.droneColor);
@@ -404,8 +407,30 @@ export function initGame(): void {
     const halfW = canvas.width / 2 / state.view.zoom + 128;
     const halfH = canvas.height / 2 / state.view.zoom + 192;
     const viewport = { x: state.view.camX - halfW, y: state.view.camY - halfH, width: halfW * 2, height: halfH * 2 };
+
+    // Mode pr?cision Prop: surlignage d?cor au survol
+    if (state.localPlayerRole === PlayerRole.PROP && state.isPrecisionMode && state.player.health > 0) {
+      const worldMouseX = state.view.camX - halfW + state.mouse.x / state.view.zoom;
+      const worldMouseY = state.view.camY - halfH + state.mouse.y / state.view.zoom;
+      state.hoveredDecor = findHoveredTransformableDecor(state, worldMouseX, worldMouseY, state.decor, new Set(state.availableProps.map(p => p.id)));
+      canvas.style.cursor = state.hoveredDecor?.inRange ? 'pointer' : 'crosshair';
+    } else if (state.hoveredDecor) {
+      state.hoveredDecor = null;
+      if (!emoteWheel.getIsOpen() && !transformationWheel.getIsOpen() && !tauntWheel.getIsOpen()) canvas.style.cursor = 'default';
+    }
+
+    if (state.hoveredDecor) {
+      const { decor, inRange } = state.hoveredDecor;
+      const b = decor.bounds;
+      ctx.save();
+      ctx.strokeStyle = inRange ? 'rgba(56, 189, 248, 0.95)' : 'rgba(239, 68, 68, 0.9)';
+      ctx.lineWidth = 2 / state.view.zoom;
+      ctx.strokeRect(b.x, b.y, b.width, b.height);
+      ctx.restore();
+    }
+
     const characters = collectCharacters(state, hunterAnimator, viewport);
-    // Objets proches du point de vue estompés (décor et props joués, même règle) pour voir derrière
+    // Objets proches du point de vue estomp?s (d?cor et props jou?s, m?me r?gle) pour voir derri?re
     applyProximityFade(characters, state.camera.x, state.camera.y - 16);
 
     drawProjectedShadows(
@@ -454,6 +479,13 @@ export function initGame(): void {
     if (state.localPlayerRole === PlayerRole.HUNTER && state.currentPhase === GamePhase.HUNTING && state.player.health > 0) {
       effects.drawMinePickupHint(ctx, networkManager.localPlayerId, state.player.x, state.player.y);
     }
+    if (
+      state.localPlayerRole === PlayerRole.PROP &&
+      state.player.health > 0 &&
+      (state.currentPhase === GamePhase.HIDING || state.currentPhase === GamePhase.HUNTING)
+    ) {
+      effects.drawClonePickupHint(ctx, state.clones.values(), networkManager.localPlayerId, state.player.x, state.player.y);
+    }
     vfx.updateAndDrawWorld(ctx, dtVfx);
 
     // 4. Calque "above" (haut des murs / piliers), transparent autour du point de vue
@@ -489,7 +521,7 @@ export function initGame(): void {
     } else if (tauntWheel.getIsOpen()) {
       tauntWheel.render(ctx, canvas.width, canvas.height);
     }
-    hud.update();
+    hud.update(state);
     drawPrecisionModeBadge(ctx, canvas, state);
     minimap.render();
   };

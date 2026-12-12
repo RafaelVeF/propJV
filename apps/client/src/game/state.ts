@@ -8,6 +8,8 @@ import {
   type MapLayoutPayload,
   type PropDefinition,
   type SubMap,
+  PROP_CLONE_MAX_DEPLOYED,
+  type PropCloneData,
 } from '@prop-hunt/shared';
 
 /** Rayon de vision visible autour du joueur (détermine le zoom de la caméra) */
@@ -25,8 +27,8 @@ export interface LocalPlayerState {
   currentProp: PropDefinition;
   variantIndex: number;
   speed: number;
+  isPrecisionMode?: boolean;
   isLocked: boolean;
-  skinId?: number;
   hunterColor?: CharacterColorId;
   propColor?: CharacterColorId;
   droneColor?: CharacterColorId;
@@ -46,14 +48,12 @@ export interface RemotePlayerState {
   currentProp?: PropDefinition;
   variantIndex?: number;
   role?: PlayerRole;
-  skinId?: number;
   hunterColor?: CharacterColorId;
   propColor?: CharacterColorId;
   droneColor?: CharacterColorId;
   hunterHat?: CharacterHatId;
   propHat?: CharacterHatId;
 }
-
 export interface SpectatorState {
   active: boolean;
   targetId: string | null;
@@ -94,8 +94,11 @@ export interface GameState {
   keys: Record<string, boolean>;
   /** Intensité de la secousse d'écran (explosions proches) */
   screenShake: number;
-  isPrecisionMode: boolean; // A
+  isPrecisionMode: boolean;
   hoveredDecor: { decor: DecorObject; inRange: boolean } | null;
+  clones: Map<string, PropCloneData>;
+  propCloneState: { deployedCount: number; maxDeployed: number; cooldownEndsAt: number };
+  availableProps: PropDefinition[];
 }
 
 export function createGameState(): GameState {
@@ -133,7 +136,10 @@ export function createGameState(): GameState {
     keys: {},
     screenShake: 0,
     isPrecisionMode: false,
-    hoveredDecor: null
+    hoveredDecor: null,
+    clones: new Map(),
+    propCloneState: { deployedCount: 0, maxDeployed: PROP_CLONE_MAX_DEPLOYED, cooldownEndsAt: 0 },
+    availableProps: [...DEFAULT_PROPS]
   };
 }
 

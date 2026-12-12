@@ -1,4 +1,4 @@
-import { MessageType, PlayerRole, PRECISION_CLICK_TRANSFORM_RANGE, type DecorObject } from '@prop-hunt/shared';
+import { MessageType, PlayerRole, PRECISION_CLICK_TRANSFORM_RANGE, findPickupableClone, isHumanPropName, type DecorObject } from '@prop-hunt/shared';
 import { musicManager } from '../../audio/MusicManager';
 import { networkManager } from '../../network/networkManager';
 import type { EmoteWheel } from '../ui/EmoteWheel';
@@ -68,7 +68,7 @@ export function registerGameInput(deps: GameInputDeps): void {
 
     // E et F ouvrent ou ferment les roues une seule fois par appui
     const repeatKey = (e.key ?? '').toLowerCase();
-    if ((repeatKey === 'e' || repeatKey === 'f' || repeatKey === 'shift') && e.repeat) {
+    if (['a', 'c', 'e', 'f', 'shift'].includes(repeatKey) && e.repeat) {
       e.preventDefault();
       return;
     }
@@ -139,7 +139,24 @@ export function registerGameInput(deps: GameInputDeps): void {
       }
     }
 
-    // 4. Prop : roue de transformation (E), roue des taunts (F) et rotation (R)
+    // 4. Prop : clone (A), récupération clone (C), précision (Shift), verrouillage (Espace), roue transformation (E), taunts (F), rotation (R)
+    if ((key === 'a' || key === 'c') && !e.ctrlKey && !e.metaKey && state.localPlayerRole === PlayerRole.PROP && player.health > 0) {
+      const myId = networkManager.localPlayerId;
+      const reachableClone = myId ? findPickupableClone(state.clones.values(), myId, player) : null;
+      // C : près d'un de ses clones, on le reprend et la charge est rendue.
+      if (key === 'c') {
+        e.preventDefault();
+        if (reachableClone) {
+          networkManager.send(MessageType.PROP_CLONE_PICKUP, {});
+        }
+        return;
+      }
+      // A seul : pose d'un nouveau clone (si les conditions serveur sont remplies). Ctrl/Meta+A est réservé au navigateur.
+      if (!e.ctrlKey && !e.metaKey && !isHumanPropName(player.currentProp.internalName)) {
+        networkManager.send(MessageType.PROP_CLONE, {});
+      }
+      return;
+    }
     if (key === 'shift' && state.localPlayerRole === PlayerRole.PROP && player.health > 0) {
       state.isPrecisionMode = !state.isPrecisionMode;
       if (!state.isPrecisionMode) {

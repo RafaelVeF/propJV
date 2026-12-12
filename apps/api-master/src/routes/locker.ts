@@ -9,14 +9,13 @@ import {
   ShopItem,
   LockerActionResponse,
   DEFAULT_HUNTER_EMOTES,
-  getClassIcon,
   getTauntIcon,
   isValidCharacterColorId,
   normalizeCharacterColorId,
   isValidCharacterHatId,
   normalizeCharacterHatId,
   type CharacterColorId,
-  type CharacterHatId
+  type CharacterHatId,
 } from '@prop-hunt/shared';
 
 const router: Router = Router();
@@ -31,22 +30,8 @@ interface OwnedTauntRow extends RowDataPacket {
   wheel_slot: number | null;
 }
 
-interface OwnedClassRow extends RowDataPacket {
-  seeker_class_id: number;
-  internal_name: string;
-  price: number;
-  health: number;
-  asset_path: string;
-  display_name: string | null;
-  description: string | null;
-}
-
 interface UserTauntCheckRow extends RowDataPacket {
   taunt_id: number;
-}
-
-interface UserClassCheckRow extends RowDataPacket {
-  seeker_class_id: number;
 }
 
 /**
@@ -65,7 +50,6 @@ router.get('/', requireAuth, async (req: AuthRequest, res: Response): Promise<vo
       return;
     }
     const { balance, isAdmin, parsedSettings, unlockedColors, unlockedHats } = userState;
-    const savedClassId = Number(parsedSettings.activeSeekerClassId);
 
     // 2. Taunts possédés par le joueur et leurs slots d'équipement (wheel_slot 1..6)
     // Les administrateurs et les taunts par défaut sont débloqués automatiquement
@@ -128,39 +112,6 @@ router.get('/', requireAuth, async (req: AuthRequest, res: Response): Promise<vo
       cooldown: Number(t.cooldown)
     }));
 
-    // 3. Classes Seeker possédées
-    const [classRows] = await pool.query<OwnedClassRow[]>(
-      `SELECT 
-        sc.seeker_class_id, 
-        sc.internal_name, 
-        sc.price, 
-        sc.health, 
-        sc.asset_path,
-        COALESCE(sct.display_name, sc.internal_name) AS display_name,
-        sct.description
-       FROM seeker_classes sc
-       LEFT JOIN seeker_classes_translations sct 
-         ON sc.seeker_class_id = sct.seeker_class_id AND sct.language_id = 2
-       LEFT JOIN users_seeker_classes usc 
-         ON sc.seeker_class_id = usc.seeker_class_id AND usc.user_id = ?
-       WHERE usc.user_seeker_class_id IS NOT NULL OR sc.is_default = 1 OR ? = 1
-       ORDER BY sc.seeker_class_id ASC`,
-      [userId, isAdmin ? 1 : 0]
-    );
-
-    const ownedClasses: ShopItem[] = classRows.map((c) => ({
-      id: `class_${c.seeker_class_id}`,
-      numericId: c.seeker_class_id,
-      category: 'SEEKER_CLASS',
-      name: c.display_name || c.internal_name,
-      description: 'Apparence cosmétique de Chasseur — purement esthétique, aucun bonus en jeu.',
-      price: Number(c.price),
-      icon: getClassIcon(c.internal_name),
-      assetPath: c.asset_path,
-      isOwned: true,
-      role: 'Cosmétique (aucun bonus)'
-    }));
-
     // 4. Emotes
     const ownedEmotes: ShopItem[] = DEFAULT_HUNTER_EMOTES.map((e, idx) => ({
       id: `emote_${e.id}`,
@@ -174,11 +125,6 @@ router.get('/', requireAuth, async (req: AuthRequest, res: Response): Promise<vo
       isOwned: true,
       previewFrame: e.previewFrame
     }));
-
-    const resolvedActiveClassId =
-      Number.isInteger(savedClassId) && ownedClasses.some((c) => c.numericId === savedClassId)
-        ? savedClassId
-        : (ownedClasses[0]?.numericId ?? 1);
 
     const validEmoteIds = new Set(DEFAULT_HUNTER_EMOTES.map((e) => e.id));
     const defaultEmoteSlots: (string | null)[] = Array.from({ length: 6 }, (_, i) =>
@@ -214,8 +160,6 @@ router.get('/', requireAuth, async (req: AuthRequest, res: Response): Promise<vo
       equippedTauntSlots: equippedSlots,
       equippedEmoteSlots,
       ownedTaunts: ownedTauntItems,
-      ownedClasses,
-      activeClassId: resolvedActiveClassId,
       hunterColor,
       propColor,
       droneColor,
@@ -402,54 +346,6 @@ router.put('/emotes/slots', requireAuth, async (req: AuthRequest, res: Response)
   } catch (err) {
     console.error('[Locker API] Erreur mise à jour slots émotes :', err);
     res.status(500).json({ success: false, message: 'Erreur lors de la sauvegarde des émotes.' });
-  }
-});
-
-/**
- * PUT /api/locker/classes/active
- * Sélectionne la classe active du chasseur
- */
-router.put('/classes/active', requireAuth, async (req: AuthRequest, res: Response): Promise<void> => {
-  try {
-    const userId = getAuthenticatedUserId(req, res);
-    if (!userId) return;
-
-    const { classId } = req.body || {};
-    const numericClassId = Number(classId);
-    if (!numericClassId || Number.isNaN(numericClassId) || numericClassId <= 0) {
-      res.status(400).json({ success: false, message: 'ID de classe invalide.' });
-      return;
-    }
-
-    // Vérifier que le joueur possède la classe (ou est administrateur)
-    const [classRows] = await pool.query<UserClassCheckRow[]>(
-      `SELECT sc.seeker_class_id 
-       FROM seeker_classes sc
-       LEFT JOIN users_seeker_classes usc ON sc.seeker_class_id = usc.seeker_class_id AND usc.user_id = ?
-       LEFT JOIN users u ON u.user_id = ?
-       WHERE sc.seeker_class_id = ? AND (usc.user_seeker_class_id IS NOT NULL OR sc.is_default = 1 OR u.admin_flag = 1) LIMIT 1`,
-      [userId, userId, numericClassId]
-    );
-
-    if (!classRows[0]) {
-      res.status(403).json({ success: false, message: 'Vous ne possédez pas cette classe de chasseur.' });
-      return;
-    }
-
-    // Persister la tenue active dans users.settings
-    await pool.query(
-      `UPDATE users SET settings = JSON_SET(COALESCE(settings, '{}'), '$.activeSeekerClassId', ?) WHERE user_id = ?`,
-      [numericClassId, userId]
-    );
-
-    res.json({
-      success: true,
-      message: 'Classe de chasseur équipée !',
-      activeClassId: numericClassId
-    });
-  } catch (err) {
-    console.error('[Locker API] Erreur lors du choix de classe :', err);
-    res.status(500).json({ success: false, message: 'Erreur lors du choix de classe.' });
   }
 });
 

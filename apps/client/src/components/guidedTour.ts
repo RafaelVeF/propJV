@@ -76,7 +76,6 @@ import { fetchLockerOverview, loadGuestCharacterColors } from '../services/locke
  * et du Canard), comme en partie. Lue au lancement de la visite.
  */
 interface VisitorAppearance {
-  skinId?: number;
   hunterColor: CharacterColorId;
   hunterHat: CharacterHatId;
   propColor: CharacterColorId;
@@ -92,7 +91,6 @@ function syncVisitorAppearance(): void {
     .then((overview) => {
       if (!overview?.success) return;
       visitorAppearance = {
-        skinId: overview.activeClassId ?? undefined,
         hunterColor: normalizeCharacterColorId(overview.hunterColor),
         hunterHat: normalizeCharacterHatId(overview.hunterHat),
         propColor: normalizeCharacterColorId(overview.propColor),
@@ -1365,7 +1363,6 @@ function renderTourWorld(
     glowColor: '#0284c7',
     label: 'Visiteur',
     hunterAnim: hunterAnimator.get(LOCAL_VISITOR_ID),
-    skinId: visitorAppearance.skinId,
     hunterColor: visitorAppearance.hunterColor,
     hunterHat: visitorAppearance.hunterHat
   });

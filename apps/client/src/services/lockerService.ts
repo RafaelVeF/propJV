@@ -117,16 +117,6 @@ export async function updateEmoteSlots(slots: (string | null)[]): Promise<Locker
 }
 
 /**
- * Sélectionne la classe de chasseur active
- */
-export async function selectActiveClass(classId: number): Promise<LockerActionResponse> {
-  return authFetch<LockerActionResponse>('/api/locker/classes/active', {
-    method: 'PUT',
-    body: JSON.stringify({ classId })
-  });
-}
-
-/**
  * Définit la couleur du Hunter et/ou du Prop (Canard)
  */
 export async function updateCharacterColors(colors: {

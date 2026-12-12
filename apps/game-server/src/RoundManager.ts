@@ -21,7 +21,6 @@ export interface PlayerSession {
   maxHealth: number;
   score: number;
   kills: number;
-  skinId?: number;
   hunterColor?: CharacterColorId;
   propColor?: CharacterColorId;
   droneColor?: CharacterColorId;
@@ -112,7 +111,6 @@ export class RoundManager {
       isReady: p.isReady,
       isHost: p.isHost,
       score: p.score,
-      ...(p.skinId !== undefined ? { skinId: p.skinId } : {}),
       ...(p.hunterColor !== undefined ? { hunterColor: p.hunterColor } : {}),
       ...(p.propColor !== undefined ? { propColor: p.propColor } : {}),
       ...(p.droneColor !== undefined ? { droneColor: p.droneColor } : {}),
@@ -132,7 +130,6 @@ export class RoundManager {
   public addPlayer(
     id: string,
     name: string,
-    skinId?: number,
     hunterColor?: CharacterColorId,
     propColor?: CharacterColorId,
     hunterHat?: CharacterHatId,
@@ -150,7 +147,6 @@ export class RoundManager {
       maxHealth: 100,
       score: 0,
       kills: 0,
-      ...(skinId !== undefined ? { skinId } : {}),
       ...(hunterColor !== undefined ? { hunterColor } : {}),
       ...(propColor !== undefined ? { propColor } : {}),
       ...(droneColor !== undefined ? { droneColor } : {}),

@@ -61,7 +61,6 @@ test('player identity extracts valid hunterColor and propColor from settings', a
     assert.deepEqual(identity, {
         userId: 12,
         username: 'CanardRouge',
-        skinId: 1,
         hunterColor: 'violet',
         propColor: 'red',
         droneColor: 'cowboy',

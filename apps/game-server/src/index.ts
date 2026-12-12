@@ -19,6 +19,12 @@ import {
     type PropLockPayload,
     type PropPrecisionModePayload,
     PRECISION_MODE_SPEED_MULTIPLIER,
+    type PropCloneData,
+    type PropCloneDestroyedPayload,
+    type PropCloneSpawnedPayload,
+    type PropCloneStatePayload,
+    PROP_CLONE_MAX_DEPLOYED,
+    findPickupableClone,
     type PropWhistlePayload,
     type HunterEmotePayload,
     type HunterEmoteDefinition,
@@ -49,6 +55,7 @@ import {
     WeaponType,
     WEAPONS,
     isAlive,
+    isHumanPropName,
     parseDecorLayout,
     pickRoomVariants,
     getDecorObjects,
@@ -77,6 +84,8 @@ import {
     type SpawnPoint
 } from '@prop-hunt/shared';
 import { GameLoop } from './GameLoop.js';
+import { InstanceMonitor } from './systems/instanceMonitor.js';
+const instanceMonitor = new InstanceMonitor();
 import { handleChatMessage } from './systems/chat.js';
 import { updatePlayerPosition } from './systems/movement.js';
 import { findFittingVariant } from './systems/propFit.js';
@@ -99,6 +108,7 @@ import {
     explosionHitsDecorProp,
     getAttackOrigin
 } from './systems/combat.js';
+import { canDeployPropClone, nextPropCloneCooldown } from './systems/clone.js';
 import {
     MatchTelemetryTracker,
     type TelemetryInitPlayer,
@@ -185,7 +195,6 @@ const clients = new Map<WebSocket, string>();            // ws -> playerId
 const clientRooms = new Map<WebSocket, string>();        // ws -> roomKey (uniquement si dans un salon)
 const clientNames = new Map<string, string>();           // playerId -> name
 const clientUserIds = new Map<string, number | null>();         // playerId -> userId SQL (null si invité)
-const clientSkinIds = new Map<string, number>();                // playerId -> skinId / activeSeekerClassId
 const clientHunterColors = new Map<string, CharacterColorId>(); // playerId -> couleur Hunter active
 const clientPropColors = new Map<string, CharacterColorId>();   // playerId -> couleur Prop (Canard) active
 const clientDroneColors = new Map<string, CharacterColorId>();  // playerId -> couleur Drone Hunter active
@@ -204,7 +213,6 @@ async function resolvePlayerAuth(
 ): Promise<{
     userId: number | null;
     username?: string;
-    skinId?: number;
     hunterColor?: CharacterColorId;
     propColor?: CharacterColorId;
     droneColor?: CharacterColorId;
@@ -227,7 +235,6 @@ async function refreshClientIdentity(
     const auth = await resolvePlayerAuth(token);
     clientUserIds.set(playerId, auth.userId);
     clientNames.set(playerId, auth.username || `Player_${playerId.substring(0, 4)}`);
-    clientSkinIds.set(playerId, auth.skinId ?? 1);
     const useAccountPrefs = auth.userId !== null;
     // Les invités n'ont accès qu'aux couleurs de base et sans équipement.
     clientHunterColors.set(playerId, useAccountPrefs ? (auth.hunterColor ?? 'base') : 'base');
@@ -277,6 +284,10 @@ interface GameRoom {
     activeZaps: Map<string, ActiveZap>;
     /** Mines posées sur la carte */
     activeMines: ActiveMine[];
+    /** Clones (leurres) posés par les Props */
+    activeClones: Map<string, PropCloneData>;
+    /** Cooldown de pose de clone par joueur (timestamp nextAvailableAt) */
+    propCloneCooldowns: Map<string, number>;
     /** Disposition de la manche : variante tirée pour chaque salle + sous-carte jouée */
     decor: MapLayoutPayload;
     /** Carte jouée (choisie par le vote) */
@@ -325,6 +336,7 @@ interface ActiveZap {
     lastHitId: string | null;
     hitAnyProp: boolean;
     hitAnyDecorProp: boolean;
+    hitAnyClone: boolean;
 }
 
 interface ActiveMine {
@@ -429,7 +441,6 @@ function buildRoundPlayer(
         x: spawn.x,
         y: spawn.y,
         lastHitTimestamp: 0,
-        skinId: previous.skinId ?? clientSkinIds.get(previous.id) ?? 1,
         hunterColor: previous.hunterColor ?? clientHunterColors.get(previous.id) ?? 'base',
         propColor: previous.propColor ?? clientPropColors.get(previous.id) ?? 'base',
         droneColor: previous.droneColor ?? clientDroneColors.get(previous.id) ?? 'base',
@@ -478,6 +489,8 @@ function stopHunterZap(room: GameRoom, hunterId: string) {
 function clearRoomCombatEntities(room: GameRoom) {
     room.pendingGrenades = [];
     room.activeMines = [];
+    room.activeClones.clear();
+    room.propCloneCooldowns.clear();
     Array.from(room.activeZaps.keys()).forEach(id => stopHunterZap(room, id));
 }
 
@@ -487,6 +500,50 @@ function removeHunterMines(room: GameRoom, hunterId: string) {
 
 function countHunterMines(room: GameRoom, hunterId: string): number {
     return room.activeMines.reduce((acc, m) => acc + (m.hunterId === hunterId ? 1 : 0), 0);
+}
+
+function countPlayerClones(room: GameRoom, ownerId: string): number {
+    let count = 0;
+    room.activeClones.forEach((clone) => {
+        if (clone.ownerId === ownerId) count += 1;
+    });
+    return count;
+}
+
+function sendPropCloneState(room: GameRoom, playerId: string, now: number = Date.now()) {
+    const nextAt = room.propCloneCooldowns.get(playerId) ?? 0;
+    sendToPlayer(room.key, playerId, {
+        type: MessageType.PROP_CLONE_STATE,
+        payload: {
+            deployedCount: countPlayerClones(room, playerId),
+            maxDeployed: PROP_CLONE_MAX_DEPLOYED,
+            cooldownRemainingMs: Math.max(0, nextAt - now)
+        } satisfies PropCloneStatePayload
+    });
+}
+
+function destroyPropClone(room: GameRoom, cloneId: string, now: number = Date.now()) {
+    const clone = room.activeClones.get(cloneId);
+    if (!clone) return;
+    room.activeClones.delete(cloneId);
+    broadcastToRoom(room.key, {
+        type: MessageType.PROP_CLONE_DESTROYED,
+        payload: {
+            cloneId,
+            ownerId: clone.ownerId,
+            x: clone.x,
+            y: clone.y
+        } satisfies PropCloneDestroyedPayload
+    });
+    sendPropCloneState(room, clone.ownerId, now);
+}
+
+function removePlayerClones(room: GameRoom, ownerId: string, now: number = Date.now()) {
+    const ids: string[] = [];
+    room.activeClones.forEach((clone, id) => {
+        if (clone.ownerId === ownerId) ids.push(id);
+    });
+    ids.forEach((id) => destroyPropClone(room, id, now));
 }
 
 function sendWeaponState(room: GameRoom, hunterId: string, now: number = Date.now()) {
@@ -741,6 +798,7 @@ function killPlayer(room: GameRoom, victimId: string, killerId?: string, weapon?
     room.playerRegenTimers.delete(victimId);
     room.arsenals.delete(victimId);
     stopHunterZap(room, victimId);
+    removePlayerClones(room, victimId);
 
     console.log(`[GameServer][${room.key}] ${victim.name} est mort${killer ? ` (tué par ${killer.name})` : ''} -> spectateur`);
 
@@ -823,7 +881,8 @@ function handleHunterAttack(room: GameRoom, hunterId: string, payload: HunterSho
         });
     } else if (weapon === WeaponType.ZAP) {
         const duration = WEAPONS[WeaponType.ZAP].durationMs ?? 3000;
-        const beam = resolveZapBeam(hunter, aim, players, room.movementObstacles, getAttackDecorProps(room, hunter));
+        const beam = resolveZapBeam(hunter, aim, players, room.movementObstacles, getAttackDecorProps(room, hunter), room.activeClones.values());
+        if (beam.hitCloneId) destroyPropClone(room, beam.hitCloneId, now);
         room.activeZaps.set(hunterId, {
             hunterId,
             aimX: aim.x,
@@ -832,7 +891,8 @@ function handleHunterAttack(room: GameRoom, hunterId: string, payload: HunterSho
             damageAcc: 0,
             lastHitId: beam.hitPlayerId,
             hitAnyProp: Boolean(beam.hitPlayerId),
-            hitAnyDecorProp: beam.impactKind === 'decor_prop'
+            hitAnyDecorProp: beam.impactKind === 'decor_prop',
+            hitAnyClone: Boolean(beam.hitCloneId)
         });
 
         broadcastToRoom(room.key, {
@@ -860,8 +920,8 @@ function handleHunterAttack(room: GameRoom, hunterId: string, payload: HunterSho
     } else {
         const decorProps = getAttackDecorProps(room, hunter);
         const result = weapon === WeaponType.PISTOL
-            ? resolvePistolShot(hunter, aim, players, room.movementObstacles, decorProps)
-            : resolveMeleeHit(hunter, aim, players, room.movementObstacles, decorProps);
+            ? resolvePistolShot(hunter, aim, players, room.movementObstacles, decorProps, room.activeClones.values())
+            : resolveMeleeHit(hunter, aim, players, room.movementObstacles, decorProps, room.activeClones.values());
 
         broadcastToRoom(room.key, {
             type: MessageType.HUNTER_SHOOT,
@@ -875,6 +935,8 @@ function handleHunterAttack(room: GameRoom, hunterId: string, payload: HunterSho
 
         if (result.hits.length > 0) {
             result.hits.forEach(hit => applyDamage(room, hit.playerId, hit.damage, hunterId, weapon));
+        } else if (result.hitCloneId) {
+            destroyPropClone(room, result.hitCloneId, now);
         } else if (result.impactKind === 'decor_prop') {
             // Pénalité uniquement lorsqu'un objet/prop du décor (non joueur) est touché (jamais sur mur/sol/vide)
             applySeekerMissPenalty(room, hunterId, weapon);
@@ -900,7 +962,7 @@ function updateZaps(room: GameRoom, now: number, deltaTime: number) {
         if (!hunter || !isAlive(hunter) || hunter.role !== PlayerRole.HUNTER || now >= zap.endsAt) {
             const hitOnlyDecorProp = Boolean(
                 hunter && isAlive(hunter) && hunter.role === PlayerRole.HUNTER &&
-                now >= zap.endsAt && !zap.hitAnyProp && zap.hitAnyDecorProp
+                now >= zap.endsAt && !zap.hitAnyProp && !zap.hitAnyClone && zap.hitAnyDecorProp
             );
             stopHunterZap(room, hunterId);
             if (hitOnlyDecorProp) {
@@ -910,7 +972,11 @@ function updateZaps(room: GameRoom, now: number, deltaTime: number) {
             return;
         }
 
-        const beam = resolveZapBeam(hunter, { x: zap.aimX, y: zap.aimY }, room.players.values(), room.movementObstacles, getAttackDecorProps(room, hunter));
+        const beam = resolveZapBeam(hunter, { x: zap.aimX, y: zap.aimY }, room.players.values(), room.movementObstacles, getAttackDecorProps(room, hunter), room.activeClones.values());
+        if (beam.hitCloneId) {
+            destroyPropClone(room, beam.hitCloneId, now);
+            zap.hitAnyClone = true;
+        }
         if (beam.impactKind === 'decor_prop') {
             zap.hitAnyDecorProp = true;
         }
@@ -971,7 +1037,8 @@ function updateMines(room: GameRoom, now: number) {
 
     for (const mine of triggered) {
         affectedHunters.add(mine.hunterId);
-        const hits = resolveExplosion(mine, mine.hunterId, room.players.values(), room.movementObstacles.concat(room.decorColliders), WeaponType.MINE);
+        const explosion = resolveExplosion(mine, mine.hunterId, room.players.values(), room.movementObstacles.concat(room.decorColliders), WeaponType.MINE, room.activeClones.values());
+        explosion.hitCloneIds.forEach(cloneId => destroyPropClone(room, cloneId));
         broadcastToRoom(room.key, {
             type: MessageType.MINE_EXPLODED,
             payload: {
@@ -980,10 +1047,13 @@ function updateMines(room: GameRoom, now: number) {
                 x: mine.x,
                 y: mine.y,
                 radius: blastRadius,
-                hitPlayerIds: hits.map(h => h.playerId)
+                hitPlayerIds: explosion.hits.map(h => h.playerId)
             } satisfies MineExplodedPayload
         });
-        hits.forEach(hit => applyDamage(room, hit.playerId, hit.damage, mine.hunterId, WeaponType.MINE));
+        if (explosion.hits.length > 0) {
+            explosion.hits.forEach(hit => applyDamage(room, hit.playerId, hit.damage, mine.hunterId, WeaponType.MINE));
+        }
+        // Mine: pas de pénalité de tir manqué côté gameplay existant; clone touché = pas de pénalité.
     }
 
     affectedHunters.forEach(hunterId => sendWeaponState(room, hunterId, now));
@@ -1000,7 +1070,8 @@ function updateGrenades(room: GameRoom, now: number) {
         // Si la manche est finie entre temps, la grenade fait long feu
         if (room.roundManager.getPhase() !== GamePhase.HUNTING) continue;
 
-        const hits = resolveExplosion(grenade, grenade.hunterId, room.players.values(), room.movementObstacles);
+        const explosion = resolveExplosion(grenade, grenade.hunterId, room.players.values(), room.movementObstacles, WeaponType.GRENADE, room.activeClones.values());
+        explosion.hitCloneIds.forEach(cloneId => destroyPropClone(room, cloneId));
         broadcastToRoom(room.key, {
             type: MessageType.GRENADE_EXPLODED,
             payload: {
@@ -1009,12 +1080,12 @@ function updateGrenades(room: GameRoom, now: number) {
                 x: grenade.x,
                 y: grenade.y,
                 radius: WEAPONS[WeaponType.GRENADE].blastRadius ?? 80,
-                hitPlayerIds: hits.map(h => h.playerId)
+                hitPlayerIds: explosion.hits.map(h => h.playerId)
             } satisfies GrenadeExplodedPayload
         });
-        if (hits.length > 0) {
-            hits.forEach(hit => applyDamage(room, hit.playerId, hit.damage, grenade.hunterId, WeaponType.GRENADE));
-        } else if (explosionHitsDecorProp(grenade, room.movementObstacles, room.decorColliders, WeaponType.GRENADE)) {
+        if (explosion.hits.length > 0) {
+            explosion.hits.forEach(hit => applyDamage(room, hit.playerId, hit.damage, grenade.hunterId, WeaponType.GRENADE));
+        } else if (explosion.hitCloneIds.length === 0 && explosionHitsDecorProp(grenade, room.movementObstacles, room.decorColliders, WeaponType.GRENADE)) {
             applySeekerMissPenalty(room, grenade.hunterId, WeaponType.GRENADE);
         }
     }
@@ -1261,6 +1332,8 @@ function createRoom(isFreeplay: boolean = false): GameRoom {
         },
         onRoundEnded: (results) => {
             console.log(`[GameServer][${roomKey}] Fin de manche ! Vainqueur : ${results.winner} (Raison: ${results.reason})`);
+            room.activeClones.clear();
+            room.propCloneCooldowns.clear();
             broadcastToRoom(roomKey, {
                 type: MessageType.ROUND_END,
                 payload: results
@@ -1310,6 +1383,8 @@ function createRoom(isFreeplay: boolean = false): GameRoom {
         pendingGrenades: [],
         activeZaps: new Map<string, ActiveZap>(),
         activeMines: [],
+        activeClones: new Map<string, PropCloneData>(),
+        propCloneCooldowns: new Map<string, number>(),
         decor: { mapId: CURRENT_MAP, roomVariants: {}, subMap: null },
         mapId: CURRENT_MAP,
         subMapName: getDefaultSubMapName((loadedMaps.get(CURRENT_MAP) ?? EMPTY_MAP).layout.subMaps),
@@ -1352,6 +1427,8 @@ function leaveCurrentRoom(ws: WebSocket, playerId: string): void {
     room.playerSpeeds.delete(playerId);
     stopHunterZap(room, playerId);
     removeHunterMines(room, playerId);
+    removePlayerClones(room, playerId);
+    room.propCloneCooldowns.delete(playerId);
     room.arsenals.delete(playerId);
     room.roundManager.removePlayer(playerId);
     if (room.vote?.votes.delete(playerId)) broadcastMapVote(room);
@@ -1411,10 +1488,12 @@ function swapPlayerRole(room: GameRoom, targetId: string): PlayerRole.HUNTER | P
     if (newRole === PlayerRole.HUNTER) {
         room.arsenals.set(targetId, new HunterArsenal());
         sendWeaponState(room, targetId);
+        removePlayerClones(room, targetId);
     } else {
         room.arsenals.delete(targetId);
         stopHunterZap(room, targetId);
         removeHunterMines(room, targetId);
+        removePlayerClones(room, targetId);
     }
     return newRole;
 }
@@ -1473,7 +1552,6 @@ function joinRoom(ws: WebSocket, playerId: string, room: GameRoom, customName?: 
         currentProp: defaultProp,
         variantIndex: 0,
         currentSpriteKey: defaultProp.internalName,
-        skinId: clientSkinIds.get(playerId) ?? 1,
         hunterColor: clientHunterColors.get(playerId) ?? 'base',
         propColor: clientPropColors.get(playerId) ?? 'base',
         droneColor: clientDroneColors.get(playerId) ?? 'base',
@@ -1494,6 +1572,18 @@ function joinRoom(ws: WebSocket, playerId: string, room: GameRoom, customName?: 
             type: MessageType.DAY_TIME_SET,
             payload: { frozenAt: room.frozenDayTime, speed: room.dayTimeSpeed }
         } satisfies NetworkMessage));
+        // Clones actifs déjà posés (un Hunter rejoignant en cours doit les voir)
+        room.activeClones.forEach((clone) => {
+            const owner = room.players.get(clone.ownerId);
+            ws.send(JSON.stringify({
+                type: MessageType.PROP_CLONE_SPAWNED,
+                payload: {
+                    clone,
+                    ownerHealth: owner?.health ?? 0,
+                    ownerMaxHealth: owner?.maxHealth ?? clone.prop.health
+                } satisfies PropCloneSpawnedPayload
+            } satisfies NetworkMessage));
+        });
     }
 
     // Notifie les autres joueurs du salon
@@ -1506,7 +1596,6 @@ function joinRoom(ws: WebSocket, playerId: string, room: GameRoom, customName?: 
     room.roundManager.addPlayer(
         playerId,
         playerName,
-        clientSkinIds.get(playerId) ?? 1,
         clientHunterColors.get(playerId) ?? 'base',
         clientPropColors.get(playerId) ?? 'base',
         clientHunterHats.get(playerId) ?? 'none',
@@ -1592,6 +1681,7 @@ for (const { id, name } of PLAYABLE_MAPS) {
 }
 
 wss.on('connection', (ws) => {
+    instanceMonitor.attach(ws);
     const playerId = randomUUID();
     // Le jeton n'est plus passé dans l'URL (il finissait dans les journaux nginx) :
     // il arrive dans CREATE_ROOM / JOIN_ROOM et l'API le vérifie en base.
@@ -1603,7 +1693,6 @@ wss.on('connection', (ws) => {
     clients.set(ws, playerId);
     clientNames.set(playerId, defaultName);
     clientUserIds.set(playerId, null);
-    clientSkinIds.set(playerId, 1);
     clientHunterColors.set(playerId, 'base');
     clientPropColors.set(playerId, 'base');
     clientDroneColors.set(playerId, 'base');
@@ -1911,8 +2000,76 @@ wss.on('connection', (ws) => {
                     const payload = message.payload as Partial<PropPrecisionModePayload>;
                     const propPlayer = room.players.get(playerId);
                     if (!propPlayer || propPlayer.role !== PlayerRole.PROP || !isAlive(propPlayer)) break;
-
                     propPlayer.isPrecisionMode = Boolean(payload?.enabled);
+                    break;
+                }
+
+                case MessageType.PROP_CLONE: {
+                    const propPlayer = room.players.get(playerId);
+                    const now = Date.now();
+                    const phase = room.roundManager.getPhase();
+                    if (!propPlayer || propPlayer.role !== PlayerRole.PROP || !isAlive(propPlayer)) break;
+                    // Pas de clone hors manche (le leurre n'a de sens que pendant la cachette / la chasse)
+                    if (phase !== GamePhase.HIDING && phase !== GamePhase.HUNTING) break;
+                    const maxHealth = propPlayer.maxHealth || propPlayer.currentProp?.health || 100;
+                    const decision = canDeployPropClone({
+                        now,
+                        nextAvailableAt: room.propCloneCooldowns.get(playerId) ?? 0,
+                        deployedCount: countPlayerClones(room, playerId),
+                        playerHealth: propPlayer.health,
+                        maxHealth,
+                        isHuman: !propPlayer.currentProp || isHumanPropName(propPlayer.currentProp.internalName)
+                    });
+                    if (!decision.ok || !propPlayer.currentProp) {
+                        sendPropCloneState(room, playerId, now);
+                        break;
+                    }
+
+                    propPlayer.health -= decision.cost;
+                    propPlayer.lastHitTimestamp = now;
+                    room.playerRegenTimers.delete(playerId);
+                    const session = room.roundManager.players.get(playerId);
+                    if (session) session.health = propPlayer.health;
+
+                    const clone: PropCloneData = {
+                        id: `clone-${playerId}-${randomUUID()}`,
+                        ownerId: playerId,
+                        x: propPlayer.x,
+                        y: propPlayer.y,
+                        prop: propPlayer.currentProp,
+                        variantIndex: propPlayer.variantIndex ?? 0
+                    };
+                    room.activeClones.set(clone.id, clone);
+                    room.propCloneCooldowns.set(playerId, nextPropCloneCooldown(now));
+
+                    broadcastToRoom(room.key, {
+                        type: MessageType.PROP_CLONE_SPAWNED,
+                        payload: {
+                            clone,
+                            ownerHealth: propPlayer.health,
+                            ownerMaxHealth: maxHealth
+                        } satisfies PropCloneSpawnedPayload
+                    });
+                    sendPropCloneState(room, playerId, now);
+                    break;
+                }
+
+                case MessageType.PROP_CLONE_PICKUP: {
+                    const propPlayer = room.players.get(playerId);
+                    const now = Date.now();
+                    const phase = room.roundManager.getPhase();
+                    if (!propPlayer || propPlayer.role !== PlayerRole.PROP || !isAlive(propPlayer)) break;
+                    if (phase !== GamePhase.HIDING && phase !== GamePhase.HUNTING) break;
+                    // Comme pour les mines : le serveur choisit lui-même le clone, le sien et le plus proche.
+                    const clone = findPickupableClone(room.activeClones.values(), playerId, propPlayer);
+                    if (!clone) {
+                        sendPropCloneState(room, playerId, now);
+                        break;
+                    }
+                    destroyPropClone(room, clone.id, now);
+                    // La charge est rendue : slot libéré et cooldown annulé (on peut replacer aussitôt).
+                    room.propCloneCooldowns.delete(playerId);
+                    sendPropCloneState(room, playerId, now);
                     break;
                 }
 
@@ -2093,13 +2250,13 @@ wss.on('connection', (ws) => {
         clients.delete(ws);
         clientNames.delete(playerId);
         clientUserIds.delete(playerId);
-        clientSkinIds.delete(playerId);
         lastSpeedAnomalyLog.delete(playerId);
     });
 });
 
 // Boucle de jeu principale (indépendante pour chaque salon actif)
 const gameLoop = new GameLoop((deltaTime: number) => {
+    const monitorTickStart = performance.now();
     const now = Date.now();
 
     rooms.forEach((room) => {
@@ -2187,6 +2344,7 @@ const gameLoop = new GameLoop((deltaTime: number) => {
             });
         }
     });
+    instanceMonitor.recordTick(performance.now() - monitorTickStart);
 });
 
 gameLoop.start();
@@ -2206,6 +2364,10 @@ function emitHeartbeat(): void {
         playersCount >= MAX_PLAYERS ? 'FULL' : anyInGame ? 'IN_GAME' : 'WAITING';
 
     void sendServerHeartbeat({
+        metrics: instanceMonitor.sample(Array.from(rooms.values()).slice(0, 200).map(room => ({
+            id: room.key, name: room.roomName, map: room.mapId,
+            phase: room.roundManager.getPhase(), players: room.players.size, capacity: room.maxPlayers,
+        }))),
         serverId: SERVER_ID,
         name: SERVER_NAME,
         host: SERVER_HOST,
