@@ -44,6 +44,7 @@ import { VisualEffectsManager } from '../game/ui/VisualEffects';
 import { registerGameNetworkHandlers } from '../game/network/gameNetwork';
 import { findHoveredTransformableDecor, readMovementInput, registerGameInput } from '../game/input/gameInput';
 import { screenToWorld } from '../game/state';
+import { DevPerfOverlay } from '../game/ui/DevPerfOverlay';
 
 /**
  * Écran de jeu. Ce fichier assemble les modules de src/game/ :
@@ -66,6 +67,8 @@ export function initGame(): void {
   const viewGame = document.getElementById('view-game');
   const wsStatus = document.getElementById('ws-status');
   const canvas = document.getElementById('game-canvas') as HTMLCanvasElement;
+  const devOverlay = new DevPerfOverlay();
+  let lastUpdateMs = 0;
 
   if (!canvas || !viewGame || !viewMain) return;
   const ctx = canvas.getContext('2d');
@@ -236,6 +239,7 @@ export function initGame(): void {
     chat.close();
     chat.clearMessages();
     musicManager.stop();
+    state.showDevOverlay = false;
   };
 
   const hud = new HudController(state, {
@@ -390,17 +394,20 @@ export function initGame(): void {
 
   /** Rendu d'une image complète */
   const render = (dtVfx: number) => {
+    const tFrameStart = performance.now();
     applyMapData();
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     ctx.save();
     applyCamera(ctx, canvas, state);
 
     // 1. Sol et murs (+ fermetures de la sous-carte), puis objets posés au sol (tapis)
+    const tMapStart = performance.now();
     map.drawGround(ctx, state.subMap);
     map.drawNightLayer(ctx, lighting.getNightFactor());
     effects.drawMines(ctx, mineGroundImage);
     drawGroundDecor(ctx, state.decor, propImages);
     lighting.drawBeamDust(ctx, state.view, canvas.width, canvas.height);
+    const mapMs = performance.now() - tMapStart;
 
     // 2. Personnages triés par profondeur
     // Seuls les objets de décor proches de l'écran sont dessinés (la carte en compte un millier)
@@ -430,9 +437,9 @@ export function initGame(): void {
     }
 
     const characters = collectCharacters(state, hunterAnimator, viewport);
-    // Objets proches du point de vue estomp?s (d?cor et props jou?s, m?me r?gle) pour voir derri?re
     applyProximityFade(characters, state.camera.x, state.camera.y - 16);
 
+    const tShadowsStart = performance.now();
     drawProjectedShadows(
       ctx,
       characters,
@@ -442,6 +449,7 @@ export function initGame(): void {
       emoteImages,
       viewport
     );
+    const shadowsMs = performance.now() - tShadowsStart;
 
     characters.forEach(c => drawCharacter(ctx, c, propImages, state.showHitbox, hunterSprites, emoteImages));
 
@@ -496,8 +504,10 @@ export function initGame(): void {
 
     ctx.restore();
 
+    const tLightStart = performance.now();
     lighting.update(dtVfx);
     lighting.render(ctx, canvas.width, canvas.height, state.view);
+    const lightingMs = performance.now() - tLightStart;
 
     // 5. Vignette & flash d'impact en espace écran
     vfx.updateAndDrawScreen(ctx, canvas.width, canvas.height, dtVfx);
@@ -524,6 +534,21 @@ export function initGame(): void {
     hud.update(state);
     drawPrecisionModeBadge(ctx, canvas, state);
     minimap.render();
+
+    const totalMs = performance.now() - tFrameStart;
+    if (state.showDevOverlay) {
+      devOverlay.recordFrame({
+        updateMs: lastUpdateMs,
+        mapMs,
+        shadowsMs,
+        lightingMs,
+        totalMs,
+        drawnEntities: characters.length,
+        totalDecor: state.decor.length
+      });
+      devOverlay.render(ctx, networkManager.getStats());
+    }
+
   };
 
   const gameLoop = () => {
@@ -532,7 +557,9 @@ export function initGame(): void {
     lastVfxTime = nowPerf;
 
     if (viewGame.classList.contains('active')) {
+      const tUpd = performance.now();
       update();
+      lastUpdateMs = performance.now() - tUpd;
       render(dtVfx);
     }
     requestAnimationFrame(gameLoop);
