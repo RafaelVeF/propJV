@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import type { RowDataPacket } from 'mysql2';
 import type { CharacterPaletteDefinition } from '@prop-hunt/shared';
-import { pool } from '../db.js';
+import { queryWithRetry } from '../db.js';
 
 const router: Router = Router();
 interface PaletteRow extends RowDataPacket {
@@ -28,7 +28,7 @@ function parseRenderPalette(value: unknown): Pick<CharacterPaletteDefinition, 'm
 router.get('/', async (_req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   try {
-    const [rows] = await pool.query<PaletteRow[]>(
+    const [rows] = await queryWithRetry<PaletteRow[]>(
       `SELECT cs.color_skin_id AS numeric_id, cs.color_id, COALESCE(t.display_name,cs.color_id) AS name, t.description,
         cs.price, cs.swatch_hex, cs.swatch_gradient, cs.palette_json, cs.unlock_source, cs.achievement_hint, cs.is_active
        FROM shop_color_skins cs
