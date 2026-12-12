@@ -1,0 +1,14 @@
+{
+  "userId": 42,
+  "username": "CypressDuck",
+  "email": "cypress@propjv.test",
+  "currencyBalance": 1500,
+  "adminFlag": false,
+  "creationDate": "2026-09-01T10:00:00.000Z",
+  "stats": {
+    "totalScore": 1200,
+    "hiderWins": 7,
+    "seekerWins": 5,
+    "matchesPlayed": 20
+  }
+}

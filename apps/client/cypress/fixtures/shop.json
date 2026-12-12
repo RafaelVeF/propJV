@@ -1,0 +1,54 @@
+{
+  "success": true,
+  "balance": 1500,
+  "categories": [],
+  "items": [
+    {
+      "id": "color_red",
+      "numericId": 1,
+      "category": "COLOR",
+      "name": "Rouge",
+      "description": "Une couleur rouge vif.",
+      "price": 100,
+      "icon": "palette",
+      "colorId": "red",
+      "swatchHex": "#dc2626",
+      "isOwned": true
+    },
+    {
+      "id": "color_black",
+      "numericId": 2,
+      "category": "COLOR",
+      "name": "Noir",
+      "description": "Une couleur sombre.",
+      "price": 150,
+      "icon": "palette",
+      "colorId": "black",
+      "swatchHex": "#111827",
+      "isOwned": false
+    },
+    {
+      "id": "hat_crown",
+      "numericId": 2,
+      "category": "HAT",
+      "name": "Couronne Royale",
+      "description": "Réservée aux plus riches.",
+      "price": 5000,
+      "icon": "hat",
+      "hatId": "crown",
+      "isOwned": false
+    },
+    {
+      "id": "taunt_9",
+      "numericId": 9,
+      "category": "TAUNT",
+      "name": "Klaxon",
+      "description": "Un klaxon tonitruant.",
+      "price": 300,
+      "icon": "megaphone",
+      "assetPath": "/assets/audio/horn.wav",
+      "cooldown": 7,
+      "isOwned": false
+    }
+  ]
+}

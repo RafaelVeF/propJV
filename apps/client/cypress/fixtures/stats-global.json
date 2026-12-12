@@ -1,0 +1,20 @@
+{
+  "success": true,
+  "leaderboards": {
+    "hiders": [
+      { "rank": 1, "user_id": 7, "username": "SneakyDuck", "wins": 30, "matches_played": 40, "winrate": 75 },
+      { "rank": 2, "user_id": 42, "username": "CypressDuck", "wins": 7, "matches_played": 10, "winrate": 70 }
+    ],
+    "seekers": [
+      { "rank": 1, "user_id": 8, "username": "EagleEye", "wins": 25, "matches_played": 30, "winrate": 83.333 }
+    ]
+  },
+  "starProp": null,
+  "favoriteSeekerClass": {
+    "internalName": "sniper",
+    "name": "Sniper",
+    "weaponName": "Fusil",
+    "matchesCount": 12,
+    "selectionPercent": 60
+  }
+}

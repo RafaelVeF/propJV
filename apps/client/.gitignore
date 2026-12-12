@@ -22,3 +22,8 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Cypress (artefacts générés)
+cypress/screenshots
+cypress/videos
+cypress/downloads
