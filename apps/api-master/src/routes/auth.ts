@@ -1,4 +1,5 @@
 import { Router, Request, Response } from 'express';
+import crypto from 'node:crypto';
 import bcrypt from 'bcrypt';
 import rateLimit from 'express-rate-limit';
 import { z } from 'zod';
@@ -23,6 +24,9 @@ const registerLimiter = rateLimit({
     max: 15,
     message: { success: false, message: "Trop de comptes créés récemment, réessayez plus tard." }
 });
+
+/** Hash bcrypt d'un mot de passe aléatoire, comparé quand le pseudo n'existe pas */
+const DUMMY_PASSWORD_HASH = bcrypt.hashSync(crypto.randomBytes(24).toString('hex'), 10);
 
 // Règles de validation pour la connexion
 const loginSchema = z.object({
@@ -147,6 +151,9 @@ router.post('/login', loginLimiter, async (req: Request, res: Response): Promise
         );
 
         if (rows.length === 0) {
+            // Même temps de réponse qu'avec un vrai compte : sinon la durée de la réponse
+            // révèle si un pseudo existe (bcrypt est volontairement lent)
+            await bcrypt.compare(password, DUMMY_PASSWORD_HASH);
             res.status(401).json({ success: false, message: "Identifiants invalides." });
             return;
         }

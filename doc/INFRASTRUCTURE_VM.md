@@ -75,14 +75,20 @@ Ce document consigne les informations d'accès, d'architecture et de déploiemen
   * `DB_PORT=4000`
   * Base : `propjv-db`
 * **Base NoSQL :** MongoDB Atlas
-  * `MONGO_URI=mongodb+srv://propjv_api:SAEprojv@propjv.jju4ux1.mongodb.net/?retryWrites=true&w=majority`
+  * `MONGO_URI=mongodb+srv://<utilisateur>:<mot_de_passe>@<cluster>.mongodb.net/?retryWrites=true&w=majority`
+    (valeur réelle uniquement dans le `.env` de la VM, jamais dans le dépôt)
   * Base : `propjv`
   * Collections : `active_servers`, `match_telemetry`
 * **Variables Client lors du build sur VM 1 :**
   * `VITE_API_URL=http://10.1.136.47`
   * `VITE_GAME_SERVER_URL=ws://10.1.136.62:8080`
 * **Secret Interne Partagé :**
-  * `INTERNAL_API_SECRET=prop-hunt-internal-secret-local-dev`
+  * `INTERNAL_API_SECRET=<secret aléatoire de 48 caractères ou plus, identique sur VM1 et VM2>`
+    Générer : `node -e "console.log(require('crypto').randomBytes(48).toString('hex'))"`
+* **Limites anti-abus du serveur de jeu (VM2, facultatif) :**
+  * `WS_ALLOWED_ORIGINS=http://10.1.136.47` (origines web autorisées ; à définir en production)
+  * `WS_MAX_CONNECTIONS=200` (connexions simultanées au total, défaut 200)
+  * `WS_MAX_CONNECTIONS_PER_IP=20` (par adresse IP, défaut 20)
 
 ---
 

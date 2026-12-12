@@ -20,7 +20,7 @@
     "cypress": "^16.5.1",
     "start-server-and-test": "^3.0.13",
     "typescript": "~6.0.2",
-    "vite": "^8.3.0"
+    "vite": "^8.4.1"
   },
   "dependencies": {
     "@prop-hunt/shared": "workspace:*",

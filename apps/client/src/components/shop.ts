@@ -1,4 +1,5 @@
 import { switchView } from './viewManager';
+import { escapeHtml } from '../utils/html';
 import { fetchShopCatalog, buyShopItem } from '../services/shopService';
 import { getSession, onAuthChange } from '../services/authService';
 import {
@@ -15,7 +16,6 @@ import { getEquipmentHatCanvas } from '../game/render/hatOverlay';
 import { getRecoloredSpriteSource } from '../game/render/paletteSwap';
 import { setPaletteCatalog } from '../game/render/paletteSwap';
 import { fetchPaletteCatalog } from '../services/paletteService';
-import { escapeHtml } from '../utils/html';
 import {
   iconPalette,
   iconHat,
