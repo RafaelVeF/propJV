@@ -1,4 +1,4 @@
-import { WeaponType, WEAPONS, type ZapStatePayload } from '@prop-hunt/shared';
+import { WeaponType, WEAPONS, findPickupableClone, type PropCloneData, type ZapStatePayload } from '@prop-hunt/shared';
 import { isImageReady } from '../assets';
 
 /**
@@ -144,6 +144,37 @@ export class CombatEffects {
     ctx.fill();
     ctx.fillStyle = '#fdba74';
     ctx.fillText(label, mine.x2, by + 5.5);
+    ctx.restore();
+  }
+
+  /** Indication « C : reprendre » au-dessus du clone que le prop local peut récupérer */
+  public drawClonePickupHint(
+    ctx: CanvasRenderingContext2D,
+    clones: Iterable<PropCloneData>,
+    ownerId: string | null,
+    x: number,
+    y: number
+  ): void {
+    if (!ownerId) return;
+    const clone = findPickupableClone(clones, ownerId, { x, y });
+    if (!clone) return;
+    const variant = clone.prop.variants?.[clone.variantIndex] ?? clone.prop.variants?.[0];
+    const height = variant?.height || clone.prop.height || 32;
+    const top = clone.y + (clone.prop.hitboxRadius || 10) - height;
+    ctx.save();
+    ctx.font = 'bold 7px "Segoe UI", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    const label = 'C : reprendre';
+    const w = ctx.measureText(label).width + 8;
+    const bx = clone.x - w / 2;
+    const by = top - 14;
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.8)';
+    ctx.beginPath();
+    ctx.roundRect(bx, by, w, 11, 3);
+    ctx.fill();
+    ctx.fillStyle = '#c4b5fd';
+    ctx.fillText(label, clone.x, by + 5.5);
     ctx.restore();
   }
 

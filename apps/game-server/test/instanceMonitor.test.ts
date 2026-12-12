@@ -1,0 +1,24 @@
+import { it } from 'node:test';
+import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
+import type WebSocket from 'ws';
+import { InstanceMonitor } from '../src/systems/instanceMonitor.js';
+it('measures bytes, ticks, correlated pongs and removes disconnected peers', () => {
+  const monitor = new InstanceMonitor();
+  const socket = Object.assign(new EventEmitter(), { readyState: 1, send: (_data: unknown) => {}, ping: (data: string) => { socket.emit('pong', Buffer.from(data)); } });
+  monitor.attach(socket as unknown as WebSocket);
+  socket.send('été');
+  socket.emit('message', Buffer.from('été'));
+  monitor.recordTick(2); monitor.recordTick(6);
+  const first = monitor.sample([]);
+  assert.equal(first.tickMeanMs, 4);
+  assert.equal(first.tickMaxMs, 6);
+  assert.ok(first.rxBytesPerSec > 0);
+  assert.equal(first.rxBytesPerSec, first.txBytesPerSec);
+  assert.equal(first.rttMeanMs, null);
+  const second = monitor.sample([]);
+  assert.equal(second.rttSamples, 1);
+  assert.equal(second.rxBytesPerSec, 0);
+  socket.emit('close');
+  assert.equal(monitor.sample([]).rttMeanMs, null);
+});

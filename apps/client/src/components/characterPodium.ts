@@ -1,10 +1,8 @@
 import {
   DEFAULT_HUNTER_EMOTES,
-  getHunterEmoteAssetPath,
-  getHunterSkinFolder,
   type CharacterColorId,
   type CharacterHatId,
-  type HunterEmoteDefinition
+  type HunterEmoteDefinition,
 } from '@prop-hunt/shared';
 import { HUNTER_SPRITE_SPECS } from '../game/render/hunterSpriteSpecs';
 import { drawHatOnDuckFrame, drawHatOnHunterFrame } from '../game/render/hatOverlay';
@@ -54,7 +52,7 @@ export class CharacterPodium {
   private startTime = 0;
 
   // État du personnage sur le podium
-  private classId = 1; // Compatibilité Boutique (1 = Hunter base, 3 = Black, 4 = Cowboy)
+  private isColosseClass = false;
   private characterMode: PodiumCharacterMode = 'hunter';
   private colorId: CharacterColorId = 'base';
   private droneColorId: CharacterColorId = 'base';
@@ -68,8 +66,8 @@ export class CharacterPodium {
   // Thème de couleur du podium
   private glowTheme: PodiumGlowTheme = 'purple';
 
-  // Sprites Hunter (base + skins boutique legacy), Drone et Duck (base Prop)
-  private skinSheets = new Map<string, { right: HTMLImageElement; left: HTMLImageElement }>();
+  // Sprite Hunter partagé, recoloré par le catalogue de palettes
+  private hunterSheets: { right: HTMLImageElement; left: HTMLImageElement };
   private emoteSheets = new Map<string, HTMLImageElement>();
   private duckSheets: Record<'front' | 'right' | 'back', HTMLImageElement>;
   private droneReadyImg: HTMLImageElement;
@@ -81,7 +79,7 @@ export class CharacterPodium {
       throw new Error("Impossible d'obtenir le contexte 2D pour le podium");
     }
     this.ctx = context;
-    this.classId = options.initialClassId ?? 1;
+    this.isColosseClass = options.initialClassId === 2;
     this.characterMode = options.initialMode ?? 'hunter';
     this.colorId = options.initialColor ?? 'base';
     this.droneColorId = options.initialDroneColor ?? 'base';
@@ -90,27 +88,15 @@ export class CharacterPodium {
     this.facing = options.initialFacing ?? 1;
     this.glowTheme = options.glowColor ?? 'purple';
 
-    // Chargement des spritesheets Hunter
-    ['Hunter', 'Black_Hunter', 'Cowboy_Hunter'].forEach((folder) => {
-      this.skinSheets.set(folder, {
-        right: loadSprite(`/assets/characters/${folder}/IdleHuntRight.png`),
-        left: loadSprite(`/assets/characters/${folder}/IdleHuntLeft.png`)
-      });
-    });
+    this.hunterSheets = {
+      right: loadSprite('/assets/characters/Hunter/IdleHuntRight.png'),
+      left: loadSprite('/assets/characters/Hunter/IdleHuntLeft.png')
+    };
 
-    // Pré-chargement des émotes Hunter (uniquement dossiers legacy si présents)
-    const legacySkinIds = [3, 4];
+    // Pré-chargement des émotes Hunter
     DEFAULT_HUNTER_EMOTES.forEach((emote) => {
       if (!this.emoteSheets.has(emote.assetPath)) {
         this.emoteSheets.set(emote.assetPath, loadSprite(emote.assetPath));
-      }
-      if (emote.hasLegacySkinVariants) {
-        legacySkinIds.forEach((skinId) => {
-          const path = getHunterEmoteAssetPath(emote.assetPath, skinId);
-          if (!this.emoteSheets.has(path)) {
-            this.emoteSheets.set(path, loadSprite(path));
-          }
-        });
       }
     });
 
@@ -144,7 +130,7 @@ export class CharacterPodium {
   }
 
   public setClass(classId: number): void {
-    this.classId = classId;
+    this.isColosseClass = classId === 2;
     if (classId === 2) {
       this.glowTheme = 'gold';
     } else {
@@ -435,19 +421,15 @@ export class CharacterPodium {
       return;
     }
 
-    // Mode Hunter : skin de base (ou boutique legacy pour Shop) + recolorisation Méthode 2
-    const isColosse = this.classId === 2;
+    // Mode Hunter : sprite commun recoloré par le catalogue de palettes
+    const isColosse = this.isColosseClass;
     const scale = 3.0;
 
     // 1. CAS A : Le Hunter joue une émote
     if (this.activeEmoteDef) {
-      const skinEmotePath = getHunterEmoteAssetPath(this.activeEmoteDef.assetPath, this.classId);
-      const skinEmoteImg = this.emoteSheets.get(skinEmotePath);
-      const emoteImg = isImageReady(skinEmoteImg)
-        ? skinEmoteImg
-        : this.emoteSheets.get(this.activeEmoteDef.assetPath);
+      const emoteImg = this.emoteSheets.get(this.activeEmoteDef.assetPath);
       if (isImageReady(emoteImg)) {
-        const source = getRecoloredSpriteSource(emoteImg, 'hunter', this.colorId);
+      const source = getRecoloredSpriteSource(emoteImg, 'hunter', this.colorId);
         const emoteElapsed = performance.now() - this.emoteStartTime;
         const fps = this.activeEmoteDef.fps ?? 10;
         const frameMs = 1000 / fps;
@@ -477,14 +459,12 @@ export class CharacterPodium {
     }
 
     // 2. CAS B : Le Hunter est en Idle
-    const folder = getHunterSkinFolder(this.classId);
-    const sheets = this.skinSheets.get(folder) ?? this.skinSheets.get('Hunter');
-    const idleSheet = sheets ? (this.facing === 1 ? sheets.right : sheets.left) : undefined;
+    const idleSheet = this.facing === 1 ? this.hunterSheets.right : this.hunterSheets.left;
     const idleKey = this.facing === 1 ? 'idle_right' : 'idle_left';
     const spec = HUNTER_SPRITE_SPECS[idleKey];
 
     if (isImageReady(idleSheet)) {
-      const source = getRecoloredSpriteSource(idleSheet, 'hunter', this.colorId);
+    const source = getRecoloredSpriteSource(idleSheet, 'hunter', this.colorId);
       const fps = spec.fps ?? 8;
       const frameMs = 1000 / fps;
       const frameIndex = Math.floor(elapsed / frameMs) % spec.frameCount;

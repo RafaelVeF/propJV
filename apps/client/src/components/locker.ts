@@ -3,12 +3,12 @@ import {
   CHARACTER_HAT_OPTIONS,
   DEFAULT_HUNTER_EMOTES,
   getCharacterColorOption,
-  isAchievementColorId,
   normalizeCharacterColorId,
   normalizeCharacterHatId,
   type CharacterColorId,
   type CharacterColorOption,
   type CharacterHatId,
+  type CharacterPaletteDefinition,
   type EquippedTauntSlot,
   type HunterEmoteDefinition,
   type ShopItem
@@ -28,7 +28,8 @@ import {
 import { CharacterPodium } from './characterPodium';
 import { LockerRadialWheel } from './lockerWheelCanvas';
 import { getEquipmentHatCanvas } from '../game/render/hatOverlay';
-import { getRecoloredSpriteSource } from '../game/render/paletteSwap';
+import { getRecoloredSpriteSource, setPaletteCatalog } from '../game/render/paletteSwap';
+import { fetchPaletteCatalog } from '../services/paletteService';
 import { getTauntCanvasIcon } from '../game/ui/TauntWheel';
 import { iconLock, renderItemSvgIcon } from './icons';
 import { switchView } from './viewManager';
@@ -38,6 +39,17 @@ export type HunterSubTab = 'color' | 'equipment' | 'drone' | 'emotes';
 export type PropSubTab = 'color' | 'equipment' | 'taunts';
 
 const COIN_ICON_HTML = '<img src="/assets/coin.svg" class="coin-icon" alt="Pièce" />';
+let runtimeColorOptions: CharacterColorOption[] = CHARACTER_COLOR_OPTIONS;
+
+function applyPaletteCatalog(palettes: CharacterPaletteDefinition[]): void {
+  setPaletteCatalog(palettes);
+  const base = CHARACTER_COLOR_OPTIONS.find(option => option.id === 'base')!;
+  runtimeColorOptions = [base, ...palettes.map(palette => ({
+    id: palette.colorId, label: palette.name, hunterBaseLabel: palette.name, propBaseLabel: palette.name,
+    swatchHex: palette.swatchHex, swatchGradient: palette.swatchGradient, unlockSource: palette.unlockSource,
+    achievementHint: palette.achievementHint, isActive: palette.isActive,
+  }))];
+}
 
 interface LockerState {
   balance: number;
@@ -246,7 +258,7 @@ function getEmoteKey(item: ShopItem): string {
 }
 
 function getColorLabel(role: LockerRoleTab, colorId: CharacterColorId): string {
-  const opt = CHARACTER_COLOR_OPTIONS.find((c) => c.id === colorId);
+  const opt = runtimeColorOptions.find((c) => c.id === colorId);
   if (!opt) return 'Base';
   return role === 'hunter' ? opt.hunterBaseLabel : opt.propBaseLabel;
 }
@@ -305,6 +317,10 @@ function isColorUnlocked(colorId: CharacterColorId): boolean {
   return colorId === 'base' || (Boolean(getSession()) && state.unlockedColors.includes(colorId));
 }
 
+function isPaletteAchievement(colorId: CharacterColorId): boolean {
+  return runtimeColorOptions.find(option => option.id === colorId)?.unlockSource === 'achievement';
+}
+
 function isHatUnlocked(hatId: CharacterHatId): boolean {
   return hatId === 'none' || (Boolean(getSession()) && state.unlockedHats.includes(hatId));
 }
@@ -350,14 +366,14 @@ function syncPodiumDisplay(): void {
     if (state.hoveredColor && state.hoveredColor !== equippedColor) {
       const lockSuffix = isColorUnlocked(state.hoveredColor)
         ? ''
-        : isAchievementColorId(state.hoveredColor)
+        : isPaletteAchievement(state.hoveredColor)
           ? ' (???)'
           : ' (Boutique)';
       subEl.textContent = `Aperçu visuel : ${colorText}${lockSuffix}`;
     } else if (isHunter && state.hoveredDroneColor && state.hoveredDroneColor !== state.droneColor) {
       const lockSuffix = isColorUnlocked(state.hoveredDroneColor)
         ? ''
-        : isAchievementColorId(state.hoveredDroneColor)
+        : isPaletteAchievement(state.hoveredDroneColor)
           ? ' (???)'
           : ' (Boutique)';
       subEl.textContent = `Aperçu Drone : ${getColorLabel('hunter', state.hoveredDroneColor)}${lockSuffix}`;
@@ -441,7 +457,7 @@ async function handleSelectColor(role: LockerRoleTab, colorId: CharacterColorId)
   if (!isColorUnlocked(colorId)) {
     const hint = getCharacterColorOption(colorId)?.achievementHint;
     showNotification(
-      isAchievementColorId(colorId)
+      isPaletteAchievement(colorId)
         ? `Couleur verrouillée — ${hint || '???'}`
         : 'Couleur verrouillée — achetez-la dans la Boutique pour la débloquer !'
     );
@@ -528,7 +544,7 @@ async function handleSelectDroneColor(colorId: CharacterColorId): Promise<void> 
   if (!isColorUnlocked(colorId)) {
     const hint = getCharacterColorOption(colorId)?.achievementHint;
     showNotification(
-      isAchievementColorId(colorId)
+      isPaletteAchievement(colorId)
         ? `Couleur verrouillée — ${hint || '???'}`
         : "Couleur verrouillée — achetez-la dans la Boutique pour l'équiper sur votre Drone !"
     );
@@ -893,7 +909,7 @@ function renderAvailableSection(): void {
 }
 
 function renderGemFacetOverlay(colorId: CharacterColorId): string {
-  if (!isAchievementColorId(colorId)) return '';
+  if (!isPaletteAchievement(colorId)) return '';
 
   const crownHighlight =
     colorId === 'diamond' || colorId === 'silver' || colorId === 'platinum'
@@ -947,14 +963,18 @@ function renderColorCircleItem(
   const circleBg = opt.swatchGradient || hex;
   const label = role === 'hunter' ? opt.hunterBaseLabel : opt.propBaseLabel;
   const unlocked = isColorUnlocked(opt.id);
-  const isAchievement = isAchievementColorId(opt.id);
+  const isAchievement = opt.unlockSource === 'achievement';
   const isActive = opt.id === activeColor && unlocked;
   const dataAttr = choiceKind === 'drone' ? 'data-drone-choice' : 'data-color-choice';
   const equipVerb = choiceKind === 'drone' ? 'Équiper sur le Drone' : 'Équiper';
-  const lockDesc = isAchievement
+  const lockDesc = !opt.isActive
+    ? 'Palette archivée'
+    : isAchievement
     ? (opt.achievementHint || '???')
     : 'Disponible en Boutique';
-  const lockTag = isAchievement
+  const lockTag = !opt.isActive
+    ? '<span class="fn-locked-tag">Archivée</span>'
+    : isAchievement
     ? '<span class="fn-locked-tag is-achievement">???</span>'
     : '<span class="fn-locked-tag">Boutique</span>';
 
@@ -1031,7 +1051,7 @@ function renderColorSubTab(area: HTMLElement, role: LockerRoleTab): void {
       <p class="fn-color-lead">${subtitle}</p>
 
       <div class="fn-color-circles-grid" role="group" aria-label="${title}">
-        ${CHARACTER_COLOR_OPTIONS.map((opt) => renderColorCircleItem(opt, role, activeColor, 'color')).join('')}
+        ${runtimeColorOptions.map((opt) => renderColorCircleItem(opt, role, activeColor, 'color')).join('')}
       </div>
     </div>
   `;
@@ -1153,7 +1173,7 @@ function renderDroneSubTab(area: HTMLElement): void {
       <p class="fn-color-lead">Survolez un rond pour un aperçu en direct sur votre Drone. Cliquez pour équiper.</p>
 
       <div class="fn-color-circles-grid" role="group" aria-label="Couleur du Drone">
-        ${CHARACTER_COLOR_OPTIONS.map((opt) => renderColorCircleItem(opt, 'hunter', state.droneColor, 'drone')).join('')}
+        ${runtimeColorOptions.map((opt) => renderColorCircleItem(opt, 'hunter', state.droneColor, 'drone')).join('')}
       </div>
     </div>
   `;
@@ -1469,6 +1489,7 @@ export function renderLocker(): string {
 }
 
 async function loadLockerData(): Promise<void> {
+  try { applyPaletteCatalog(await fetchPaletteCatalog()); } catch { /* conserve le dernier catalogue accessible */ }
   if (!getSession()) {
     const guest = loadGuestCharacterColors();
     const guestTauntIds = loadGuestTauntSlots();

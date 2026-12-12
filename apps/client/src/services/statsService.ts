@@ -215,18 +215,20 @@ export class StatsServiceError extends Error {
   }
 }
 
-async function statsRequest<T>(path: string): Promise<T> {
+async function statsRequest<T>(path: string, requireAuth = true): Promise<T> {
   const token = getToken();
   const authHeader = getAuthorizationHeader();
 
-  if (!token || !authHeader) {
+  if (requireAuth && (!token || !authHeader)) {
     throw new StatsServiceError('Non connecté.', 401);
   }
 
   const headers = new Headers({
     Accept: 'application/json',
-    Authorization: authHeader,
   });
+  if (authHeader) {
+    headers.set('Authorization', authHeader);
+  }
 
   let response: Response;
   try {
@@ -277,7 +279,7 @@ export async function fetchGlobalStats(forceRefresh = false): Promise<GlobalStat
     return cachedGlobalStats.payload;
   }
 
-  const payload = await statsRequest<GlobalStatsPayload>('/global');
+  const payload = await statsRequest<GlobalStatsPayload>('/global', false);
   cachedGlobalStats = {
     payload,
     timestamp: Date.now(),

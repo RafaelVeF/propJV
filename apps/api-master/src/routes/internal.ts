@@ -1,9 +1,10 @@
 import { Router, Request, Response } from 'express';
-import { DEFAULT_MAP_ID } from '@prop-hunt/shared';
+import { DEFAULT_MAP_ID, type InstanceSample } from '@prop-hunt/shared';
 import type { RowDataPacket } from 'mysql2';
 import { pool } from '../db.js';
 import { getMongoDb } from '../mongo.js';
 import { requireInternalSecret } from '../middlewares/requireInternalSecret.js';
+import { metricsSchema } from '../services/instanceMonitoring.js';
 import {
     normalizeIncomingMapInternalName,
     persistMatchReport,
@@ -16,6 +17,7 @@ const router: Router = Router();
 router.use(requireInternalSecret);
 
 interface HeartbeatBody {
+    metrics?: unknown;
     serverId?: string;
     name?: string;
     host?: string;
@@ -47,6 +49,11 @@ router.post('/servers/heartbeat', async (req: Request, res: Response): Promise<v
         }
 
         const now = new Date();
+        const metrics = body.metrics === undefined ? null : metricsSchema.safeParse(body.metrics);
+        if (metrics && !metrics.success) {
+            res.status(400).json({ success: false, message: 'Métriques invalides.' });
+            return;
+        }
         const payload = {
             serverId,
             name: body.name || serverId,
@@ -58,12 +65,21 @@ router.post('/servers/heartbeat', async (req: Request, res: Response): Promise<v
             maxPlayers: Math.max(1, Math.floor(Number(body.maxPlayers) || 16)),
             lastHeartbeat: now,
             updatedAt: now,
+            metrics: metrics?.success ? metrics.data : null,
         };
 
         const db = await getMongoDb();
         await db.collection('active_servers').updateOne(
             { serverId },
             { $set: payload },
+            { upsert: true }
+        );
+        // Separate from the public directory's 20-second TTL; _id makes upserts unique.
+        await db.collection<{ _id: string; metricHistory?: InstanceSample[] }>('admin_instances').updateOne(
+            { _id: serverId },
+            { $set: payload, ...(metrics?.success ? {
+                $push: { metricHistory: { $each: [{ at: now.toISOString(), metrics: { ...metrics.data, rooms: [] } }], $slice: -75 } }
+            } : {}) },
             { upsert: true }
         );
 

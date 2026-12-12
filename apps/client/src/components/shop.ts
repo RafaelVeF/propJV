@@ -3,16 +3,19 @@ import { fetchShopCatalog, buyShopItem } from '../services/shopService';
 import { getSession, onAuthChange } from '../services/authService';
 import {
   DEFAULT_HUNTER_EMOTES,
-  SHOP_COLOR_CATALOG,
   SHOP_HAT_CATALOG,
   type CharacterColorId,
   type CharacterHatId,
+  type CharacterPaletteDefinition,
   type ShopItem,
   type ShopItemCategory
 } from '@prop-hunt/shared';
 import { CharacterPodium, type PodiumCharacterMode } from './characterPodium';
 import { getEquipmentHatCanvas } from '../game/render/hatOverlay';
 import { getRecoloredSpriteSource } from '../game/render/paletteSwap';
+import { setPaletteCatalog } from '../game/render/paletteSwap';
+import { fetchPaletteCatalog } from '../services/paletteService';
+import { escapeHtml } from '../utils/html';
 import {
   iconPalette,
   iconHat,
@@ -59,6 +62,87 @@ let currentAudioInstance: HTMLAudioElement | null = null;
 let toastTimeout: number | null = null;
 let shopHunterPreviewImg: HTMLImageElement | null = null;
 let shopDuckPreviewImg: HTMLImageElement | null = null;
+let fetchPaletteCatalogCache: CharacterPaletteDefinition[] = [];
+
+const SHOP_CATEGORIES = new Set<ShopItemCategory>(['TAUNT', 'EMOTE', 'COLOR', 'HAT']);
+const SHOP_COLOR_ID_PATTERN = /^[a-z][a-z0-9_]{1,63}$/;
+const SHOP_ITEM_ID_PATTERN = /^(?:taunt|color|hat|emote)_[a-z0-9_-]{1,90}$/;
+const SAFE_ASSET_PATH_PATTERN = /^\/assets\/[a-z0-9/_-]+\.(?:ogg|wav|mp3)$/i;
+const SHOP_HEX_COLOR_PATTERN = /^#[0-9a-f]{6}$/i;
+const SHOP_GRADIENT_PATTERN = /^linear-gradient\(\s*(?:360|3[0-5]\d|[12]\d\d|\d?\d)deg\s*,\s*(?:#[0-9a-f]{6}\s+(?:100|[1-9]?\d)%\s*,\s*){1,4}#[0-9a-f]{6}\s+(?:100|[1-9]?\d)%\s*\)$/i;
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function safeAssetPath(value: unknown): string | undefined {
+  return typeof value === 'string' && value.length <= 255 && !value.includes('..') && SAFE_ASSET_PATH_PATTERN.test(value)
+    ? value
+    : undefined;
+}
+
+function normalizeShopItem(value: unknown): ShopItem | null {
+  if (!isRecord(value) || typeof value.id !== 'string' || !SHOP_ITEM_ID_PATTERN.test(value.id) ||
+      typeof value.category !== 'string' || !SHOP_CATEGORIES.has(value.category as ShopItemCategory) ||
+      !Number.isSafeInteger(value.numericId) || Number(value.numericId) < 1 ||
+      typeof value.name !== 'string' || value.name.length < 1 || value.name.length > 100 ||
+      typeof value.description !== 'string' || value.description.length > 1000 ||
+      !Number.isSafeInteger(value.price) || Number(value.price) < 0 || Number(value.price) > 1_000_000 ||
+      typeof value.isOwned !== 'boolean') {
+    return null;
+  }
+
+  const category = value.category as ShopItemCategory;
+  const numericId = Number(value.numericId);
+  const price = Number(value.price);
+  if (value.isDefault !== undefined && typeof value.isDefault !== 'boolean') return null;
+
+  const item: ShopItem = {
+    id: value.id,
+    numericId,
+    category,
+    name: value.name,
+    description: value.description,
+    price,
+    icon: typeof value.icon === 'string' && /^[a-z_-]{1,30}$/i.test(value.icon) ? value.icon : 'megaphone',
+    isOwned: value.isOwned,
+    isDefault: value.isDefault === true,
+  };
+
+  if (category === 'COLOR') {
+    if (typeof value.colorId !== 'string' || !SHOP_COLOR_ID_PATTERN.test(value.colorId) ||
+        value.id !== `color_${value.colorId}` || typeof value.swatchHex !== 'string' ||
+        !SHOP_HEX_COLOR_PATTERN.test(value.swatchHex)) return null;
+    item.colorId = value.colorId;
+    item.swatchHex = value.swatchHex;
+    if (typeof value.swatchGradient === 'string' && SHOP_GRADIENT_PATTERN.test(value.swatchGradient)) {
+      item.swatchGradient = value.swatchGradient;
+    }
+  } else if (category === 'HAT') {
+    const hat = SHOP_HAT_CATALOG.find(candidate => candidate.hatId === value.hatId);
+    if (!hat || value.id !== `hat_${hat.hatId}`) return null;
+    item.hatId = hat.hatId;
+  } else if (category === 'TAUNT') {
+    const audioPath = safeAssetPath(value.assetPath);
+    if (value.id !== `taunt_${numericId}` || !audioPath ||
+        typeof value.cooldown !== 'number' || !Number.isFinite(value.cooldown) || value.cooldown < 0 || value.cooldown > 120) return null;
+    item.assetPath = audioPath;
+    item.cooldown = value.cooldown;
+  } else {
+    const emoteIndex = DEFAULT_HUNTER_EMOTES.findIndex(candidate => value.id === `emote_${candidate.id}`);
+    const emote = DEFAULT_HUNTER_EMOTES[emoteIndex];
+    if (!emote || numericId !== emoteIndex + 1) return null;
+    item.assetPath = emote.assetPath;
+    item.previewFrame = emote.previewFrame;
+  }
+
+  return item;
+}
+
+function normalizeShopItems(value: unknown): ShopItem[] {
+  if (!Array.isArray(value)) return [];
+  return value.slice(0, 500).map(normalizeShopItem).filter((item): item is ShopItem => item !== null);
+}
 
 function ensureShopPreviewImages(): {
   hunterImg: HTMLImageElement;
@@ -78,7 +162,7 @@ function ensureShopPreviewImages(): {
 }
 
 function buildGuestPreviewCatalog(): ShopItem[] {
-  const colorItems: ShopItem[] = SHOP_COLOR_CATALOG.map((c) => ({
+  const colorItems: ShopItem[] = fetchPaletteCatalogCache.filter(c => c.isActive && c.unlockSource === 'shop').map((c) => ({
     id: `color_${c.colorId}`,
     numericId: c.numericId,
     category: 'COLOR',
@@ -291,6 +375,14 @@ function getShopCategoryLabel(category: ShopItemCategory): string {
 function hydrateShopCardCanvases(): void {
   const { hunterImg, duckImg } = ensureShopPreviewImages();
 
+  state.items.filter(item => item.category === 'COLOR').forEach(item => {
+    const swatch = document.querySelector<HTMLElement>(`[data-shop-swatch-id="${item.colorId}"]`);
+    if (!swatch) return;
+    const gradient = item.swatchGradient;
+    const isSafeGradient = Boolean(gradient && /^linear-gradient\(\s*(?:360|3[0-5]\d|[12]\d\d|\d?\d)deg\s*,\s*(?:#[0-9a-f]{6}\s+(?:100|[1-9]?\d)%\s*,\s*){1,4}#[0-9a-f]{6}\s+(?:100|[1-9]?\d)%\s*\)$/i.test(gradient));
+    swatch.style.background = isSafeGradient ? gradient! : (/^#[0-9a-f]{6}$/i.test(item.swatchHex || '') ? item.swatchHex! : '#dc2626');
+  });
+
   document.querySelectorAll<HTMLCanvasElement>('[data-shop-color-role]').forEach((canvas) => {
     const role = canvas.dataset.shopColorRole === 'duck' ? 'duck' : 'hunter';
     const colorId = (canvas.dataset.shopColorId || 'base') as CharacterColorId;
@@ -340,13 +432,12 @@ function hydrateShopCardCanvases(): void {
 // -------------------------------------------------------------------------
 function renderCardVisualHtml(item: ShopItem): string {
   if (item.category === 'COLOR' && item.colorId) {
-    const bgStyle = item.swatchGradient || item.swatchHex || '#dc2626';
     return `
       <div class="fn-shop-color-visual" aria-hidden="true">
-        <div class="fn-shop-color-swatch-glow" style="background: ${bgStyle};"></div>
+        <div class="fn-shop-color-swatch-glow" data-shop-swatch-id="${escapeHtml(item.colorId)}"></div>
         <div class="fn-shop-color-duo">
-          <canvas class="fn-shop-mini-canvas" width="66" height="66" data-shop-color-role="hunter" data-shop-color-id="${item.colorId}"></canvas>
-          <canvas class="fn-shop-mini-canvas" width="62" height="62" data-shop-color-role="duck" data-shop-color-id="${item.colorId}"></canvas>
+          <canvas class="fn-shop-mini-canvas" width="66" height="66" data-shop-color-role="hunter" data-shop-color-id="${escapeHtml(item.colorId)}"></canvas>
+          <canvas class="fn-shop-mini-canvas" width="62" height="62" data-shop-color-role="duck" data-shop-color-id="${escapeHtml(item.colorId)}"></canvas>
         </div>
       </div>
     `;
@@ -355,7 +446,7 @@ function renderCardVisualHtml(item: ShopItem): string {
   if (item.category === 'HAT' && item.hatId) {
     return `
       <div class="fn-shop-hat-visual" aria-hidden="true">
-        <canvas class="fn-shop-hat-canvas" width="112" height="68" data-shop-hat="${item.hatId}"></canvas>
+        <canvas class="fn-shop-hat-canvas" width="112" height="68" data-shop-hat="${escapeHtml(item.hatId)}"></canvas>
       </div>
     `;
   }
@@ -373,7 +464,7 @@ function renderCardVisualHtml(item: ShopItem): string {
       const posY = rows > 1 ? (row / (rows - 1)) * 100 : 0;
       return `
         <div class="fn-emote-portrait fn-shop-emote-large" aria-hidden="true">
-          <div class="fn-emote-sheet-crop" style="background-image: url('${def.assetPath}'); background-size: ${cols * 100}% ${rows * 100}%; background-position: ${posX}% ${posY}%;"></div>
+          <div class="fn-emote-sheet-crop" style="background-image: url('${escapeHtml(def.assetPath)}'); background-size: ${cols * 100}% ${rows * 100}%; background-position: ${posX}% ${posY}%;"></div>
         </div>
       `;
     }
@@ -483,7 +574,7 @@ function openItemInspection(item: ShopItem): void {
       inspectSpecsBox.innerHTML = `
         <div class="fn-inspect-spec-row">
           <span>Temps de recharge :</span>
-          <strong>${item.cooldown ?? 5} secondes</strong>
+          <strong>${escapeHtml(item.cooldown ?? 5)} secondes</strong>
         </div>
       `;
       inspectSpecsBox.style.display = 'flex';
@@ -505,7 +596,7 @@ function openItemInspection(item: ShopItem): void {
     } else if (!isLoggedIn) {
       inspectActionSlot.innerHTML = `
         <button type="button" class="fn-inspect-btn btn-cannot-afford" disabled>
-          ${iconLock(15)} <span>Connectez-vous pour acheter (${item.price} pièces)</span>
+          ${iconLock(15)} <span>Connectez-vous pour acheter (${escapeHtml(item.price)} pièces)</span>
         </button>
       `;
     } else if (isPurchasing) {
@@ -515,16 +606,16 @@ function openItemInspection(item: ShopItem): void {
     } else if (!canAfford) {
       inspectActionSlot.innerHTML = `
         <button type="button" class="fn-inspect-btn btn-cannot-afford" disabled>
-          Pièces insuffisantes (${item.price} pièces)
+          Pièces insuffisantes (${escapeHtml(item.price)} pièces)
         </button>
       `;
     } else {
       inspectActionSlot.innerHTML = `
         <button type="button" class="fn-inspect-btn btn-buy-primary" id="btn-inspect-buy"
-                data-buy-category="${item.category}"
-                data-buy-id="${item.numericId}"
-                data-item-name="${item.name}">
-          <span>ACHETER POUR ${item.price}</span> ${COIN_ICON_HTML}
+                data-buy-category="${escapeHtml(item.category)}"
+                data-buy-id="${escapeHtml(item.numericId)}"
+                data-item-name="${escapeHtml(item.name)}">
+          <span>ACHETER POUR ${escapeHtml(item.price)}</span> ${COIN_ICON_HTML}
         </button>
       `;
     }
@@ -590,7 +681,7 @@ function renderShopCatalog(): void {
       } else {
         priceHtml = `
           <span class="fn-tile-price-tag ${canAfford ? 'can-afford' : 'locked'}">
-            ${COIN_ICON_HTML} <span>${item.price}</span>
+            ${COIN_ICON_HTML} <span>${escapeHtml(item.price)}</span>
           </span>
         `;
       }
@@ -600,11 +691,11 @@ function renderShopCatalog(): void {
 
       return `
         <div class="fn-shop-card ${item.isOwned ? 'is-owned' : ''} ${isPureVisual ? 'fn-shop-pure-card' : ''}"
-             data-shop-id="${item.id}"
-             data-shop-cat="${item.category}"
-             data-shop-num="${item.numericId}"
-             data-preview-path="${item.assetPath || ''}"
-             title="${item.name} — Clic gauche : inspecter${item.category === 'TAUNT' ? ' • Clic droit : écouter' : ''}">
+             data-shop-id="${escapeHtml(item.id)}"
+             data-shop-cat="${escapeHtml(item.category)}"
+             data-shop-num="${escapeHtml(item.numericId)}"
+             data-preview-path="${escapeHtml(item.assetPath || '')}"
+             title="${escapeHtml(item.name)} — Clic gauche : inspecter${item.category === 'TAUNT' ? ' • Clic droit : écouter' : ''}">
           
           <div class="fn-shop-card-badge-row fn-shop-badge-right">
             ${priceHtml}
@@ -618,7 +709,7 @@ function renderShopCatalog(): void {
             !isPureVisual
               ? `
                 <div class="fn-shop-card-info">
-                  <h4 class="fn-shop-card-title">${item.name}</h4>
+                  <h4 class="fn-shop-card-title">${escapeHtml(item.name)}</h4>
                   <span class="fn-shop-card-category">${categoryLabel}</span>
                 </div>
               `
@@ -633,8 +724,8 @@ function renderShopCatalog(): void {
               item.category === 'TAUNT'
                 ? `
                   <button type="button" class="btn-quick-listen ${isPlaying ? 'playing' : ''}"
-                          data-preview-id="${item.id}"
-                          data-preview-path="${item.assetPath || ''}"
+                          data-preview-id="${escapeHtml(item.id)}"
+                          data-preview-path="${escapeHtml(item.assetPath || '')}"
                           title="Écouter l'audio">
                     ${isPlaying ? iconAudioLines(15) : iconPlay(14)}
                   </button>
@@ -797,6 +888,12 @@ export function renderShop(): string {
 // -------------------------------------------------------------------------
 export async function loadShopData(): Promise<void> {
   const session = getSession();
+  try {
+    fetchPaletteCatalogCache = await fetchPaletteCatalog();
+    setPaletteCatalog(fetchPaletteCatalogCache);
+  } catch (error) {
+    console.warn('[Boutique] Catalogue palettes indisponible', error);
+  }
   if (!session) {
     state.balance = 0;
     state.items = buildGuestPreviewCatalog();
@@ -810,7 +907,7 @@ export async function loadShopData(): Promise<void> {
     const data = await fetchShopCatalog();
     if (data.success) {
       state.balance = data.balance;
-      state.items = data.items;
+      state.items = normalizeShopItems(data.items);
       updateBalanceDisplay();
       renderShopCatalog();
     }
