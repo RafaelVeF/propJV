@@ -1,0 +1,19 @@
+{
+  "columns": [
+    { "name": "taunt_id", "type": "int", "nullable": false, "primary": true, "required": false, "generated": true, "defaultValue": null },
+    { "name": "internal_name", "type": "varchar(64)", "nullable": false, "primary": false, "required": true, "generated": false, "defaultValue": null },
+    { "name": "price", "type": "int", "nullable": false, "primary": false, "required": true, "generated": false, "defaultValue": "0" },
+    { "name": "rarity", "type": "enum('COMMON','RARE')", "nullable": true, "primary": false, "required": false, "generated": false, "defaultValue": null },
+    { "name": "is_default", "type": "tinyint(1)", "nullable": false, "primary": false, "required": false, "generated": false, "defaultValue": "0" }
+  ],
+  "rows": [
+    { "taunt_id": 4, "internal_name": "quack", "price": 100, "rarity": "COMMON", "is_default": 1 },
+    { "taunt_id": 9, "internal_name": "horn", "price": 300, "rarity": "RARE", "is_default": 0 }
+  ],
+  "versions": ["v-4", "v-9"],
+  "page": 1,
+  "hasMore": true,
+  "searchedColumns": ["internal_name"],
+  "total": 30,
+  "editable": true
+}
