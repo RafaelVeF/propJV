@@ -5,6 +5,7 @@ import { pool } from '../db.js';
 import { getMongoDb } from '../mongo.js';
 import { requireInternalSecret } from '../middlewares/requireInternalSecret.js';
 import { metricsSchema } from '../services/instanceMonitoring.js';
+import { resolveSession } from '../services/sessions.js';
 import {
     normalizeIncomingMapInternalName,
     persistMatchReport,
@@ -147,6 +148,37 @@ router.post('/usernames/check', async (req: Request, res: Response): Promise<voi
     } catch (error) {
         console.error('[Internal] Erreur vérification du pseudo :', (error as Error).message);
         res.status(500).json({ success: false, message: 'Vérification impossible.' });
+    }
+});
+
+// POST /api/internal/sessions/resolve : le serveur de jeu vérifie le jeton d'un joueur.
+// Remplace l'appel à GET /api/auth/me, qui comptait dans la limite par IP de l'API : un client
+// malveillant pouvait épuiser ce quota (toutes les requêtes viennent de l'IP du serveur de jeu)
+// et faire passer les joueurs connectés pour des invités. Les routes internes ne sont pas
+// soumises à cette limite et exigent le secret partagé.
+router.post('/sessions/resolve', async (req: Request, res: Response): Promise<void> => {
+    const token = typeof req.body?.token === 'string' ? req.body.token.trim() : '';
+    if (!token || token.length > 2048) {
+        res.status(400).json({ success: false, message: 'token requis.' });
+        return;
+    }
+    try {
+        const user = await resolveSession(token);
+        if (!user) {
+            res.status(401).json({ success: false, message: 'Session invalide ou expirée.' });
+            return;
+        }
+        const [rows] = await pool.query<RowDataPacket[]>(
+            'SELECT settings FROM users WHERE user_id = ? LIMIT 1',
+            [user.userId]
+        );
+        res.json({
+            success: true,
+            user: { userId: user.userId, username: user.username, settings: rows[0]?.settings ?? null }
+        });
+    } catch (error) {
+        console.error('[Internal] Erreur vérification de session :', (error as Error).message);
+        res.status(503).json({ success: false, message: 'Vérification impossible.' });
     }
 });
 

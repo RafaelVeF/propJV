@@ -32,23 +32,39 @@ interface RawUserSettings {
     propHat?: unknown;
 }
 
-/** Validate the JWT through api-master and use the current database username. */
+/** Forme d'un JWT (trois segments) : évite d'appeler l'API pour un jeton manifestement faux. */
+const JWT_SHAPE = /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/;
+
+/**
+ * Validate the session through api-master and use the current database username.
+ *
+ * Passe par la route interne `/api/internal/sessions/resolve` (protégée par le secret partagé,
+ * non soumise à la limite par IP) : l'ancienne route publique `/api/auth/me` comptait dans le
+ * quota de 300 requêtes par minute de l'adresse du serveur de jeu, qu'un client malveillant
+ * pouvait épuiser avec de faux jetons.
+ */
 export async function fetchAuthenticatedPlayerIdentity(
     token: string,
     apiOrigin: string,
-    fetcher: typeof fetch = fetch
+    fetcher: typeof fetch = fetch,
+    internalSecret: string = process.env.INTERNAL_API_SECRET?.trim() ?? ''
 ): Promise<AuthenticatedPlayerIdentity | null> {
     const cleanToken = token.trim();
     let cleanOrigin = apiOrigin.trim();
     while (cleanOrigin.endsWith('/')) {
         cleanOrigin = cleanOrigin.slice(0, -1);
     }
-    if (!cleanToken || !cleanOrigin) return null;
+    if (!cleanToken || !cleanOrigin || !internalSecret) return null;
+    if (cleanToken.length > 2048 || !JWT_SHAPE.test(cleanToken)) return null;
 
     try {
-        const response = await fetcher(`${cleanOrigin}/api/auth/me`, {
-            method: 'GET',
-            headers: { Authorization: `Bearer ${cleanToken}` }
+        const response = await fetcher(`${cleanOrigin}/api/internal/sessions/resolve`, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'x-internal-secret': internalSecret
+            },
+            body: JSON.stringify({ token: cleanToken })
         });
         if (!response.ok) return null;
 
