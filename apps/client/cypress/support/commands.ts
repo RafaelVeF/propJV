@@ -61,9 +61,10 @@ function isStaticResponse(value: object): value is Partial<StaticResponse> {
 }
 
 Cypress.Commands.add('mockApi', (method, path, response, alias) => {
-  const url = `${Cypress.expose('apiUrl')}/api${path}`;
+  // Correspondance sur le chemin uniquement : les paramètres de requête (?page=…) sont ignorés.
+  const api = new URL(Cypress.expose('apiUrl'));
   const staticResponse = isStaticResponse(response) ? response : { statusCode: 200, body: response };
-  const chain = cy.intercept({ method, url }, staticResponse);
+  const chain = cy.intercept({ method, hostname: api.hostname, port: Number(api.port || 80), pathname: `/api${path}` }, staticResponse);
   return alias ? chain.as(alias) : chain;
 });
 
