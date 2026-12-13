@@ -162,7 +162,7 @@ export function renderGameView(): string {
       </div>
 
       <!-- Barre d'aide des touches (bas gauche) -->
-      <div id="game-controls-bar" class="hud-panel" style="position: absolute; bottom: 20px; left: 20px; z-index: 20; pointer-events: none; border-radius: 8px; padding: 6px 12px; font-size: 12px; color: #94a3b8;">
+      <div id="game-controls-bar" class="hud-panel" style="display: none; position: absolute; bottom: 20px; left: 20px; z-index: 20; pointer-events: none; border-radius: 8px; padding: 6px 12px; font-size: 12px; color: #94a3b8;">
         [ZQSD] Bouger • [SHIFT] Précision • [ESPACE] Figer • [A] Clone • [C] Récupérer • [E] Props • [F] Taunts • [R] Rotation • [T] Chat • [Échap] Menu
       </div>
     </div>
