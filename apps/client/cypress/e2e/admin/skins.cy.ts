@@ -27,13 +27,16 @@ describe('Dashboard admin — Skins', () => {
       cy.get('.skin-grid .skin-card').should('have.length', 3);
 
       skinCard('Rouge').within(() => {
-        cy.get('.skin-meta').first().should('have.text', 'red · 100 pièces · Boutique');
-        cy.contains('.skin-meta', '#dc2626 · Unie · Active');
+        cy.get('.skin-meta').first().should('have.text', 'red');
+        cy.get('.skin-source-badge').should('have.text', 'Boutique');
+        cy.get('.skin-card-facts').should('contain.text', '100 pièces').and('contain.text', 'Classique').and('contain.text', 'Active');
+        cy.contains('.skin-meta', '#dc2626 · Couleur unie');
         cy.get('canvas[data-color-role="hunter"]').should('exist');
         cy.get('canvas[data-color-role="prop"]').should('exist');
       });
       skinCard('Violet').within(() => {
-        cy.contains('.skin-meta', '#7c3aed → #38bdf8 · Active');
+        cy.contains('.skin-meta', '#7c3aed → #38bdf8');
+        cy.get('.skin-card-facts').should('contain.text', 'Dégradé').and('contain.text', 'Active');
         cy.contains('Aucune description.');
       });
     });
@@ -41,7 +44,7 @@ describe('Dashboard admin — Skins', () => {
     it("distingue une palette archivée (pas de bouton Archiver)", () => {
       skinCard('Émeraude')
         .should('have.class', 'is-archived')
-        .and('contain.text', 'Succès')
+        .and('contain.text', 'Quête')
         .and('contain.text', 'Archivée')
         .find('[data-color-archive]')
         .should('not.exist');
@@ -105,7 +108,7 @@ describe('Dashboard admin — Skins', () => {
 
       cy.get('.skin-add').click();
       cy.get('.skin-edit-form [name="colorId"]').type('brouillon');
-      cy.get('.skin-cancel').click();
+      cy.get('.skin-form-actions .skin-cancel').click();
 
       cy.get('.skin-editor').should('not.be.visible');
       cy.get('@createPalette.all').should('have.length', 0);
@@ -139,7 +142,8 @@ describe('Dashboard admin — Skins', () => {
       cy.get('.skin-edit-form').contains('button', 'Enregistrer').click();
 
       cy.wait('@createPalette');
-      cy.get('.skin-color-status').should('have.text', 'Ce nom technique existe déjà.');
+      cy.get('.skin-form-status').should('have.text', 'Ce nom technique existe déjà.');
+      cy.get('.skin-edit-form [type="submit"]').should('not.be.disabled');
       cy.get('.skin-editor').should('be.visible');
     });
   });
