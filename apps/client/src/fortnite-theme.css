@@ -1515,11 +1515,44 @@
   margin: 0.35rem 0 1.4rem;
 }
 
-.fn-color-circles-grid {
+.fn-color-option-groups {
+  display: grid;
+  gap: clamp(1.25rem, 3vw, 2rem);
+}
+
+.fn-color-group { min-width: 0; }
+
+.fn-color-group-title {
   display: flex;
-  flex-wrap: wrap;
-  gap: 1.75rem;
-  padding: 0.75rem 0.25rem;
+  align-items: center;
+  gap: 9px;
+  margin: 0 0 8px;
+  color: var(--color-text);
+  font-size: 0.86rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.fn-color-group-title span {
+  display: inline-grid;
+  place-items: center;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 6px;
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  border-radius: 999px;
+  color: var(--color-text-muted);
+  font-size: 0.7rem;
+  letter-spacing: 0;
+}
+
+.fn-color-circles-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(88px, 104px));
+  align-items: start;
+  gap: clamp(1rem, 2.5vw, 1.6rem);
+  padding: 0.65rem 0.25rem 0.25rem;
 }
 
 .fn-color-choice-wrap {
@@ -2021,7 +2054,7 @@
 }
 
 .fn-inspect-role-btn.is-active {
-  background: linear-gradient(135deg, #38bdf8, #6366f1);
+  background: linear-gradient(135deg, #38bdf8, #0284c7);
   color: #ffffff;
 }
 
@@ -2031,9 +2064,34 @@
   box-shadow: 0 4px 14px rgba(239, 68, 68, 0.45);
 }
 
+.fn-inspect-role-btn.theme-duck.is-active {
+  background: linear-gradient(135deg, #38bdf8, #0284c7);
+  color: #ffffff;
+  box-shadow: 0 4px 14px rgba(56, 189, 248, 0.45);
+}
+
 .fn-inspect-overlay.is-hunter-theme .fn-inspect-modal {
+  border: 2px solid rgba(239, 68, 68, 0.78);
+  box-shadow:
+    0 25px 60px rgba(0, 0, 0, 0.82),
+    0 0 46px rgba(239, 68, 68, 0.28),
+    inset 0 0 22px rgba(239, 68, 68, 0.08);
+}
+
+.fn-inspect-overlay.is-prop-theme .fn-inspect-modal {
+  border: 2px solid rgba(56, 189, 248, 0.92);
+  box-shadow:
+    0 25px 60px rgba(0, 0, 0, 0.82),
+    0 0 48px rgba(56, 189, 248, 0.36),
+    inset 0 0 24px rgba(56, 189, 248, 0.1);
+}
+
+.fn-inspect-overlay.is-hunter-theme .fn-inspect-role-switch {
   border-color: rgba(239, 68, 68, 0.45);
-  box-shadow: 0 25px 60px rgba(0, 0, 0, 0.82), 0 0 42px rgba(239, 68, 68, 0.2);
+}
+
+.fn-inspect-overlay.is-prop-theme .fn-inspect-role-switch {
+  border-color: rgba(56, 189, 248, 0.55);
 }
 
 /* Verrouillage visuel Casier (couleurs / chapeaux non achetés en mode connecté) */

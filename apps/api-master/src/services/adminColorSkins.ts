@@ -1,9 +1,18 @@
 import type { RowDataPacket } from 'mysql2';
 import { z } from 'zod';
+import { normalizePaletteAppearance, type CharacterColorUnlockSource } from '@prop-hunt/shared';
 import { pool } from '../db.js';
 
 const gradientPattern = /^linear-gradient\(\s*(?:360|3[0-5]\d|[12]\d\d|\d?\d)deg\s*,\s*(?:#[0-9a-f]{6}\s+(?:100|[1-9]?\d)%\s*,\s*){1,4}#[0-9a-f]{6}\s+(?:100|[1-9]?\d)%\s*\)$/i;
 const hex = z.string().regex(/^#[0-9a-fA-F]{6}$/);
+const appearanceSchema = z.object({
+  gradientMidpoint: z.number().int().min(5).max(95),
+  finishStyle: z.enum(['STANDARD', 'METALLIC', 'CRYSTAL']),
+  highlightHex: hex,
+  sparkleHex: hex,
+  facetHex: hex.optional(),
+  finishIntensity: z.number().int().min(0).max(100),
+}).optional();
 const paletteInput = z.object({
   colorId: z.string().trim().regex(/^[a-z][a-z0-9_]{1,63}$/),
   price: z.number().int().min(0).max(1_000_000),
@@ -13,6 +22,7 @@ const paletteInput = z.object({
   primaryHex: hex,
   secondaryHex: z.union([z.literal(''), hex]),
   eyeHex: hex,
+  appearance: appearanceSchema,
   unlockSource: z.enum(['SHOP', 'ACHIEVEMENT']),
   achievementHint: z.string().trim().max(255),
   displayNameFr: z.string().trim().min(1).max(100),
@@ -31,7 +41,10 @@ interface PaletteRow extends RowDataPacket {
 }
 interface ActorRow extends RowDataPacket { user_id: number; username: string }
 interface PaletteSequenceRow extends RowDataPacket { next_id: number }
-function parseRender(value: unknown): { mode: 'SOLID' | 'GRADIENT'; primaryHex: string; secondaryHex: string; eyeHex: string } {
+function parseRender(value: unknown, colorId: string, unlockSource: CharacterColorUnlockSource): {
+  mode: 'SOLID' | 'GRADIENT'; primaryHex: string; secondaryHex: string; eyeHex: string;
+  appearance: ReturnType<typeof normalizePaletteAppearance>;
+} {
   if (typeof value === 'string') { try { value = JSON.parse(value); } catch { value = {}; } }
   const raw = value && typeof value === 'object' ? value as Record<string, unknown> : {};
   return {
@@ -39,6 +52,8 @@ function parseRender(value: unknown): { mode: 'SOLID' | 'GRADIENT'; primaryHex: 
     primaryHex: typeof raw.primaryHex === 'string' ? raw.primaryHex : '#94a3b8',
     secondaryHex: typeof raw.secondaryHex === 'string' ? raw.secondaryHex : '',
     eyeHex: typeof raw.eyeHex === 'string' ? raw.eyeHex : '#22d3ee',
+    appearance: normalizePaletteAppearance(raw.appearance, colorId, unlockSource,
+      typeof raw.primaryHex === 'string' ? raw.primaryHex : '#94a3b8'),
   };
 }
 function displayGradient(input: PaletteInput): string | null {
@@ -46,7 +61,8 @@ function displayGradient(input: PaletteInput): string | null {
   return input.swatchGradient || `linear-gradient(135deg, ${input.primaryHex} 0%, ${input.secondaryHex} 100%)`;
 }
 function mapRow(row: PaletteRow) {
-  const render = parseRender(row.palette_json);
+  const unlockSource: CharacterColorUnlockSource = row.unlock_source === 'ACHIEVEMENT' ? 'achievement' : row.unlock_source === 'FREE' ? 'free' : 'shop';
+  const render = parseRender(row.palette_json, row.color_id, unlockSource);
   return {
     id: Number(row.color_skin_id), colorId: row.color_id, price: Number(row.price), swatchHex: row.swatch_hex,
     swatchGradient: row.swatch_gradient ?? '', ...render, unlockSource: row.unlock_source === 'ACHIEVEMENT' ? 'ACHIEVEMENT' : 'SHOP',
@@ -79,12 +95,12 @@ async function writeTranslations(conn: import('mysql2/promise').PoolConnection, 
   }
 }
 
-async function audit(conn: import('mysql2/promise').PoolConnection, actorId: number, table: string, id: number, before: unknown, after: unknown) {
+async function audit(conn: import('mysql2/promise').PoolConnection, actorId: number, action: 'INSERT' | 'UPDATE', table: string, id: number, before: unknown, after: unknown) {
   const [actors] = await conn.query<ActorRow[]>('SELECT user_id,username FROM users WHERE user_id=? LIMIT 1', [actorId]);
   const actor = actors[0];
   if (!actor) throw new AdminPaletteError('Session administrateur invalide.', 401);
   await conn.execute(`INSERT INTO admin_audit_log (actor_user_id,actor_username,action,table_name,row_key,before_row,after_row)
-    VALUES (?,?,'UPDATE',?,?,?,?)`, [actor.user_id, actor.username, table, JSON.stringify({ color_skin_id: id }), JSON.stringify(before ?? null), JSON.stringify(after)]);
+    VALUES (?,?,?,?,?,?,?)`, [actor.user_id, actor.username, action, table, JSON.stringify({ color_skin_id: id }), JSON.stringify(before ?? null), JSON.stringify(after)]);
 }
 
 export async function createAdminColorSkin(value: unknown, actorId: number) {
@@ -100,11 +116,13 @@ export async function createAdminColorSkin(value: unknown, actorId: number) {
     if (!sequences[0]) throw new AdminPaletteError('Séquence de palettes absente : appliquez la migration 005. ', 503);
     const id = Number(sequences[0].next_id);
     await conn.execute('UPDATE shop_color_skin_id_seq SET next_id=next_id+1 WHERE sequence_id=1');
-    const render = JSON.stringify({ mode: input.mode, primaryHex: input.primaryHex, secondaryHex: input.mode === 'GRADIENT' ? input.secondaryHex : null, eyeHex: input.eyeHex });
+    const appearance = normalizePaletteAppearance(input.appearance, input.colorId,
+      'shop', input.primaryHex);
+    const render = JSON.stringify({ mode: input.mode, primaryHex: input.primaryHex, secondaryHex: input.mode === 'GRADIENT' ? input.secondaryHex : null, eyeHex: input.eyeHex, appearance });
     await conn.execute(`INSERT INTO shop_color_skins (color_skin_id,color_id,price,swatch_hex,swatch_gradient,palette_json,unlock_source,achievement_hint,sort_order,created_by)
       VALUES (?,?,?,?,?,?,?,?,?,?)`, [id,input.colorId,input.price,input.swatchHex,displayGradient(input),render,input.unlockSource,input.achievementHint || null,500,actorId]);
     await writeTranslations(conn,id,input,actorId);
-    await audit(conn,actorId,'shop_color_skins',id,null,input);
+    await audit(conn,actorId,'INSERT','shop_color_skins',id,null,input);
     await conn.commit();
     return { success: true, id };
   } catch (error) { await conn.rollback(); throw error; } finally { conn.release(); }
@@ -125,11 +143,13 @@ export async function updateAdminColorSkin(id: number, value: unknown, actorId: 
     if (!before) throw new AdminPaletteError('Palette introuvable.',404);
     if (before.color_id !== input.colorId) throw new AdminPaletteError('L’identifiant technique ne peut pas être modifié après création.');
     if (before.unlock_source !== input.unlockSource) throw new AdminPaletteError('Le mode de déblocage est fixé à la création pour préserver les acquis.');
-    const render = JSON.stringify({ mode: input.mode, primaryHex: input.primaryHex, secondaryHex: input.mode === 'GRADIENT' ? input.secondaryHex : null, eyeHex: input.eyeHex });
+    const appearance = normalizePaletteAppearance(input.appearance, input.colorId,
+      input.unlockSource === 'ACHIEVEMENT' ? 'achievement' : 'shop', input.primaryHex);
+    const render = JSON.stringify({ mode: input.mode, primaryHex: input.primaryHex, secondaryHex: input.mode === 'GRADIENT' ? input.secondaryHex : null, eyeHex: input.eyeHex, appearance });
     await conn.execute(`UPDATE shop_color_skins SET price=?,swatch_hex=?,swatch_gradient=?,palette_json=?,unlock_source=?,achievement_hint=?,modified_by=? WHERE color_skin_id=?`,
       [input.price,input.swatchHex,displayGradient(input),render,input.unlockSource,input.achievementHint || null,actorId,id]);
     await writeTranslations(conn,id,input,actorId);
-    await audit(conn,actorId,'shop_color_skins',id,before,input);
+    await audit(conn,actorId,'UPDATE','shop_color_skins',id,before,input);
     await conn.commit();
     return { success: true };
   } catch (error) { await conn.rollback(); throw error; } finally { conn.release(); }
@@ -143,7 +163,7 @@ export async function archiveAdminColorSkin(id: number, actorId: number) {
     const [rows] = await conn.query<PaletteRow[]>('SELECT * FROM shop_color_skins WHERE color_skin_id=? FOR UPDATE',[id]);
     if (!rows[0]) throw new AdminPaletteError('Palette introuvable.',404);
     await conn.execute('UPDATE shop_color_skins SET is_active=0,modified_by=? WHERE color_skin_id=?',[actorId,id]);
-    await audit(conn,actorId,'shop_color_skins',id,rows[0],{ isActive: false });
+    await audit(conn,actorId,'UPDATE','shop_color_skins',id,rows[0],{ isActive: false });
     await conn.commit();
     return { success: true };
   } catch (error) { await conn.rollback(); throw error; } finally { conn.release(); }

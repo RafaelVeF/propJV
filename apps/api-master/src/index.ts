@@ -19,6 +19,7 @@ import { initMongo } from './mongo.js';
 import { getInternalApiSecret, getJwtSecret, MissingSecretError } from './config/secrets.js';
 import { assertSecurityMigrationApplied } from './services/sessions.js';
 import { securityHeaders } from './middlewares/securityHeaders.js';
+import { shortCache } from './middlewares/shortCache.js';
 
 dotenv.config();
 
@@ -48,8 +49,6 @@ app.disable('x-powered-by');
 app.use(securityHeaders);
 app.use(cors({ origin: allowedOrigins }));
 app.use(express.json({ limit: '1mb' }));
-app.use('/api/admin', adminRoutes);
-app.use('/api/palettes', paletteRoutes);
 
 // Limite générale par adresse IP sur toute l'API (en plus des limites plus strictes de
 // connexion / inscription / amis) : empêche un script de marteler la base de données.
@@ -62,6 +61,22 @@ app.use(rateLimit({
   skip: (req) => req.path.startsWith('/api/internal') || req.path === '/health' || req.path === '/api/health',
   message: { success: false, message: 'Trop de requêtes, réessayez dans une minute.' }
 }));
+
+// Routes montées APRÈS la limite générale (sinon elles n'étaient pas limitées).
+// Le catalogue de palettes est public : réponse gardée 30 s en mémoire, et vidée dès que
+// l'administration crée, modifie ou archive une palette.
+const palettesCache = shortCache(30 * 1000);
+app.use('/api/admin/palettes', (req, res, next) => {
+  if (req.method !== 'GET') {
+    res.on('finish', () => { if (res.statusCode < 400) palettesCache.clear(); });
+  }
+  next();
+});
+app.use('/api/admin', adminRoutes);
+app.use('/api/palettes', palettesCache, paletteRoutes);
+
+// Statistiques communautaires : publiques et coûteuses (classements, agrégations MongoDB)
+app.use('/api/stats/global', shortCache(60 * 1000));
 
 // Activation des routes d'authentification (/auth et /api/auth pour compatibilité)
 app.use('/auth', authRoutes);

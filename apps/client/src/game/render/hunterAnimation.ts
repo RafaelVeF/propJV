@@ -9,7 +9,7 @@ import { isImageReady, type HunterSpriteKey, type HunterSprites } from '../asset
 import { forEachActiveHunter, type GameState } from '../state';
 import { drawHatOnHunterFrame } from './hatOverlay';
 import { HUNTER_RENDER_CONFIG, HUNTER_SPRITE_SPECS } from './hunterSpriteSpecs';
-import { getRecoloredSpriteSource } from './paletteSwap';
+import { drawPaletteFinishOverlay, getRecoloredSpriteSource } from './paletteSwap';
 
 export const HUNTER_DRAW_SIZE = HUNTER_RENDER_CONFIG.drawSize;
 export const HUNTER_BODY_WIDTH = HUNTER_RENDER_CONFIG.bodyWidth;
@@ -168,7 +168,9 @@ function drawGridFrame(
   posY: number,
   radius: number,
   hatId: CharacterHatId,
-  animKey: string
+  animKey: string,
+  colorId: CharacterColorId,
+  now: number
 ): void {
   const col = frameIndex % cols;
   const row = Math.floor(frameIndex / cols);
@@ -181,6 +183,7 @@ function drawGridFrame(
   ctx.save();
   ctx.imageSmoothingEnabled = false;
   ctx.drawImage(sheet, col * frameWidth, row * frameHeight, frameWidth, frameHeight, drawX, drawY, drawW, drawH);
+  drawPaletteFinishOverlay(ctx, sheet, col * frameWidth, row * frameHeight, frameWidth, frameHeight, drawX, drawY, drawW, drawH, colorId, now);
   drawHatOnHunterFrame(ctx, hatId, animKey, frameIndex, drawX, drawY, drawW, frameWidth);
   ctx.restore();
 }
@@ -212,7 +215,7 @@ export function drawHunterSprite(
       anim.activeEmote = undefined;
     } else if (isImageReady(emoteSheet)) {
       const source = getRecoloredSpriteSource(emoteSheet, 'hunter', hunterColor);
-      drawGridFrame(ctx, source, frameIndex, def.cols, def.frameWidth, def.frameHeight, posX, posY, radius, hunterHat, def.id);
+      drawGridFrame(ctx, source, frameIndex, def.cols, def.frameWidth, def.frameHeight, posX, posY, radius, hunterHat, def.id, hunterColor, now);
       return true;
     }
   }
@@ -225,7 +228,7 @@ export function drawHunterSprite(
   const source = getRecoloredSpriteSource(sheet, 'hunter', hunterColor);
   const frameMs = 1000 / (spec.fps || HUNTER_RENDER_CONFIG.defaultFps);
   const frameIndex = Math.floor(Math.max(0, now - anim.animStartedAt) / frameMs) % spec.frameCount;
-  drawGridFrame(ctx, source, frameIndex, spec.cols, spec.frameWidth, spec.frameHeight, posX, posY, radius, hunterHat, anim.currentKey);
+  drawGridFrame(ctx, source, frameIndex, spec.cols, spec.frameWidth, spec.frameHeight, posX, posY, radius, hunterHat, anim.currentKey, hunterColor, now);
   return true;
 }
 

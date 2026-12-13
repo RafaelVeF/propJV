@@ -1,6 +1,6 @@
 import type { CharacterColorId, CharacterHatId } from '@prop-hunt/shared';
 import { drawHatOnDuckFrame } from './hatOverlay';
-import { getRecoloredSpriteSource } from './paletteSwap';
+import { drawPaletteFinishOverlay, getRecoloredSpriteSource } from './paletteSwap';
 
 /** Animation du personnage joueur dessiné dans les sources Aseprite propPlayer_*. */
 type DuckAnimation =
@@ -170,9 +170,11 @@ export function drawPlayerDuck(
     ctx.translate(x, 0);
     ctx.scale(-1, 1);
     ctx.drawImage(source, sourceX, 0, FRAME_SIZE, FRAME_SIZE, -DRAW_SIZE / 2, drawY, DRAW_SIZE, DRAW_SIZE);
+    drawPaletteFinishOverlay(ctx, source, sourceX, 0, FRAME_SIZE, FRAME_SIZE, -DRAW_SIZE / 2, drawY, DRAW_SIZE, DRAW_SIZE, colorId, now);
     drawHatOnDuckFrame(ctx, hatId, animation, frame, -DRAW_SIZE / 2, drawY, DRAW_SIZE, FRAME_SIZE);
   } else {
     ctx.drawImage(source, sourceX, 0, FRAME_SIZE, FRAME_SIZE, drawX, drawY, DRAW_SIZE, DRAW_SIZE);
+    drawPaletteFinishOverlay(ctx, source, sourceX, 0, FRAME_SIZE, FRAME_SIZE, drawX, drawY, DRAW_SIZE, DRAW_SIZE, colorId, now);
     drawHatOnDuckFrame(ctx, hatId, animation, frame, drawX, drawY, DRAW_SIZE, FRAME_SIZE);
   }
   ctx.restore();

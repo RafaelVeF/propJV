@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import jwt from 'jsonwebtoken';
 import type { RowDataPacket } from 'mysql2';
-import { pool } from '../db.js';
+import { queryWithRetry } from '../db.js';
 import { getJwtSecret } from '../config/secrets.js';
 
 /**
@@ -34,7 +34,10 @@ export interface SessionStore {
     query<T>(sql: string, params?: unknown[]): Promise<[T, unknown]>;
 }
 
-const defaultStore = pool as unknown as SessionStore;
+const defaultStore: SessionStore = {
+    query: <T>(sql: string, params?: unknown[]) =>
+        queryWithRetry(sql, params) as unknown as Promise<[T, unknown]>
+};
 
 export function hashSessionId(sessionId: string): string {
     return crypto.createHash('sha256').update(sessionId, 'utf8').digest('hex');

@@ -13,7 +13,7 @@ import {
 } from '@prop-hunt/shared';
 import { CharacterPodium, type PodiumCharacterMode } from './characterPodium';
 import { getEquipmentHatCanvas } from '../game/render/hatOverlay';
-import { getRecoloredSpriteSource } from '../game/render/paletteSwap';
+import { drawPaletteFinishOverlay, getRecoloredSpriteSource } from '../game/render/paletteSwap';
 import { setPaletteCatalog } from '../game/render/paletteSwap';
 import { fetchPaletteCatalog } from '../services/paletteService';
 import {
@@ -400,6 +400,7 @@ function hydrateShopCardCanvases(): void {
     const dx = Math.round((canvas.width - drawSize) / 2);
     const dy = Math.round((canvas.height - drawSize) / 2 + (role === 'duck' ? 2 : 0));
     ctx.drawImage(source, 0, 0, frameSize, frameSize, dx, dy, drawSize, drawSize);
+    drawPaletteFinishOverlay(ctx, source, 0, 0, frameSize, frameSize, dx, dy, drawSize, drawSize, colorId, performance.now());
   });
 
   document.querySelectorAll<HTMLCanvasElement>('[data-shop-hat]').forEach((canvas) => {
@@ -489,45 +490,48 @@ function syncShopInspectPodium(item: ShopItem): void {
   if (!shopPodiumInstance) return;
 
   const modal = document.getElementById('shop-inspect-overlay');
+  const applyInspectTheme = (isHunter: boolean): void => {
+    shopPodiumInstance?.setGlowTheme(isHunter ? 'red' : 'blue');
+    modal?.classList.toggle('is-hunter-theme', isHunter);
+    modal?.classList.toggle('is-prop-theme', !isHunter);
+  };
 
   if (item.category === 'COLOR') {
-    shopPodiumInstance.setCharacterMode(state.inspectRoleMode);
-    shopPodiumInstance.setGlowTheme(state.inspectRoleMode === 'hunter' ? 'red' : 'cyan');
+    const isHunter = state.inspectRoleMode === 'hunter';
     shopPodiumInstance.setClass(1);
+    shopPodiumInstance.setCharacterMode(state.inspectRoleMode);
     shopPodiumInstance.setEmote(null);
     shopPodiumInstance.setHat('none');
     shopPodiumInstance.setColor(item.colorId || 'base');
     updateInspectRoleToggleUi(true);
-    modal?.classList.toggle('is-hunter-theme', state.inspectRoleMode === 'hunter');
+    applyInspectTheme(isHunter);
   } else if (item.category === 'HAT') {
-    shopPodiumInstance.setCharacterMode(state.inspectRoleMode);
-    shopPodiumInstance.setGlowTheme(state.inspectRoleMode === 'hunter' ? 'red' : 'cyan');
+    const isHunter = state.inspectRoleMode === 'hunter';
     shopPodiumInstance.setClass(1);
+    shopPodiumInstance.setCharacterMode(state.inspectRoleMode);
     shopPodiumInstance.setEmote(null);
     shopPodiumInstance.setColor('base');
     shopPodiumInstance.setHat(item.hatId || 'none');
     updateInspectRoleToggleUi(true);
-    modal?.classList.toggle('is-hunter-theme', state.inspectRoleMode === 'hunter');
+    applyInspectTheme(isHunter);
   } else if (item.category === 'EMOTE') {
     state.inspectRoleMode = 'hunter';
-    shopPodiumInstance.setCharacterMode('hunter');
-    shopPodiumInstance.setGlowTheme('red');
     shopPodiumInstance.setClass(1);
+    shopPodiumInstance.setCharacterMode('hunter');
     shopPodiumInstance.setColor('base');
     shopPodiumInstance.setHat('none');
     shopPodiumInstance.setEmote(item.id.replace('emote_', ''));
     updateInspectRoleToggleUi(false);
-    modal?.classList.add('is-hunter-theme');
+    applyInspectTheme(true);
   } else if (item.category === 'TAUNT') {
     state.inspectRoleMode = 'duck';
-    shopPodiumInstance.setCharacterMode('duck');
-    shopPodiumInstance.setGlowTheme('cyan');
     shopPodiumInstance.setClass(1);
+    shopPodiumInstance.setCharacterMode('duck');
     shopPodiumInstance.setColor('base');
     shopPodiumInstance.setHat('none');
     shopPodiumInstance.setEmote(null);
     updateInspectRoleToggleUi(false);
-    modal?.classList.remove('is-hunter-theme');
+    applyInspectTheme(false);
   }
 }
 
@@ -556,14 +560,16 @@ function openItemInspection(item: ShopItem): void {
     inspectTitle.textContent = item.name.toUpperCase();
   }
   if (inspectCategory) {
-    inspectCategory.textContent =
+    const categorySubText =
       item.category === 'COLOR'
-        ? 'COLORIS MÉTHODE 2'
+        ? ''
         : item.category === 'HAT'
           ? 'ÉQUIPEMENT PIXEL-ART'
           : item.category === 'TAUNT'
             ? 'RÉPLIQUE PROVOCATRICE'
             : 'ÉMOTE ANIMÉE';
+    inspectCategory.textContent = categorySubText;
+    inspectCategory.style.display = categorySubText ? '' : 'none';
   }
   if (inspectDesc) {
     inspectDesc.textContent = item.description || '';

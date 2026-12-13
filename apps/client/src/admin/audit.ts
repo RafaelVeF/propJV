@@ -20,6 +20,34 @@ function formatted(raw: unknown): string {
   catch { return String(raw); }
 }
 
+function asRecord(raw: unknown): Record<string, unknown> | null {
+  if (raw === null || raw === undefined) return null;
+  try {
+    const value = typeof raw === 'string' ? JSON.parse(raw) as unknown : raw;
+    return value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : null;
+  } catch { return null; }
+}
+
+function shortValue(value: unknown): string {
+  if (value === null || value === undefined) return '—';
+  const text = typeof value === 'string' ? value : JSON.stringify(value);
+  return text.length > 100 ? `${text.slice(0, 97)}…` : text;
+}
+
+function renderChanges(entry: AuditEntry): string {
+  const before = asRecord(entry.before_row);
+  const after = asRecord(entry.after_row);
+  const source = entry.action === 'INSERT' ? after : before;
+  const target = entry.action === 'DELETE' ? before : after;
+  if (!source && !target) return '<p class="audit-change-empty">Aucun détail de champ fourni.</p>';
+  const keys = [...new Set([...Object.keys(source ?? {}), ...Object.keys(target ?? {})])];
+  const changes = keys.filter(key => JSON.stringify(source?.[key]) !== JSON.stringify(target?.[key]));
+  if (!changes.length) return '<p class="audit-change-empty">Aucun champ modifié détecté.</p>';
+  return `<p class="audit-change-count">${changes.length} champ${changes.length > 1 ? 's' : ''} ${entry.action === 'INSERT' ? 'ajouté' : entry.action === 'DELETE' ? 'supprimé' : 'modifié'}${changes.length > 1 ? 's' : ''}</p>
+    <ul class="audit-change-list">${changes.slice(0, 6).map(key => `<li><code>${escapeHtml(key)}</code><span>${source && key in source ? escapeHtml(shortValue(source[key])) : '—'}</span><b aria-hidden="true">→</b><span>${target && key in target ? escapeHtml(shortValue(target[key])) : '—'}</span></li>`).join('')}</ul>
+    ${changes.length > 6 ? `<p class="audit-change-empty">+ ${changes.length - 6} autre(s) champ(s), visibles dans le détail complet.</p>` : ''}`;
+}
+
 export function mountAudit(root: HTMLElement, onUnauthorized: () => void): () => void {
   let stopped = false;
   let controller: AbortController | null = null;
@@ -56,9 +84,10 @@ export function mountAudit(root: HTMLElement, onUnauthorized: () => void): () =>
       status.textContent = `${data.total.toLocaleString('fr-FR')} action(s) enregistrée(s). Horaires affichés dans votre fuseau local.`;
       list.innerHTML = data.entries.map(entry => {
         const label = { INSERT: 'Ajout', UPDATE: 'Modification', DELETE: 'Suppression' }[entry.action];
-        return `<article class="audit-entry"><header><strong>${label} · ${escapeHtml(entry.table_name)}</strong>
+        return `<article class="audit-entry"><header><strong class="audit-action-${entry.action.toLowerCase()}">${label} · ${escapeHtml(entry.table_name)}</strong>
           <span>${escapeHtml(entry.actor_username)} (#${escapeHtml(entry.actor_user_id)}) · ${escapeHtml(new Date(entry.occurred_at).toLocaleString('fr-FR'))}</span></header>
           <p>Identifiant : <code>${escapeHtml(formatted(entry.row_key))}</code></p>
+          <section class="audit-change-summary" aria-label="Résumé des changements">${renderChanges(entry)}</section>
           <details><summary>Voir les valeurs avant / après</summary><div class="audit-snapshots">
             <section><h4>Avant</h4><pre>${escapeHtml(formatted(entry.before_row))}</pre></section>
             <section><h4>Après</h4><pre>${escapeHtml(formatted(entry.after_row))}</pre></section>

@@ -1,4 +1,4 @@
-import type { CharacterPaletteDefinition } from '@prop-hunt/shared';
+import { normalizePaletteAppearance, type CharacterPaletteDefinition } from '@prop-hunt/shared';
 import { API_ORIGIN } from './authService';
 
 let lastCatalog: CharacterPaletteDefinition[] = [];
@@ -48,6 +48,7 @@ function parsePalette(value: unknown): CharacterPaletteDefinition | null {
     primaryHex: value.primaryHex,
     ...(value.mode === 'GRADIENT' ? { secondaryHex: value.secondaryHex as string } : {}),
     eyeHex: value.eyeHex,
+    appearance: normalizePaletteAppearance(value.appearance, value.colorId, value.unlockSource, value.primaryHex),
     unlockSource: value.unlockSource,
     isActive: value.isActive,
     ...(typeof value.achievementHint === 'string' ? { achievementHint: value.achievementHint } : {}),
