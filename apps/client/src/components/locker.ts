@@ -367,8 +367,8 @@ function syncPodiumDisplay(): void {
   const shownHat = state.hoveredHat ?? equippedHat;
 
   if (podiumInstance) {
-    podiumInstance.setCharacterMode(isHunter ? 'hunter' : 'duck');
     podiumInstance.setClass(1);
+    podiumInstance.setCharacterMode(isHunter ? 'hunter' : 'duck');
     podiumInstance.setColor(shownColor);
     podiumInstance.setShowDrone(isHunter);
     podiumInstance.setDroneColor(shownDroneColor);
@@ -1079,7 +1079,6 @@ function renderColorSubTab(area: HTMLElement, role: LockerRoleTab): void {
     <div class="fn-section-block">
       <div class="fn-section-header">
         <span class="fn-section-title">${title}</span>
-        <span class="fn-section-sub">Aperçu temps réel Méthode 2</span>
       </div>
       <p class="fn-color-lead">${subtitle}</p>
 
@@ -1111,7 +1110,6 @@ function renderEquipmentSubTab(area: HTMLElement, role: LockerRoleTab): void {
     <div class="fn-section-block">
       <div class="fn-section-header">
         <span class="fn-section-title">${title}</span>
-        <span class="fn-section-sub">Calque Méthode 2</span>
       </div>
       <p class="fn-color-lead">${subtitle}</p>
 
@@ -1199,7 +1197,6 @@ function renderDroneSubTab(area: HTMLElement): void {
     <div class="fn-section-block">
       <div class="fn-section-header">
         <span class="fn-section-title">Drone du Hunter</span>
-        <span class="fn-section-sub">Aperçu temps réel Méthode 2</span>
       </div>
       <p class="fn-color-lead">Survolez un rond pour un aperçu en direct sur votre Drone. Cliquez pour équiper.</p>
 

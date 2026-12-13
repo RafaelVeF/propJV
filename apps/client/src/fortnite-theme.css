@@ -2054,7 +2054,7 @@
 }
 
 .fn-inspect-role-btn.is-active {
-  background: linear-gradient(135deg, #38bdf8, #6366f1);
+  background: linear-gradient(135deg, #38bdf8, #0284c7);
   color: #ffffff;
 }
 
@@ -2064,9 +2064,34 @@
   box-shadow: 0 4px 14px rgba(239, 68, 68, 0.45);
 }
 
+.fn-inspect-role-btn.theme-duck.is-active {
+  background: linear-gradient(135deg, #38bdf8, #0284c7);
+  color: #ffffff;
+  box-shadow: 0 4px 14px rgba(56, 189, 248, 0.45);
+}
+
 .fn-inspect-overlay.is-hunter-theme .fn-inspect-modal {
+  border: 2px solid rgba(239, 68, 68, 0.78);
+  box-shadow:
+    0 25px 60px rgba(0, 0, 0, 0.82),
+    0 0 46px rgba(239, 68, 68, 0.28),
+    inset 0 0 22px rgba(239, 68, 68, 0.08);
+}
+
+.fn-inspect-overlay.is-prop-theme .fn-inspect-modal {
+  border: 2px solid rgba(56, 189, 248, 0.92);
+  box-shadow:
+    0 25px 60px rgba(0, 0, 0, 0.82),
+    0 0 48px rgba(56, 189, 248, 0.36),
+    inset 0 0 24px rgba(56, 189, 248, 0.1);
+}
+
+.fn-inspect-overlay.is-hunter-theme .fn-inspect-role-switch {
   border-color: rgba(239, 68, 68, 0.45);
-  box-shadow: 0 25px 60px rgba(0, 0, 0, 0.82), 0 0 42px rgba(239, 68, 68, 0.2);
+}
+
+.fn-inspect-overlay.is-prop-theme .fn-inspect-role-switch {
+  border-color: rgba(56, 189, 248, 0.55);
 }
 
 /* Verrouillage visuel Casier (couleurs / chapeaux non achetés en mode connecté) */

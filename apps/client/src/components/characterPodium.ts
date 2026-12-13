@@ -9,7 +9,7 @@ import { drawHatOnDuckFrame, drawHatOnHunterFrame } from '../game/render/hatOver
 import { drawPaletteFinishOverlay, getRecoloredSpriteSource } from '../game/render/paletteSwap';
 
 export type PodiumCharacterMode = 'hunter' | 'duck';
-export type PodiumGlowTheme = 'cyan' | 'purple' | 'gold' | 'coral' | 'red';
+export type PodiumGlowTheme = 'cyan' | 'blue' | 'purple' | 'gold' | 'coral' | 'red';
 
 type DuckFacingKey = 'front' | 'right' | 'back' | 'left';
 const DUCK_FACING_ORDER: DuckFacingKey[] = ['front', 'right', 'back', 'left'];
@@ -142,7 +142,7 @@ export class CharacterPodium {
     this.characterMode = mode;
     if (mode === 'duck') {
       this.activeEmoteDef = null;
-      this.glowTheme = 'cyan';
+      this.glowTheme = 'blue';
     } else {
       this.glowTheme = 'coral';
     }
@@ -262,7 +262,10 @@ export class CharacterPodium {
 
     let primaryColor = 'rgba(56, 189, 248,'; // cyan
     let secondaryColor = 'rgba(170, 91, 240,'; // purple
-    if (this.glowTheme === 'gold') {
+    if (this.glowTheme === 'blue') {
+      primaryColor = 'rgba(56, 189, 248,';
+      secondaryColor = 'rgba(2, 132, 199,';
+    } else if (this.glowTheme === 'gold') {
       primaryColor = 'rgba(251, 191, 36,';
       secondaryColor = 'rgba(245, 158, 11,';
     } else if (this.glowTheme === 'purple') {
@@ -312,7 +315,9 @@ export class CharacterPodium {
     ctx.save();
 
     let strokeColor = '#38bdf8';
-    if (this.glowTheme === 'gold') {
+    if (this.glowTheme === 'blue') {
+      strokeColor = '#38bdf8';
+    } else if (this.glowTheme === 'gold') {
       strokeColor = '#fbbf24';
     } else if (this.glowTheme === 'purple') {
       strokeColor = '#aa5bf0';
