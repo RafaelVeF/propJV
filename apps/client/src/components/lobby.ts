@@ -20,7 +20,7 @@ import {
   type RoomVisibility
 } from '@prop-hunt/shared';
 import { drawHatOnHunterFrame } from '../game/render/hatOverlay';
-import { getRecoloredSpriteSource } from '../game/render/paletteSwap';
+import { drawPaletteFinishOverlay, getRecoloredSpriteSource } from '../game/render/paletteSwap';
 import { getMapPreview } from '../game/map/mapPreview';
 import { preloadMap } from '../game/map/mapLoader';
 import { LobbyChatManager } from '../game/ui/LobbyChatManager';
@@ -808,6 +808,7 @@ export function initLobby(): void {
         canvas.width,
         canvas.height
       );
+      drawPaletteFinishOverlay(ctx, source, col * frameW, row * frameH, frameW, frameH, 0, 0, canvas.width, canvas.height, hunterColor, performance.now());
       drawHatOnHunterFrame(
         ctx,
         hunterHat,

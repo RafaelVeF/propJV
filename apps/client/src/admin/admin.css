@@ -134,4 +134,9 @@ body { margin: 0; }
 .skin-manager-tabs button[aria-pressed="true"] { color: #e8edf5; border-color: #54a6ff; }
 .skin-color-preview { display: flex; align-items: center; justify-content: center; gap: 16px; }
 .skin-color-preview canvas { display: block; image-rendering: pixelated; }
+.skin-edit-preview { display: flex; align-items: center; gap: 8px; width: fit-content; margin: 0 0 16px; padding: 8px 14px; border: 1px solid var(--line); border-radius: 10px; background: #10151c; }
+.skin-edit-preview canvas { display: block; width: 72px; height: 64px; image-rendering: pixelated; }
+.skin-edit-preview span { color: var(--muted); font-size: 12px; }
+.skin-form input[type="range"] { accent-color: #69b8ff; padding: 0; }
+.skin-form output { color: #e8edf5; font-variant-numeric: tabular-nums; }
 @media (max-width: 700px) { .admin-sidebar nav { grid-template-columns: repeat(3, minmax(0, 1fr)); } .skin-toolbar { align-items: stretch; flex-direction: column; } .skin-form { grid-template-columns: 1fr; } .skin-form .skin-wide { grid-column: auto; } }

@@ -13,7 +13,7 @@ import {
   type HunterSpriteSpec,
 } from '../game/render/hunterSpriteSpecs';
 import { drawHatOnHunterFrame } from '../game/render/hatOverlay';
-import { getRecoloredSpriteSource } from '../game/render/paletteSwap';
+import { drawPaletteFinishOverlay, getRecoloredSpriteSource } from '../game/render/paletteSwap';
 import { isAuthenticated, onAuthChange } from '../services/authService';
 import { fetchFriendsOverview } from '../services/friendsService';
 import { fetchLockerOverview, loadGuestCharacterColors } from '../services/lockerService';
@@ -167,6 +167,7 @@ function drawSheetFrame(
     drawW,
     drawH
   );
+  drawPaletteFinishOverlay(ctx, source, col * spec.frameWidth, row * spec.frameHeight, spec.frameWidth, spec.frameHeight, drawX, drawY, drawW, drawH, hunterColor, performance.now());
   drawHatOnHunterFrame(ctx, hunterHat, animKey, frameIndex, drawX, drawY, drawW, spec.frameWidth);
   ctx.restore();
 }

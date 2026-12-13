@@ -118,12 +118,62 @@ export interface CharacterPaletteDefinition {
   primaryHex: string;
   secondaryHex?: string;
   eyeHex: string;
+  appearance?: CharacterPaletteAppearance;
   unlockSource: CharacterColorUnlockSource;
   isActive: boolean;
   achievementHint?: string;
 }
 
 export type CharacterColorUnlockSource = 'free' | 'shop' | 'achievement';
+
+export type PaletteFinishStyle = 'STANDARD' | 'METALLIC' | 'CRYSTAL';
+
+export interface CharacterPaletteAppearance {
+  /** Position (5–95 %) where the color blend reaches its midpoint. */
+  gradientMidpoint: number;
+  finishStyle: PaletteFinishStyle;
+  highlightHex: string;
+  sparkleHex: string;
+  facetHex: string;
+  finishIntensity: number;
+}
+
+const QUEST_PALETTE_APPEARANCE: Readonly<Record<string, Omit<CharacterPaletteAppearance, 'gradientMidpoint'>>> = {
+  iron: { finishStyle: 'METALLIC', highlightHex: '#f8fafc', sparkleHex: '#cbd5e1', facetHex: '#94a3b8', finishIntensity: 58 },
+  bronze: { finishStyle: 'METALLIC', highlightHex: '#fff1d2', sparkleHex: '#fb923c', facetHex: '#facc15', finishIntensity: 66 },
+  silver: { finishStyle: 'METALLIC', highlightHex: '#ffffff', sparkleHex: '#bfdbfe', facetHex: '#e0f2fe', finishIntensity: 70 },
+  gold: { finishStyle: 'METALLIC', highlightHex: '#fffbe6', sparkleHex: '#ffcf33', facetHex: '#f1b800', finishIntensity: 84 },
+  platinum: { finishStyle: 'METALLIC', highlightHex: '#ffffff', sparkleHex: '#c4b5fd', facetHex: '#dbeafe', finishIntensity: 76 },
+  crystal: { finishStyle: 'CRYSTAL', highlightHex: '#c4b5fd', sparkleHex: '#67e8f9', facetHex: '#f7d83d', finishIntensity: 92 },
+  diamond: { finishStyle: 'CRYSTAL', highlightHex: '#ffffff', sparkleHex: '#7dd3fc', facetHex: '#c4b5fd', finishIntensity: 94 },
+};
+
+/** Supplies backwards-compatible visuals for palettes created before appearance was stored. */
+export function normalizePaletteAppearance(
+  value: unknown,
+  colorId: string,
+  unlockSource: CharacterColorUnlockSource,
+  primaryHex: string,
+): CharacterPaletteAppearance {
+  const defaults = unlockSource === 'achievement'
+    ? QUEST_PALETTE_APPEARANCE[colorId] ?? {
+      finishStyle: 'METALLIC' as const, highlightHex: '#ffffff', sparkleHex: primaryHex, facetHex: '#cbd5e1', finishIntensity: 38,
+    }
+    : { finishStyle: 'STANDARD' as const, highlightHex: '#ffffff', sparkleHex: primaryHex, facetHex: primaryHex, finishIntensity: 0 };
+  const record = value && typeof value === 'object' ? value as Record<string, unknown> : {};
+  const isHex = (candidate: unknown): candidate is string => typeof candidate === 'string' && /^#[0-9a-f]{6}$/i.test(candidate);
+  const midpoint = Number(record.gradientMidpoint);
+  const intensity = Number(record.finishIntensity);
+  const style = record.finishStyle;
+  return {
+    gradientMidpoint: Number.isFinite(midpoint) ? Math.max(5, Math.min(95, midpoint)) : 50,
+    finishStyle: style === 'METALLIC' || style === 'CRYSTAL' || style === 'STANDARD' ? style : defaults.finishStyle,
+    highlightHex: isHex(record.highlightHex) ? record.highlightHex : defaults.highlightHex,
+    sparkleHex: isHex(record.sparkleHex) ? record.sparkleHex : defaults.sparkleHex,
+    facetHex: isHex(record.facetHex) ? record.facetHex : defaults.facetHex,
+    finishIntensity: Number.isFinite(intensity) ? Math.max(0, Math.min(100, intensity)) : defaults.finishIntensity,
+  };
+}
 
 export interface CharacterColorOption {
   id: CharacterColorId;
@@ -1356,6 +1406,7 @@ export interface AdminPaletteDefinition {
   primaryHex: string;
   secondaryHex: string;
   eyeHex: string;
+  appearance?: CharacterPaletteAppearance;
   unlockSource: 'SHOP' | 'ACHIEVEMENT';
   isActive: boolean;
   achievementHint: string;

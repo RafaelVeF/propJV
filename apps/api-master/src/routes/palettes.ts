@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import type { RowDataPacket } from 'mysql2';
-import type { CharacterPaletteDefinition } from '@prop-hunt/shared';
+import { normalizePaletteAppearance, type CharacterColorUnlockSource, type CharacterPaletteDefinition } from '@prop-hunt/shared';
 import { queryWithRetry } from '../db.js';
 
 const router: Router = Router();
@@ -10,7 +10,7 @@ interface PaletteRow extends RowDataPacket {
   swatch_gradient: string | null; palette_json: unknown; unlock_source: string; achievement_hint: string | null;
   is_active: number;
 }
-function parseRenderPalette(value: unknown): Pick<CharacterPaletteDefinition, 'mode' | 'primaryHex' | 'secondaryHex' | 'eyeHex'> | null {
+function parseRenderPalette(value: unknown, colorId: string, unlockSource: CharacterColorUnlockSource): Pick<CharacterPaletteDefinition, 'mode' | 'primaryHex' | 'secondaryHex' | 'eyeHex' | 'appearance'> | null {
   if (typeof value === 'string') { try { value = JSON.parse(value); } catch { return null; } }
   if (!value || typeof value !== 'object') return null;
   const record = value as Record<string, unknown>;
@@ -22,6 +22,7 @@ function parseRenderPalette(value: unknown): Pick<CharacterPaletteDefinition, 'm
     primaryHex: record.primaryHex,
     ...(record.mode === 'GRADIENT' ? { secondaryHex: record.secondaryHex as string } : {}),
     eyeHex: record.eyeHex,
+    appearance: normalizePaletteAppearance(record.appearance, colorId, unlockSource, record.primaryHex),
   };
 }
 
@@ -38,13 +39,14 @@ router.get('/', async (_req, res) => {
        ORDER BY cs.sort_order,cs.color_skin_id`
     );
     const palettes = rows.flatMap(row => {
-      const render = parseRenderPalette(row.palette_json);
+      const source = row.unlock_source.toUpperCase();
+      const unlockSource: CharacterColorUnlockSource = source === 'ACHIEVEMENT' ? 'achievement' : source === 'FREE' ? 'free' : 'shop';
+      const render = parseRenderPalette(row.palette_json, row.color_id, unlockSource);
       if (!render) return [];
-      const unlockSource = row.unlock_source.toUpperCase();
       const definition: CharacterPaletteDefinition = {
         numericId: Number(row.numeric_id), colorId: row.color_id, name: row.name, description: row.description ?? '', price: Number(row.price),
         swatchHex: row.swatch_hex, ...(row.swatch_gradient ? { swatchGradient: row.swatch_gradient } : {}),
-        ...render, unlockSource: unlockSource === 'ACHIEVEMENT' ? 'achievement' : unlockSource === 'FREE' ? 'free' : 'shop',
+        ...render, unlockSource,
         isActive: Boolean(row.is_active),
         ...(row.achievement_hint ? { achievementHint: row.achievement_hint } : {}),
       };

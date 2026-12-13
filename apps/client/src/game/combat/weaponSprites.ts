@@ -1,6 +1,6 @@
 import { WeaponType, type CharacterColorId } from '@prop-hunt/shared';
 import { isImageReady, type DroneImages } from '../assets';
-import { getRecoloredSpriteSource } from '../render/paletteSwap';
+import { drawPaletteFinishOverlay, getRecoloredSpriteSource } from '../render/paletteSwap';
 
 /** Hauteur (px) d'origine serveur par rapport aux pieds du chasseur. Même valeur que WEAPON_HOLD_OFFSET_Y. */
 export const HOLD_OFFSET_Y = 14;
@@ -37,6 +37,7 @@ export function drawHunterDrone(
   if (isImageReady(droneImg)) {
     const droneSource = getRecoloredSpriteSource(droneImg, 'drone', droneColor);
     ctx.drawImage(droneSource, -16, -16, 32, 32);
+    drawPaletteFinishOverlay(ctx, droneSource, 0, 0, droneImg.width, droneImg.height, -16, -16, 32, 32, droneColor, Date.now());
   } else {
     ctx.fillStyle = ready ? '#f97316' : '#38bdf8';
     ctx.beginPath();

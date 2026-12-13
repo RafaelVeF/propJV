@@ -13,7 +13,7 @@ import {
 } from '@prop-hunt/shared';
 import { CharacterPodium, type PodiumCharacterMode } from './characterPodium';
 import { getEquipmentHatCanvas } from '../game/render/hatOverlay';
-import { getRecoloredSpriteSource } from '../game/render/paletteSwap';
+import { drawPaletteFinishOverlay, getRecoloredSpriteSource } from '../game/render/paletteSwap';
 import { setPaletteCatalog } from '../game/render/paletteSwap';
 import { fetchPaletteCatalog } from '../services/paletteService';
 import {
@@ -400,6 +400,7 @@ function hydrateShopCardCanvases(): void {
     const dx = Math.round((canvas.width - drawSize) / 2);
     const dy = Math.round((canvas.height - drawSize) / 2 + (role === 'duck' ? 2 : 0));
     ctx.drawImage(source, 0, 0, frameSize, frameSize, dx, dy, drawSize, drawSize);
+    drawPaletteFinishOverlay(ctx, source, 0, 0, frameSize, frameSize, dx, dy, drawSize, drawSize, colorId, performance.now());
   });
 
   document.querySelectorAll<HTMLCanvasElement>('[data-shop-hat]').forEach((canvas) => {

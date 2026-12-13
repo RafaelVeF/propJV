@@ -6,7 +6,7 @@ import {
 } from '@prop-hunt/shared';
 import { HUNTER_SPRITE_SPECS } from '../game/render/hunterSpriteSpecs';
 import { drawHatOnDuckFrame, drawHatOnHunterFrame } from '../game/render/hatOverlay';
-import { getRecoloredSpriteSource } from '../game/render/paletteSwap';
+import { drawPaletteFinishOverlay, getRecoloredSpriteSource } from '../game/render/paletteSwap';
 
 export type PodiumCharacterMode = 'hunter' | 'duck';
 export type PodiumGlowTheme = 'cyan' | 'purple' | 'gold' | 'coral' | 'red';
@@ -407,10 +407,12 @@ export class CharacterPodium {
           ctx.translate(cx, 0);
           ctx.scale(-1, 1);
           ctx.drawImage(source, frameIndex * fw, 0, fw, fh, -drawW / 2, drawY, drawW, drawH);
+          drawPaletteFinishOverlay(ctx, source, frameIndex * fw, 0, fw, fh, -drawW / 2, drawY, drawW, drawH, this.colorId, performance.now());
           drawHatOnDuckFrame(ctx, this.hatId, 'rightStatic', frameIndex, -drawW / 2, drawY, drawW, fw);
         } else {
           const drawX = Math.round(cx - drawW / 2);
           ctx.drawImage(source, frameIndex * fw, 0, fw, fh, drawX, drawY, drawW, drawH);
+          drawPaletteFinishOverlay(ctx, source, frameIndex * fw, 0, fw, fh, drawX, drawY, drawW, drawH, this.colorId, performance.now());
           drawHatOnDuckFrame(ctx, this.hatId, `${dir}Static`, frameIndex, drawX, drawY, drawW, fw);
         }
       } else {
@@ -452,6 +454,7 @@ export class CharacterPodium {
         }
 
         ctx.drawImage(source, col * fw, row * fh, fw, fh, drawX, drawY, drawW, drawH);
+        drawPaletteFinishOverlay(ctx, source, col * fw, row * fh, fw, fh, drawX, drawY, drawW, drawH, this.colorId, performance.now());
         drawHatOnHunterFrame(ctx, this.hatId, this.activeEmoteDef.id, frameIndex, drawX, drawY, drawW, fw);
         ctx.restore();
         return;
@@ -484,6 +487,7 @@ export class CharacterPodium {
       }
 
       ctx.drawImage(source, col * fw, row * fh, fw, fh, drawX, drawY, drawW, drawH);
+      drawPaletteFinishOverlay(ctx, source, col * fw, row * fh, fw, fh, drawX, drawY, drawW, drawH, this.colorId, performance.now());
       drawHatOnHunterFrame(ctx, this.hatId, idleKey, frameIndex, drawX, drawY, drawW, fw);
     } else {
       ctx.fillStyle = 'rgba(255, 255, 255, 0.2)';
@@ -501,6 +505,7 @@ export class CharacterPodium {
       ctx.ellipse(dx + dSize / 2, cy - 12, 22, 7, 0, 0, Math.PI * 2);
       ctx.fill();
       ctx.drawImage(droneSource, dx, dy, dSize, dSize);
+      drawPaletteFinishOverlay(ctx, droneSource, 0, 0, this.droneReadyImg.width, this.droneReadyImg.height, dx, dy, dSize, dSize, this.droneColorId, performance.now());
     }
 
     ctx.restore();
