@@ -29,7 +29,7 @@ export function mountColorSkins(root: HTMLElement, onUnauthorized: () => void): 
   const controller = new AbortController();
   root.innerHTML = `<p class="monitor-caption">Créez une palette partagée par Hunter, Prop et Drone. Les couleurs et tarifs sont enregistrés en base et le rendu est chargé par le jeu.</p>
     <div class="skin-toolbar"><p class="skin-color-status monitor-status" role="status">Chargement des palettes…</p><button class="skin-add" type="button">${adminIcon('add')} Nouvelle palette</button></div>
-    <div class="skin-grid"></div><section class="skin-editor" hidden></section>`;
+    <section class="skin-editor" hidden></section><div class="skin-grid"></div>`;
   const status = root.querySelector<HTMLElement>('.skin-color-status')!;
   const grid = root.querySelector<HTMLElement>('.skin-grid')!;
   const editor = root.querySelector<HTMLElement>('.skin-editor')!;
@@ -115,9 +115,14 @@ export function mountColorSkins(root: HTMLElement, onUnauthorized: () => void): 
       <div class="skin-preview skin-color-preview" data-skin-gradient="${skin.id}">
         <canvas width="66" height="66" data-color-preview="${skin.id}" data-color-role="hunter"></canvas>
         <canvas width="62" height="62" data-color-preview="${skin.id}" data-color-role="prop"></canvas>
+        <span class="skin-preview-caption">Hunter · Prop</span>
       </div>
-      <div><h3>${escapeHtml(skin.displayNameFr)}</h3><p class="skin-meta">${escapeHtml(skin.colorId)} · ${skin.price} pièces · ${skin.unlockSource === 'ACHIEVEMENT' ? 'Succès' : 'Boutique'}</p></div>
-      <p class="skin-meta">${escapeHtml(skin.primaryHex)}${skin.mode === 'GRADIENT' ? ` → ${escapeHtml(skin.secondaryHex)}` : ' · Unie'} · ${skin.isActive ? 'Active' : 'Archivée'}</p>
+      <header class="skin-card-heading"><div><h3>${escapeHtml(skin.displayNameFr)}</h3><p class="skin-meta">${escapeHtml(skin.colorId)}</p></div>
+        <span class="skin-source-badge ${skin.unlockSource === 'ACHIEVEMENT' ? 'is-quest' : 'is-shop'}">${skin.unlockSource === 'ACHIEVEMENT' ? 'Quête' : 'Boutique'}</span></header>
+      <dl class="skin-card-facts"><div><dt>Prix</dt><dd>${skin.price.toLocaleString('fr-FR')} pièces</dd></div>
+        <div><dt>Rendu</dt><dd>${skin.mode === 'GRADIENT' ? 'Dégradé' : 'Uni'} · ${skin.appearance?.finishStyle === 'CRYSTAL' ? 'Cristal' : skin.appearance?.finishStyle === 'METALLIC' ? 'Métallique' : 'Classique'}</dd></div>
+        <div><dt>État</dt><dd><span class="skin-state ${skin.isActive ? 'is-active' : ''}">${skin.isActive ? 'Active' : 'Archivée'}</span></dd></div></dl>
+      <p class="skin-meta">${escapeHtml(skin.primaryHex)}${skin.mode === 'GRADIENT' ? ` → ${escapeHtml(skin.secondaryHex)}` : ' · Couleur unie'}</p>
       <p class="monitor-caption">${escapeHtml(skin.descriptionFr || 'Aucune description.')}</p>
       <div class="skin-actions"><button type="button" data-color-edit="${skin.id}">${adminIcon('edit')} Modifier</button>
         ${skin.isActive ? `<button type="button" class="data-button-delete" data-color-archive="${skin.id}">${adminIcon('delete')} Archiver</button>` : ''}</div>
@@ -139,30 +144,38 @@ export function mountColorSkins(root: HTMLElement, onUnauthorized: () => void): 
     previewTimer = null;
     const skin = editing;
     editor.hidden = false;
-    editor.innerHTML = `<h3>${skin ? `Modifier ${escapeHtml(skin.displayNameFr)}` : 'Nouvelle palette'}</h3>
+    editor.innerHTML = `<header class="skin-editor-heading"><div><p class="skin-eyebrow">ÉDITEUR DE PALETTE</p><h3>${skin ? `Modifier ${escapeHtml(skin.displayNameFr)}` : 'Nouvelle palette'}</h3><p class="skin-meta">Les changements de couleur et de finition sont visibles dans l’aperçu avant enregistrement.</p></div><button type="button" class="skin-cancel skin-close" aria-label="Fermer l’éditeur">Fermer</button></header>
       <div class="skin-edit-preview" aria-label="Aperçu en jeu"><canvas width="96" height="84" data-edit-preview="hunter"></canvas><canvas width="96" height="84" data-edit-preview="prop"></canvas><span>Hunter · Prop</span></div>
       <form class="skin-edit-form"><div class="skin-form">
+        <section class="skin-form-section"><h4>Identité et boutique</h4><div class="skin-form-fields">
         <label>Identifiant technique<input name="colorId" required minlength="2" maxlength="64" pattern="[a-z][a-z0-9_]+" value="${escapeHtml(skin?.colorId ?? '')}" ${skin ? 'readonly' : ''} placeholder="ocean_neon"></label>
         <label>Prix en pièces<input name="price" type="number" required min="0" max="1000000" value="${skin?.price ?? 100}"></label>
         <label>Nom français<input name="displayNameFr" required maxlength="100" value="${escapeHtml(skin?.displayNameFr ?? '')}"></label>
         <label>Nom anglais<input name="displayNameEn" required maxlength="100" value="${escapeHtml(skin?.displayNameEn ?? '')}"></label>
+        <label>Déblocage<input value="${skin?.unlockSource === 'ACHIEVEMENT' ? 'Succès du jeu' : 'Boutique'}" readonly><input type="hidden" name="unlockSource" value="${skin?.unlockSource ?? 'SHOP'}"></label>
+        ${skin?.unlockSource === 'ACHIEVEMENT' ? `<label class="skin-wide">Condition du succès<input name="achievementHint" maxlength="255" value="${escapeHtml(skin.achievementHint)}" readonly></label>` : '<input type="hidden" name="achievementHint" value="">'}
+        </div></section>
+        <section class="skin-form-section"><h4>Couleurs et dégradé</h4><div class="skin-form-fields">
         <label>Mode de coloration<select name="mode"><option value="SOLID" ${skin?.mode !== 'GRADIENT' ? 'selected' : ''}>Couleur unie</option><option value="GRADIENT" ${skin?.mode === 'GRADIENT' ? 'selected' : ''}>Dégradé</option></select></label>
         <label>Couleur principale<input name="primaryHex" type="color" value="${escapeHtml(skin?.primaryHex ?? '#38bdf8')}"></label>
         <label>Seconde couleur<input name="secondaryHex" type="color" value="${escapeHtml(skin?.secondaryHex || '#7c3aed')}"><span class="skin-meta">Utilisée en mode dégradé.</span></label>
-        <label>Couleur de la visière / des yeux<input name="eyeHex" type="color" value="${escapeHtml(skin?.eyeHex ?? '#22d3ee')}"></label>
         <label class="skin-wide">Point d’équilibre du dégradé : <output data-gradient-midpoint>${skin?.appearance?.gradientMidpoint ?? 50}%</output><input name="appearance.gradientMidpoint" type="range" min="5" max="95" value="${skin?.appearance?.gradientMidpoint ?? 50}"></label>
+        <label>Couleur de la visière / des yeux<input name="eyeHex" type="color" value="${escapeHtml(skin?.eyeHex ?? '#22d3ee')}"></label>
+        <label>Couleur du nuancier<input name="swatchHex" type="color" value="${escapeHtml(skin?.swatchHex ?? '#38bdf8')}"></label>
+        <label class="skin-wide">Dégradé décoratif de la carte<input name="swatchGradient" maxlength="512" value="${escapeHtml(skin?.swatchGradient ?? '')}" placeholder="linear-gradient(135deg, #38bdf8 0%, #7c3aed 100%)"></label>
+        </div></section>
+        <section class="skin-form-section"><h4>Finition visuelle</h4><div class="skin-form-fields">
         <label>Finition du skin<select name="appearance.finishStyle"><option value="STANDARD" ${skin?.appearance?.finishStyle === 'STANDARD' ? 'selected' : ''}>Classique</option><option value="METALLIC" ${skin?.appearance?.finishStyle === 'METALLIC' || (!skin && editing?.unlockSource === 'ACHIEVEMENT') ? 'selected' : ''}>Métallique</option><option value="CRYSTAL" ${skin?.appearance?.finishStyle === 'CRYSTAL' ? 'selected' : ''}>Cristal</option></select></label>
         <label>Reflet principal<input name="appearance.highlightHex" type="color" value="${escapeHtml(skin?.appearance?.highlightHex ?? (skin?.colorId === 'gold' ? '#fff7b2' : '#f8fafc'))}"></label>
         <label>Scintillement<input name="appearance.sparkleHex" type="color" value="${escapeHtml(skin?.appearance?.sparkleHex ?? (skin?.colorId === 'crystal' ? '#67e8f9' : '#c4b5fd'))}"></label>
         <label>Facettes<input name="appearance.facetHex" type="color" value="${escapeHtml(skin?.appearance?.facetHex ?? (skin?.colorId === 'crystal' ? '#fde047' : '#fff3a6'))}"></label>
         <label class="skin-wide">Intensité des reflets : <output data-finish-intensity>${skin?.appearance?.finishIntensity ?? 40}%</output><input name="appearance.finishIntensity" type="range" min="0" max="100" value="${skin?.appearance?.finishIntensity ?? 40}"></label>
-        <label>Déblocage<input value="${skin?.unlockSource === 'ACHIEVEMENT' ? 'Succès du jeu' : 'Boutique'}" readonly><input type="hidden" name="unlockSource" value="${skin?.unlockSource ?? 'SHOP'}"></label>
-        <label>Prix affiché dans le nuancier<input name="swatchHex" type="color" value="${escapeHtml(skin?.swatchHex ?? '#38bdf8')}"></label>
-        <label class="skin-wide">Dégradé décoratif de la carte<input name="swatchGradient" maxlength="512" value="${escapeHtml(skin?.swatchGradient ?? '')}" placeholder="linear-gradient(135deg, #38bdf8 0%, #7c3aed 100%)"></label>
-        ${skin?.unlockSource === 'ACHIEVEMENT' ? `<label class="skin-wide">Condition du succès<input name="achievementHint" maxlength="255" value="${escapeHtml(skin.achievementHint)}" readonly></label>` : '<input type="hidden" name="achievementHint" value="">'}
+        </div></section>
+        <section class="skin-form-section"><h4>Descriptions</h4><div class="skin-form-fields">
         <label>Description française<textarea name="descriptionFr" maxlength="1000">${escapeHtml(skin?.descriptionFr ?? '')}</textarea></label>
         <label>Description anglaise<textarea name="descriptionEn" maxlength="1000">${escapeHtml(skin?.descriptionEn ?? '')}</textarea></label>
-      </div><div class="skin-form-actions"><button type="submit" class="data-button-create">${adminIcon('edit')} Enregistrer</button><button type="button" class="skin-cancel">Annuler</button></div></form>`;
+        </div></section>
+      </div><p class="skin-form-status" role="status" aria-live="polite"></p><div class="skin-form-actions"><button type="submit" class="data-button-create">${adminIcon('edit')} Enregistrer</button><button type="button" class="skin-cancel">Annuler</button></div></form>`;
     const form = editor.querySelector<HTMLFormElement>('.skin-edit-form')!;
     form.addEventListener('input', () => {
       const midpoint = form.elements.namedItem('appearance.gradientMidpoint') as HTMLInputElement;
@@ -172,16 +185,18 @@ export function mountColorSkins(root: HTMLElement, onUnauthorized: () => void): 
       drawEditorPreview(form);
     });
     form.addEventListener('change', () => drawEditorPreview(form));
-    editor.querySelector<HTMLButtonElement>('.skin-cancel')!.addEventListener('click', () => {
+    editor.querySelectorAll<HTMLButtonElement>('.skin-cancel').forEach(button => button.addEventListener('click', () => {
       if (previewTimer !== null) window.clearInterval(previewTimer);
       previewTimer = null;
       editor.hidden = true;
       editing = null;
       setPaletteCatalog(skins.map(toRuntimePalette));
       drawPreviews();
-    });
+    }));
     form.addEventListener('submit', event => { event.preventDefault(); void save(form); });
     drawEditorPreview(form);
+    editor.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    form.querySelector<HTMLInputElement>(skin ? '[name="displayNameFr"]' : '[name="colorId"]')?.focus({ preventScroll: true });
     previewTimer = window.setInterval(() => {
       if (!editor.hidden) drawEditorPreview(form, false);
     }, 100);
@@ -199,6 +214,11 @@ export function mountColorSkins(root: HTMLElement, onUnauthorized: () => void): 
   }
 
   async function save(form: HTMLFormElement): Promise<void> {
+    if (!form.reportValidity()) return;
+    const submitButton = form.querySelector<HTMLButtonElement>('[type="submit"]')!;
+    const formStatus = form.querySelector<HTMLElement>('.skin-form-status')!;
+    submitButton.disabled = true;
+    formStatus.textContent = 'Enregistrement en cours…';
     const values = Object.fromEntries(new FormData(form).entries());
     const appearance = {
       gradientMidpoint: Number(values['appearance.gradientMidpoint']),
@@ -216,7 +236,10 @@ export function mountColorSkins(root: HTMLElement, onUnauthorized: () => void): 
       if (previewTimer !== null) window.clearInterval(previewTimer);
       previewTimer = null;
       editor.hidden = true; editing = null; status.textContent = 'Palette enregistrée et disponible dans le catalogue.'; await load();
-    } catch (error) { status.textContent = (error as Error).message || 'Enregistrement impossible.'; }
+    } catch (error) {
+      formStatus.textContent = (error as Error).message || 'Enregistrement impossible.';
+      submitButton.disabled = false;
+    }
   }
   async function archive(id: number): Promise<void> {
     const skin = skins.find(item => item.id === id);

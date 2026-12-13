@@ -41,16 +41,53 @@ export type HunterSubTab = 'color' | 'equipment' | 'drone' | 'emotes';
 export type PropSubTab = 'color' | 'equipment' | 'taunts';
 
 const COIN_ICON_HTML = '<img src="/assets/coin.svg" class="coin-icon" alt="Pièce" />';
-let runtimeColorOptions: CharacterColorOption[] = CHARACTER_COLOR_OPTIONS;
+const QUEST_COLOR_ORDER = ['gold', 'silver', 'iron', 'bronze', 'platinum', 'crystal', 'diamond'];
+
+function sortColorOptions(options: CharacterColorOption[]): CharacterColorOption[] {
+  return options.map((option, index) => ({ option, index })).sort((a, b) => {
+    const rank = (option: CharacterColorOption) => option.id === 'base' ? 0
+      : option.unlockSource === 'achievement' ? 1
+        : option.unlockSource === 'free' ? 2 : 3;
+    const groupOrder = rank(a.option) - rank(b.option);
+    if (groupOrder !== 0) return groupOrder;
+    if (a.option.unlockSource === 'achievement' && b.option.unlockSource === 'achievement') {
+      const questOrder = (option: CharacterColorOption) => {
+        const index = QUEST_COLOR_ORDER.indexOf(option.id);
+        return index < 0 ? QUEST_COLOR_ORDER.length : index;
+      };
+      const questRank = questOrder(a.option) - questOrder(b.option);
+      if (questRank !== 0) return questRank;
+    }
+    return a.index - b.index;
+  }).map(entry => entry.option);
+}
+
+let runtimeColorOptions: CharacterColorOption[] = sortColorOptions(CHARACTER_COLOR_OPTIONS);
 
 function applyPaletteCatalog(palettes: CharacterPaletteDefinition[]): void {
   setPaletteCatalog(palettes);
   const base = CHARACTER_COLOR_OPTIONS.find(option => option.id === 'base')!;
-  runtimeColorOptions = [base, ...palettes.map(palette => ({
+  runtimeColorOptions = sortColorOptions([base, ...palettes.map(palette => ({
     id: palette.colorId, label: palette.name, hunterBaseLabel: palette.name, propBaseLabel: palette.name,
     swatchHex: palette.swatchHex, swatchGradient: palette.swatchGradient, unlockSource: palette.unlockSource,
     achievementHint: palette.achievementHint, isActive: palette.isActive,
-  }))];
+  }))]);
+}
+
+function renderColorOptionGroups(role: LockerRoleTab, activeColor: CharacterColorId, choiceKind: 'color' | 'drone'): string {
+  const groups = [
+    { key: 'base', title: 'Palette de base', options: runtimeColorOptions.filter(option => option.id === 'base') },
+    { key: 'quest', title: 'Prestige et récompenses de quête', options: runtimeColorOptions.filter(option => option.id !== 'base' && option.unlockSource === 'achievement') },
+    { key: 'free', title: 'Palettes offertes', options: runtimeColorOptions.filter(option => option.id !== 'base' && option.unlockSource === 'free') },
+    { key: 'shop', title: 'Palettes de la boutique', options: runtimeColorOptions.filter(option => option.id !== 'base' && option.unlockSource === 'shop') },
+  ];
+  return groups.filter(group => group.options.length > 0).map(group => `
+    <section class="fn-color-group" aria-labelledby="color-group-${choiceKind}-${group.key}">
+      <h4 id="color-group-${choiceKind}-${group.key}" class="fn-color-group-title">${group.title}<span>${group.options.length}</span></h4>
+      <div class="fn-color-circles-grid" role="group" aria-label="${group.title}">
+        ${group.options.map(option => renderColorCircleItem(option, role, activeColor, choiceKind)).join('')}
+      </div>
+    </section>`).join('');
 }
 
 interface LockerState {
@@ -1046,9 +1083,7 @@ function renderColorSubTab(area: HTMLElement, role: LockerRoleTab): void {
       </div>
       <p class="fn-color-lead">${subtitle}</p>
 
-      <div class="fn-color-circles-grid" role="group" aria-label="${title}">
-        ${runtimeColorOptions.map((opt) => renderColorCircleItem(opt, role, activeColor, 'color')).join('')}
-      </div>
+      <div class="fn-color-option-groups">${renderColorOptionGroups(role, activeColor, 'color')}</div>
     </div>
   `;
 
@@ -1168,9 +1203,7 @@ function renderDroneSubTab(area: HTMLElement): void {
       </div>
       <p class="fn-color-lead">Survolez un rond pour un aperçu en direct sur votre Drone. Cliquez pour équiper.</p>
 
-      <div class="fn-color-circles-grid" role="group" aria-label="Couleur du Drone">
-        ${runtimeColorOptions.map((opt) => renderColorCircleItem(opt, 'hunter', state.droneColor, 'drone')).join('')}
-      </div>
+      <div class="fn-color-option-groups">${renderColorOptionGroups('hunter', state.droneColor, 'drone')}</div>
     </div>
   `;
 

@@ -95,12 +95,12 @@ async function writeTranslations(conn: import('mysql2/promise').PoolConnection, 
   }
 }
 
-async function audit(conn: import('mysql2/promise').PoolConnection, actorId: number, table: string, id: number, before: unknown, after: unknown) {
+async function audit(conn: import('mysql2/promise').PoolConnection, actorId: number, action: 'INSERT' | 'UPDATE', table: string, id: number, before: unknown, after: unknown) {
   const [actors] = await conn.query<ActorRow[]>('SELECT user_id,username FROM users WHERE user_id=? LIMIT 1', [actorId]);
   const actor = actors[0];
   if (!actor) throw new AdminPaletteError('Session administrateur invalide.', 401);
   await conn.execute(`INSERT INTO admin_audit_log (actor_user_id,actor_username,action,table_name,row_key,before_row,after_row)
-    VALUES (?,?,'UPDATE',?,?,?,?)`, [actor.user_id, actor.username, table, JSON.stringify({ color_skin_id: id }), JSON.stringify(before ?? null), JSON.stringify(after)]);
+    VALUES (?,?,?,?,?,?,?)`, [actor.user_id, actor.username, action, table, JSON.stringify({ color_skin_id: id }), JSON.stringify(before ?? null), JSON.stringify(after)]);
 }
 
 export async function createAdminColorSkin(value: unknown, actorId: number) {
@@ -122,7 +122,7 @@ export async function createAdminColorSkin(value: unknown, actorId: number) {
     await conn.execute(`INSERT INTO shop_color_skins (color_skin_id,color_id,price,swatch_hex,swatch_gradient,palette_json,unlock_source,achievement_hint,sort_order,created_by)
       VALUES (?,?,?,?,?,?,?,?,?,?)`, [id,input.colorId,input.price,input.swatchHex,displayGradient(input),render,input.unlockSource,input.achievementHint || null,500,actorId]);
     await writeTranslations(conn,id,input,actorId);
-    await audit(conn,actorId,'shop_color_skins',id,null,input);
+    await audit(conn,actorId,'INSERT','shop_color_skins',id,null,input);
     await conn.commit();
     return { success: true, id };
   } catch (error) { await conn.rollback(); throw error; } finally { conn.release(); }
@@ -149,7 +149,7 @@ export async function updateAdminColorSkin(id: number, value: unknown, actorId: 
     await conn.execute(`UPDATE shop_color_skins SET price=?,swatch_hex=?,swatch_gradient=?,palette_json=?,unlock_source=?,achievement_hint=?,modified_by=? WHERE color_skin_id=?`,
       [input.price,input.swatchHex,displayGradient(input),render,input.unlockSource,input.achievementHint || null,actorId,id]);
     await writeTranslations(conn,id,input,actorId);
-    await audit(conn,actorId,'shop_color_skins',id,before,input);
+    await audit(conn,actorId,'UPDATE','shop_color_skins',id,before,input);
     await conn.commit();
     return { success: true };
   } catch (error) { await conn.rollback(); throw error; } finally { conn.release(); }
@@ -163,7 +163,7 @@ export async function archiveAdminColorSkin(id: number, actorId: number) {
     const [rows] = await conn.query<PaletteRow[]>('SELECT * FROM shop_color_skins WHERE color_skin_id=? FOR UPDATE',[id]);
     if (!rows[0]) throw new AdminPaletteError('Palette introuvable.',404);
     await conn.execute('UPDATE shop_color_skins SET is_active=0,modified_by=? WHERE color_skin_id=?',[actorId,id]);
-    await audit(conn,actorId,'shop_color_skins',id,rows[0],{ isActive: false });
+    await audit(conn,actorId,'UPDATE','shop_color_skins',id,rows[0],{ isActive: false });
     await conn.commit();
     return { success: true };
   } catch (error) { await conn.rollback(); throw error; } finally { conn.release(); }
