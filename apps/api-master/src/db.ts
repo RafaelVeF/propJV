@@ -17,8 +17,9 @@ export const pool = mysql.createPool({
         rejectUnauthorized: true
     },
     connectionLimit: 10,
-    maxIdle: 5,                  // peu de connexions gardées au repos
-    idleTimeout: 60_000,         // ferme les connexions inactives après 60 s
+    // Pas de `maxIdle` / `idleTimeout` : avec maxIdle < connectionLimit, mysql2 lance un minuteur
+    // permanent à la création du pool, et tout processus qui importe ce fichier (dont les tests
+    // unitaires) ne se termine plus. Le keep-alive TCP et le retry ci-dessous suffisent.
     enableKeepAlive: true,       // évite que TiDB ou le réseau coupe la connexion
     keepAliveInitialDelay: 10_000,
     connectTimeout: 10_000
